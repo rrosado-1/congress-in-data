@@ -4,7 +4,7 @@ A public site that shows what the US House and Senate do: every roll call, every
 
 A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
 
-**Status:** Phase 0 (setup). The pages are placeholders and the sync jobs only record their runs. Phase 1 adds members and both chambers' roll calls for the 119th Congress.
+**Status:** Phase 1. Members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Bills, committees and party statistics come next.
 
 ## Layout
 
@@ -12,7 +12,8 @@ A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senat
 apps/web/                 Next.js App Router site (deployed to Vercel)
   app/                    Routes: /, /votes, /bills, /members, /parties, /committees, ...
   app/api/revalidate/     Secret-protected endpoint the sync job calls after a run
-  lib/supabase.ts         Read-only Supabase client (anon key + row-level security)
+  app/api/report/         "Report a problem" form: Turnstile check, then a server-side insert
+  lib/supabase.ts         Read-only Supabase client (publishable/anon key + row-level security)
 packages/sync/            Sync job (run by GitHub Actions)
   openapi/                Congress.gov OpenAPI spec (committed copy)
   src/congress-gov/       Typed API client; schema.ts is generated, don't edit it
@@ -27,7 +28,7 @@ supabase/migrations/      Database schema (SQL, applied in filename order)
 | Data | Source | Notes |
 | --- | --- | --- |
 | House roll calls | Clerk of the House XML (`clerk.house.gov/evs/{year}/roll{NNN}.xml`) | Every vote, including non-legislative ones. Cross-checked nightly against Congress.gov `/house-vote`. |
-| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | Congress.gov has no Senate vote endpoint. |
+| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | Congress.gov has no Senate vote endpoint. senate.gov returned 403 after ~47 requests at one a second (Dec 1, 2026), so the sync asks for one file every 3 seconds and backs off on 403. |
 | Bills, actions, members, committees | Congress.gov API v3 | 5,000 requests an hour per key. |
 | ID crosswalk, party periods, committee membership | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Volunteer-maintained, not official. CC0. |
 
@@ -79,8 +80,24 @@ npx supabase@3.5.0 db push --remote="$SUPABASE_DB_URL"
 
 1. Import this repo at https://vercel.com/new on the Hobby plan.
 2. Set **Root Directory** to `apps/web`. Vercel detects Next.js and the npm workspace.
-3. Add environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `REVALIDATE_SECRET` (the same value as the GitHub secret).
+3. Add environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`) and `REVALIDATE_SECRET` (the same value as the GitHub secret).
 4. Once it's deployed, add the `REVALIDATE_URL` GitHub secret from step 3.
+
+### 7. Turn on the "Report a problem" form
+
+Visitors can't write to the database directly. The form sends a Cloudflare Turnstile token to `/api/report`, which checks it with Cloudflare and inserts the report with a server-only key. The database itself refuses more than 5 reports per visitor per hour, 200 per hour overall, or 1,000 unread.
+
+1. In the Cloudflare dashboard (free account), go to **Turnstile** > **Add widget**. Add your site's hostname (for example `congress-in-data.vercel.app`), widget mode **Managed**. Copy the **site key** and **secret key**.
+2. In Supabase, Project Settings > **API Keys**, create a **secret key** (`sb_secret_...`). Supabase recommends these over the legacy `service_role` key, which it retires at the end of 2026.
+3. Add these Vercel environment variables (Production and Preview), then redeploy:
+
+| Variable | Value | Visible to browsers? |
+| --- | --- | --- |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key | Yes, by design |
+| `TURNSTILE_SECRET_KEY` | Turnstile secret key | No |
+| `SUPABASE_SECRET_KEY` | Supabase secret key | No. It bypasses row-level security, so never prefix it with `NEXT_PUBLIC_` |
+
+Until all three are set the form says reports aren't switched on yet. Read reports in the Supabase table editor (`data_reports`) and set `status` as you triage them.
 
 ## Local development
 
@@ -120,7 +137,7 @@ CI fails if `schema.ts` doesn't match the committed spec.
 | --- | --- | --- |
 | Sync (incremental) | Every 30 minutes at :07 and :37 | New and corrected roll calls from both chambers; bills changed since the last run |
 | Sync (nightly reconcile) | 3:17 a.m. Eastern | Members and committees from congress-legislators; House votes cross-checked against Congress.gov |
-| Sync (backfill) | By hand | Older Congresses, newest first (119th, 118th, 117th). Stops at the request budget and resumes from `sync_runs` next run |
+| Sync (backfill) | By hand | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Re-running is safe: unchanged House files and Senate votes already published are skipped |
 | Sync check | By hand | Confirms secrets and every source |
 | Database migrations | On merge to `main`, or by hand | Applies new files in `supabase/migrations/` |
 | CI | Every PR | Typecheck, tests, site build, generated client up to date, migrations apply on a clean Postgres |

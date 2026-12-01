@@ -47,3 +47,14 @@ export function billUrl(billId: string): string | null {
   const path = paths[type ?? ""];
   return path && congress && number ? `https://www.congress.gov/bill/${ordinal(Number(congress))}-congress/${path}/${number}` : null;
 }
+
+/**
+ * What to call a vote. The House Clerk leaves the title blank on some amendment and procedural
+ * votes and the stored title is then the raw legislation number ("H R 4776"); show "H.R. 4776".
+ */
+export function voteTitle(v: { title: string | null; question: string | null; bill_id: string | null; roll_number: number }): string {
+  const raw = v.title?.trim();
+  if (raw && !/^[A-Z](?: [A-Z]+)* \d+$/.test(raw)) return raw;
+  if (v.bill_id) return billLabel(v.bill_id);
+  return raw || v.question || `Roll call ${v.roll_number}`;
+}

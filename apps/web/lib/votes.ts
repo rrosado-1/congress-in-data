@@ -115,7 +115,7 @@ export interface MemberVote {
   position: Position;
   party_at_vote: string;
   caucus_at_vote: string;
-  vote: Pick<VoteRow, "id" | "chamber" | "roll_number" | "voted_at" | "question" | "title" | "result" | "nomination_ref">;
+  vote: Pick<VoteRow, "id" | "chamber" | "roll_number" | "voted_at" | "question" | "title" | "result" | "nomination_ref" | "bill_id">;
 }
 
 export async function getMember(bioguide: string): Promise<{ member: MemberSummary; votes: MemberVote[] } | null | undefined> {
@@ -130,7 +130,7 @@ export async function getMember(bioguide: string): Promise<{ member: MemberSumma
   if (!member) return null;
   const { data, error: vError } = await db
     .from("votes")
-    .select("id, chamber, roll_number, voted_at, question, title, result, nomination_ref, member_votes!inner(position, party_at_vote, caucus_at_vote)")
+    .select("id, chamber, roll_number, voted_at, question, title, result, nomination_ref, bill_id, member_votes!inner(position, party_at_vote, caucus_at_vote)")
     .eq("member_votes.bioguide_id", bioguide)
     .order("voted_at", { ascending: false })
     .order("roll_number", { ascending: false })

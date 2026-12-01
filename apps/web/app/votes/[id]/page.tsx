@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Roster, type RosterMember } from "@/components/Roster";
 import { Stamp } from "@/components/Stamp";
-import { billLabel, billUrl, chamberName, longDateTime, ordinal } from "@/lib/format";
+import { billLabel, billUrl, chamberName, longDateTime, ordinal, voteTitle } from "@/lib/format";
 import {
   alignment,
   brokeWithGroup,
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const detail = await getVote(id);
   if (!detail) return { title: "Vote" };
   const v = detail.vote;
-  return { title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${v.title || v.question || ""}`.trim() };
+  return { title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteTitle(v)}` };
 }
 
 function groupsOf(positions: MemberPosition[]): PartyTally[] {
@@ -44,6 +44,7 @@ function groupsOf(positions: MemberPosition[]): PartyTally[] {
   );
 }
 
+const BROKE_SHOWN = 25;
 const ORDER = { yea: 0, nay: 1, present: 2, not_voting: 3 } as const;
 const DOT = { yea: "y", nay: "n", present: "p", not_voting: "v" } as const;
 const POS_CLASS = { yea: "y", nay: "n", present: "v", not_voting: "v" } as const;
@@ -91,7 +92,7 @@ export default async function VotePage({ params }: { params: Params }) {
         {v.nomination_ref ? <span className="nomt">Nomination</span> : null}
         {align === "unity" ? <span>Party unity vote</span> : align === "bipartisan" ? <span>Bipartisan</span> : null}
       </div>
-      <h1 style={{ maxWidth: "30ch" }}>{v.title || v.question || `Roll call ${v.roll_number}`}</h1>
+      <h1 style={{ maxWidth: "30ch" }}>{voteTitle(v)}</h1>
       <p className="lede">
         {v.question}
         {v.amendment_ref ? ` · Amendment ${v.amendment_ref}` : null}
@@ -223,7 +224,7 @@ export default async function VotePage({ params }: { params: Params }) {
           <h2>Broke with their party ({broke.length})</h2>
           <p className="note">Voted yea or nay against most of their own party.</p>
           {broke.length ? (
-            broke.map((m) => (
+            broke.slice(0, BROKE_SHOWN).map((m) => (
               <Link key={m.bioguide_id} className="mrow" href={`/members/${m.bioguide_id}`}>
                 <span>
                   <span className="nm">
@@ -237,6 +238,7 @@ export default async function VotePage({ params }: { params: Params }) {
           ) : (
             <p>Nobody broke ranks on this vote.</p>
           )}
+          {broke.length > BROKE_SHOWN ? <p className="note">And {broke.length - BROKE_SHOWN} more; see the full list.</p> : null}
         </section>
         <section>
           <h2>

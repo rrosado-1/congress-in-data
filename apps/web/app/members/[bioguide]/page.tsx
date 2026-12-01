@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Stamp } from "@/components/Stamp";
-import { chamberName, shortDate } from "@/lib/format";
+import { chamberName, shortDate, voteTitle } from "@/lib/format";
 import { STATE_NAMES } from "@/lib/states";
 import { groupName, POSITION_LABEL } from "@/lib/vote-math";
 import { getMember, lastSynced } from "@/lib/votes";
@@ -72,7 +72,7 @@ export default async function MemberPage({ params }: { params: Params }) {
                       </span>
                     </td>
                     <td data-l="" className="l">
-                      <Link href={`/votes/${mv.vote.id}`}>{mv.vote.title || mv.vote.question || `Roll call ${mv.vote.roll_number}`}</Link>
+                      <Link href={`/votes/${mv.vote.id}`}>{voteTitle(mv.vote)}</Link>
                       {mv.vote.nomination_ref ? <span className="note"> (nomination)</span> : null}
                     </td>
                     <td data-l={member.last_name}>

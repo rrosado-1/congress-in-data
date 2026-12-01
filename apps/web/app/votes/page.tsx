@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
-import { chamberName, shortDate } from "@/lib/format";
+import { chamberName, shortDate, voteTitle } from "@/lib/format";
 import { groupName } from "@/lib/vote-math";
 import { lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 
@@ -91,9 +91,9 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                         </span>
                       </td>
                       <td data-l="" className="l">
-                        <Link href={`/votes/${v.id}`}>{v.title || v.question || `Roll call ${v.roll_number}`}</Link>
+                        <Link href={`/votes/${v.id}`}>{voteTitle(v)}</Link>
                         {v.nomination_ref ? <span className="note"> (nomination)</span> : null}
-                        {v.title && v.question ? <div className="note">{v.question}</div> : null}
+                        {v.question && voteTitle(v) !== v.question ? <div className="note">{v.question}</div> : null}
                         {others.length > 0 ? (
                           <div className="note">
                             {others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}
