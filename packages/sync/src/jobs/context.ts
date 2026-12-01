@@ -19,6 +19,8 @@ export interface JobContext {
   senateThrottle: Throttle;
   /** Cache tags to revalidate on the site after a successful run. */
   changedTags: Set<string>;
+  /** Source files that kept failing (e.g. HTTP 500) and were skipped; the run ends as partial. */
+  fetchFailures: string[];
 }
 
 export function createJobContext(env: SyncEnv, sql: Sql, requestBudget: number): JobContext {
@@ -31,5 +33,6 @@ export function createJobContext(env: SyncEnv, sql: Sql, requestBudget: number):
     xmlThrottle: new Throttle(1_000),
     senateThrottle: new Throttle(3_000),
     changedTags: new Set(),
+    fetchFailures: [],
   };
 }

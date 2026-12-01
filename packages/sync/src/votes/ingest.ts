@@ -19,11 +19,13 @@ export interface IngestStats {
   quarantined: number;
   unchanged: number;
   missing: number;
+  /** Files that kept failing (HTTP 5xx after retries) and were skipped for this run. */
+  failed: number;
   quarantinedIds: string[];
 }
 
 export function emptyStats(): IngestStats {
-  return { published: 0, quarantined: 0, unchanged: 0, missing: 0, quarantinedIds: [] };
+  return { published: 0, quarantined: 0, unchanged: 0, missing: 0, failed: 0, quarantinedIds: [] };
 }
 
 export function addStats(a: IngestStats, b: IngestStats): IngestStats {
@@ -32,11 +34,15 @@ export function addStats(a: IngestStats, b: IngestStats): IngestStats {
     quarantined: a.quarantined + b.quarantined,
     unchanged: a.unchanged + b.unchanged,
     missing: a.missing + b.missing,
+    failed: a.failed + b.failed,
     quarantinedIds: [...a.quarantinedIds, ...b.quarantinedIds],
   };
 }
 
 const SENATE_BACKOFF_MS = [60_000, 180_000, 300_000, 600_000];
+
+/** A source answered with a server error even after retries. One bad file shouldn't stop a run. */
+export class SourceError extends Error {}
 
 async function fetchText(ctx: JobContext, url: string, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<string> {
   const senate = new URL(url).hostname.endsWith("senate.gov");
@@ -47,7 +53,7 @@ async function fetchText(ctx: JobContext, url: string, sleep = (ms: number) => n
     if (response.ok) return response.text();
     await response.body?.cancel();
     const wait = SENATE_BACKOFF_MS[attempt];
-    if (!senate || response.status !== 403 || wait === undefined) throw new Error(`HTTP ${response.status} for ${url}`);
+    if (!senate || response.status !== 403 || wait === undefined) throw new SourceError(`HTTP ${response.status} for ${url}`);
     log("warn", "senate.gov refused a request; backing off", { url, status: response.status, waitSeconds: wait / 1000 });
     await sleep(wait);
   }
@@ -65,8 +71,19 @@ async function ingestOne(
   parse: (body: string, url: string) => ParsedVote | null,
   options: IngestOptions,
   stats: IngestStats,
-): Promise<StoreOutcome | "missing"> {
-  const body = await fetchText(ctx, url);
+): Promise<StoreOutcome | "missing" | "failed"> {
+  let body: string;
+  try {
+    body = await fetchText(ctx, url);
+  } catch (error) {
+    // A 4xx other than 404 (or a 403 senate.gov keeps sending) means we're blocked: stop the run.
+    // A 5xx is one bad file on their side: skip it, finish the rest, and end the run as partial.
+    if (!(error instanceof SourceError) || !/HTTP 5\d\d/.test(error.message)) throw error;
+    stats.failed += 1;
+    ctx.fetchFailures.push(url);
+    log("warn", "source file kept failing; skipped for this run", { url, error: error.message });
+    return "failed";
+  }
   const parsed = body ? parse(body, url) : null;
   if (!parsed) {
     stats.missing += 1;
@@ -98,7 +115,7 @@ export async function ingestHouseSession(
   index: MemberIndex,
   congress: number,
   session: number,
-  options: IngestOptions & { startAt?: number; alsoRefetch?: number[] } = {},
+  options: IngestOptions & { startAt?: number; alsoRefetch?: number[]; skip?: Set<number> } = {},
 ): Promise<IngestStats> {
   const stats = emptyStats();
   const year = sessionYear(congress, session);
@@ -109,6 +126,10 @@ export async function ingestHouseSession(
   }
   let missingRun = 0;
   for (let roll = start; missingRun < HOUSE_END_AFTER_MISSING; roll++) {
+    if (options.skip?.has(roll)) {
+      missingRun = 0;
+      continue;
+    }
     const outcome = await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, options, stats);
     missingRun = outcome === "missing" ? missingRun + 1 : 0;
   }

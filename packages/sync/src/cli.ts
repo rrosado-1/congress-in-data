@@ -55,8 +55,9 @@ async function main(argv: string[]): Promise<number> {
     log("info", `${job}: started`, { run: run.id, budget });
     try {
       const { cursor } = await jobs[job](ctx);
-      const status = ctx.budget.remaining === 0 ? "partial" : "succeeded";
-      await finishRun(sql, run, { status, requestsUsed: ctx.budget.requestsUsed, cursor });
+      const status = ctx.budget.remaining === 0 || ctx.fetchFailures.length > 0 ? "partial" : "succeeded";
+      const skipped = ctx.fetchFailures.length > 0 ? `skipped after repeated errors: ${ctx.fetchFailures.slice(0, 20).join(", ")}` : undefined;
+      await finishRun(sql, run, { status, requestsUsed: ctx.budget.requestsUsed, cursor, ...(skipped ? { error: skipped } : {}) });
       await revalidate([...ctx.changedTags], env.revalidateUrl, env.revalidateSecret);
       log("info", `${job}: ${status}`, { run: run.id, requestsUsed: ctx.budget.requestsUsed, changedTags: ctx.changedTags.size });
       return 0;
