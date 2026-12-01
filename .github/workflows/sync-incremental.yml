@@ -1,0 +1,24 @@
+name: Sync (incremental)
+
+on:
+  schedule:
+    # Every 30 minutes, off the top of the hour (scheduled runs are often delayed at :00).
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+# Never run two syncs at once; a queued run waits for the current one.
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    # Off until you set the repository variable SYNC_ENABLED=true (see README > Setup).
+    if: vars.SYNC_ENABLED == 'true'
+    uses: ./.github/workflows/_sync.yml
+    with:
+      command: incremental
+    secrets: inherit

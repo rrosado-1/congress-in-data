@@ -1,0 +1,26 @@
+name: Sync (backfill)
+
+# Run by hand. Each run spends at most the request budget, saves its place in sync_runs,
+# and the next run resumes from there.
+on:
+  workflow_dispatch:
+    inputs:
+      request-budget:
+        description: Congress.gov requests to spend this run (key allows 5,000/hour)
+        required: false
+        default: "4500"
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    uses: ./.github/workflows/_sync.yml
+    with:
+      command: backfill
+      request-budget: ${{ inputs.request-budget }}
+    secrets: inherit

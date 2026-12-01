@@ -1,0 +1,23 @@
+{
+  "name": "congress-in-data",
+  "private": true,
+  "description": "Public site tracking what the US House and Senate do, built from official records.",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @cid/web",
+    "build": "npm run build -w @cid/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "generate:api": "npm run generate:api -w @cid/sync",
+    "sync:check": "npm run check -w @cid/sync",
+    "sync:incremental": "npm run incremental -w @cid/sync",
+    "sync:nightly": "npm run nightly -w @cid/sync",
+    "sync:backfill": "npm run backfill -w @cid/sync"
+  }
+}

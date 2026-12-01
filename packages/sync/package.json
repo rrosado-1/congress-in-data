@@ -1,0 +1,27 @@
+{
+  "name": "@cid/sync",
+  "private": true,
+  "type": "module",
+  "description": "Copies Congress.gov, House Clerk, Senate and congress-legislators data into Supabase Postgres.",
+  "scripts": {
+    "fetch:api-spec": "tsx scripts/fetch-api-spec.ts",
+    "generate:api": "openapi-typescript openapi/congress-gov.openapi.json -o src/congress-gov/schema.ts",
+    "check": "tsx src/cli.ts check",
+    "incremental": "tsx src/cli.ts incremental",
+    "nightly": "tsx src/cli.ts nightly",
+    "backfill": "tsx src/cli.ts backfill",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0",
+    "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "openapi-typescript": "^7.13.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
