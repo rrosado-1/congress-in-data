@@ -124,17 +124,32 @@ export async function ingestHouseSession(
   for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) {
     await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, { force: options.force }, stats);
   }
-  let missingRun = 0;
-  for (let roll = start; missingRun < HOUSE_END_AFTER_MISSING; roll++) {
+  // The Clerk has answered both ways for a roll number past the end of a session: a 200 error
+  // page (on Dec 1, 2026 in the morning) and HTTP 500 (that afternoon). So the session ends
+  // after several in a row that are missing or failing, and those trailing ones aren't counted.
+  const trailing: { outcome: "missing" | "failed"; url: string }[] = [];
+  for (let roll = start; trailing.length < HOUSE_END_AFTER_MISSING; roll++) {
     if (options.skip?.has(roll)) {
-      missingRun = 0;
+      trailing.length = 0;
       continue;
     }
-    const outcome = await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, options, stats);
-    missingRun = outcome === "missing" ? missingRun + 1 : 0;
+    const url = houseRollCallUrl(year, roll);
+    const outcome = await ingestOne(ctx, index, "house-clerk", url, parseHouseRollCall, options, stats);
+    if (outcome === "missing" || outcome === "failed") trailing.push({ outcome, url });
+    else trailing.length = 0;
   }
-  // The trailing misses are just the end of the session, not gaps.
-  stats.missing -= HOUSE_END_AFTER_MISSING;
+  // If nothing in the session came back at all, the failures are real (the Clerk is down), not
+  // the end of the session: keep them so the run ends as partial.
+  const found = stats.published + stats.quarantined + stats.unchanged + (options.skip?.size ?? 0) > 0;
+  for (const t of trailing) {
+    if (t.outcome === "missing") stats.missing -= 1;
+    else if (!found) continue;
+    else {
+      stats.failed -= 1;
+      const i = ctx.fetchFailures.lastIndexOf(t.url);
+      if (i >= 0) ctx.fetchFailures.splice(i, 1);
+    }
+  }
   if (stats.missing > 0) log("warn", "House roll numbers missing inside the session", { congress, session, missing: stats.missing });
   log("info", "House session ingested", { congress, session, ...stats, quarantinedIds: stats.quarantinedIds.slice(0, 50) });
   return stats;
