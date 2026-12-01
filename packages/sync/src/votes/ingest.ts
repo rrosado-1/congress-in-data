@@ -1,0 +1,155 @@
+/**
+ * Fetches roll calls from the House Clerk and senate.gov and stores them.
+ * Both hosts get about one request a second (ctx.xmlThrottle) and an honest User-Agent.
+ */
+import { fetchWithRetry, userAgent } from "../http.js";
+import { log } from "../log.js";
+import { sessionYear } from "../normalize.js";
+import { houseRollCallUrl, parseHouseRollCall } from "../sources/house-clerk.js";
+import { parseSenateVote, parseSenateVoteMenu, senateVoteMenuUrl, senateVoteUrl } from "../sources/senate.js";
+import type { JobContext } from "../jobs/context.js";
+import { buildVote, type MemberIndex } from "./build.js";
+import { storeVote, type StoreOutcome, type VoteSource } from "./store.js";
+import type { ParsedVote } from "./types.js";
+
+export interface IngestStats {
+  published: number;
+  quarantined: number;
+  unchanged: number;
+  missing: number;
+  quarantinedIds: string[];
+}
+
+export function emptyStats(): IngestStats {
+  return { published: 0, quarantined: 0, unchanged: 0, missing: 0, quarantinedIds: [] };
+}
+
+export function addStats(a: IngestStats, b: IngestStats): IngestStats {
+  return {
+    published: a.published + b.published,
+    quarantined: a.quarantined + b.quarantined,
+    unchanged: a.unchanged + b.unchanged,
+    missing: a.missing + b.missing,
+    quarantinedIds: [...a.quarantinedIds, ...b.quarantinedIds],
+  };
+}
+
+async function fetchText(ctx: JobContext, url: string): Promise<string> {
+  await ctx.xmlThrottle.wait();
+  const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } });
+  if (response.status === 404) return "";
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  return response.text();
+}
+
+interface IngestOptions {
+  force?: boolean;
+}
+
+async function ingestOne(
+  ctx: JobContext,
+  index: MemberIndex,
+  source: VoteSource,
+  url: string,
+  parse: (body: string, url: string) => ParsedVote | null,
+  options: IngestOptions,
+  stats: IngestStats,
+): Promise<StoreOutcome | "missing"> {
+  const body = await fetchText(ctx, url);
+  const parsed = body ? parse(body, url) : null;
+  if (!parsed) {
+    stats.missing += 1;
+    return "missing";
+  }
+  const built = buildVote(parsed, index);
+  const outcome = await storeVote(ctx.sql, source, built, body, options);
+  stats[outcome] += 1;
+  if (outcome !== "unchanged") {
+    ctx.changedTags.add("votes");
+    ctx.changedTags.add(`vote:${built.id}`);
+  }
+  if (outcome === "quarantined") {
+    stats.quarantinedIds.push(built.id);
+    log("warn", "vote quarantined", { id: built.id, problems: built.problems });
+  }
+  return outcome;
+}
+
+/** How many missing roll numbers in a row mean we've reached the end of a House session. */
+const HOUSE_END_AFTER_MISSING = 3;
+
+/**
+ * House: the Clerk publishes no machine-readable index, so ask for roll numbers in order until
+ * several in a row are missing. Re-fetches the given roll numbers (recent votes) too.
+ */
+export async function ingestHouseSession(
+  ctx: JobContext,
+  index: MemberIndex,
+  congress: number,
+  session: number,
+  options: IngestOptions & { startAt?: number; alsoRefetch?: number[] } = {},
+): Promise<IngestStats> {
+  const stats = emptyStats();
+  const year = sessionYear(congress, session);
+  const refetch = new Set(options.alsoRefetch ?? []);
+  const start = options.startAt ?? 1;
+  for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) {
+    await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, { force: options.force }, stats);
+  }
+  let missingRun = 0;
+  for (let roll = start; missingRun < HOUSE_END_AFTER_MISSING; roll++) {
+    const outcome = await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, options, stats);
+    missingRun = outcome === "missing" ? missingRun + 1 : 0;
+  }
+  // The trailing misses are just the end of the session, not gaps.
+  stats.missing -= HOUSE_END_AFTER_MISSING;
+  if (stats.missing > 0) log("warn", "House roll numbers missing inside the session", { congress, session, missing: stats.missing });
+  log("info", "House session ingested", { congress, session, ...stats, quarantinedIds: stats.quarantinedIds.slice(0, 50) });
+  return stats;
+}
+
+/**
+ * Senate: the session's vote menu lists every vote number. Fetch the ones `want` selects
+ * (all of them for a backfill; new and recent ones for an incremental run).
+ */
+export async function ingestSenateSession(
+  ctx: JobContext,
+  index: MemberIndex,
+  congress: number,
+  session: number,
+  options: IngestOptions & { want?: (voteNumber: number, isoDate: string) => boolean } = {},
+): Promise<IngestStats & { menuCount: number }> {
+  const stats = emptyStats();
+  const menuBody = await fetchText(ctx, senateVoteMenuUrl(congress, session));
+  const menu = menuBody ? parseSenateVoteMenu(menuBody) : null;
+  if (!menu) {
+    log("info", "no Senate vote menu for session", { congress, session });
+    return { ...stats, menuCount: 0 };
+  }
+  const numbers = menu.votes
+    .filter((v) => !options.want || options.want(v.voteNumber, v.isoDate))
+    .map((v) => v.voteNumber)
+    .sort((a, b) => a - b);
+  for (const n of numbers) {
+    await ingestOne(ctx, index, "senate", senateVoteUrl(congress, session, n), parseSenateVote, options, stats);
+  }
+  if (stats.missing > 0) log("warn", "Senate votes listed in the menu but not found", { congress, session, missing: stats.missing });
+  log("info", "Senate session ingested", { congress, session, menuCount: menu.votes.length, fetched: numbers.length, ...stats, quarantinedIds: stats.quarantinedIds.slice(0, 50) });
+  return { ...stats, menuCount: menu.votes.length };
+}
+
+/** Re-ingest specific stored votes (e.g. quarantined ones after a member data update). */
+export async function reingestVotes(ctx: JobContext, index: MemberIndex, ids: string[], options: IngestOptions = { force: true }): Promise<IngestStats> {
+  const stats = emptyStats();
+  for (const id of ids) {
+    const [chamberCode, c, s, n] = id.split("-");
+    const congress = Number(c), session = Number(s), number = Number(n);
+    if (chamberCode === "h") {
+      await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(sessionYear(congress, session), number), parseHouseRollCall, options, stats);
+    } else {
+      await ingestOne(ctx, index, "senate", senateVoteUrl(congress, session, number), parseSenateVote, options, stats);
+    }
+  }
+  return stats;
+}
+
