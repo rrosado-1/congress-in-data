@@ -1,6 +1,8 @@
 /**
  * Fetches roll calls from the House Clerk and senate.gov and stores them.
- * Both hosts get about one request a second (ctx.xmlThrottle) and an honest User-Agent.
+ * The Clerk gets about one request a second, senate.gov one every three seconds, both with an
+ * honest User-Agent. senate.gov answers 403 when it decides we're going too fast; we back off
+ * for minutes and try again rather than failing the run.
  */
 import { fetchWithRetry, userAgent } from "../http.js";
 import { log } from "../log.js";
@@ -34,12 +36,21 @@ export function addStats(a: IngestStats, b: IngestStats): IngestStats {
   };
 }
 
-async function fetchText(ctx: JobContext, url: string): Promise<string> {
-  await ctx.xmlThrottle.wait();
-  const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } });
-  if (response.status === 404) return "";
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-  return response.text();
+const SENATE_BACKOFF_MS = [60_000, 180_000, 300_000, 600_000];
+
+async function fetchText(ctx: JobContext, url: string, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<string> {
+  const senate = new URL(url).hostname.endsWith("senate.gov");
+  for (let attempt = 0; ; attempt++) {
+    await (senate ? ctx.senateThrottle : ctx.xmlThrottle).wait();
+    const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } });
+    if (response.status === 404) return "";
+    if (response.ok) return response.text();
+    await response.body?.cancel();
+    const wait = SENATE_BACKOFF_MS[attempt];
+    if (!senate || response.status !== 403 || wait === undefined) throw new Error(`HTTP ${response.status} for ${url}`);
+    log("warn", "senate.gov refused a request; backing off", { url, status: response.status, waitSeconds: wait / 1000 });
+    await sleep(wait);
+  }
 }
 
 interface IngestOptions {

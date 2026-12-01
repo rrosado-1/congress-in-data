@@ -19,14 +19,20 @@ export interface VotesSummary {
   crossCheck: CrossCheckStats[];
 }
 
-/** Every roll call of a Congress, both chambers, then the House cross-check. */
+/**
+ * Every roll call of a Congress, both chambers, then the House cross-check.
+ * Senate votes already stored are skipped (senate.gov limits how fast we can fetch), so a
+ * backfill that stopped part way picks up where it left off; the nightly job re-fetches recent
+ * Senate votes for corrections. House files are cheap to re-fetch and are all checked.
+ */
 export async function syncCongressVotes(ctx: JobContext, congress: number, index: MemberIndex): Promise<VotesSummary> {
   let house = emptyStats();
   let senate = emptyStats();
   const crossCheck: CrossCheckStats[] = [];
   for (const session of SESSIONS) {
     house = addStats(house, await ingestHouseSession(ctx, index, congress, session));
-    senate = addStats(senate, await ingestSenateSession(ctx, index, congress, session));
+    const stored = await storedSenateRolls(ctx, congress, session);
+    senate = addStats(senate, await ingestSenateSession(ctx, index, congress, session, { want: (n) => !stored.has(n) }));
   }
   for (const session of SESSIONS) crossCheck.push(await crossCheckHouseSession(ctx, congress, session));
   const pruned = await pruneRawPayloads(ctx.sql);
@@ -39,6 +45,12 @@ export async function syncCongressVotes(ctx: JobContext, congress: number, index
     prunedPayloads: pruned,
   });
   return summary;
+}
+
+async function storedSenateRolls(ctx: JobContext, congress: number, session: number): Promise<Set<number>> {
+  const rows = await ctx.sql<{ roll_number: number }[]>`
+    select roll_number from votes where chamber = 'senate' and congress = ${congress} and session = ${session} and status = 'published'`;
+  return new Set(rows.map((r) => r.roll_number));
 }
 
 /** The member index from the database, loading members first if the table is empty. */
@@ -71,10 +83,7 @@ export async function syncRecentVotes(ctx: JobContext, index: MemberIndex, now =
     alsoRefetch: recentHouse.map((r) => r.roll_number),
   });
 
-  const storedSenate = new Set(
-    (await ctx.sql<{ roll_number: number }[]>`
-      select roll_number from votes where chamber = 'senate' and congress = ${congress} and session = ${session}`).map((r) => r.roll_number),
-  );
+  const storedSenate = await storedSenateRolls(ctx, congress, session);
   const cutoff = isoDaysAgo(now, recentDays);
   const senate = await ingestSenateSession(ctx, index, congress, session, {
     want: (n, isoDate) => !storedSenate.has(n) || isoDate >= cutoff,
