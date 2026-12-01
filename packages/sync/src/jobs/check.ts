@@ -10,7 +10,6 @@ import { houseRollCallUrl } from "../sources/house-clerk.js";
 import { senateVoteMenuUrl } from "../sources/senate.js";
 import { currentCongress } from "../normalize.js";
 import type { JobContext } from "./context.js";
-import { probe } from "../probe.js";
 
 interface CheckResult {
   name: string;
@@ -63,7 +62,6 @@ export async function runCheck(ctx: JobContext, now = new Date()): Promise<boole
     return `ok (${people.length} current legislators)`;
   });
 
-  await probe(ctx);
   for (const r of results) log(r.ok ? "info" : "error", `check ${r.name}: ${r.ok ? "ok" : "FAILED"}`, { detail: r.detail });
   return results.every((r) => r.ok);
 }
