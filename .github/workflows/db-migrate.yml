@@ -1,0 +1,31 @@
+name: Database migrations
+
+# Applies supabase/migrations to your Supabase database when they change on main,
+# or when run by hand. Does nothing until the SUPABASE_DB_URL secret exists.
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/migrations/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - name: Skip until the database secret is set
+        if: env.SUPABASE_DB_URL == ''
+        run: echo "::notice::SUPABASE_DB_URL is not set; skipping migrations. See README > Setup."
+      - uses: actions/checkout@v5
+        if: env.SUPABASE_DB_URL != ''
+      - name: Apply pending migrations
+        if: env.SUPABASE_DB_URL != ''
+        run: npx --yes supabase@3.5.0 db push --remote="$SUPABASE_DB_URL" --yes

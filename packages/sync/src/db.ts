@@ -1,0 +1,19 @@
+/**
+ * Direct Postgres connection to Supabase for the sync job.
+ * A direct connection (rather than the REST API) lets a vote and its member_votes
+ * be replaced inside one transaction, so the site never shows half a vote.
+ * Use the session pooler connection string: it works over IPv4 from GitHub-hosted runners.
+ */
+import postgres from "postgres";
+
+export type Sql = postgres.Sql;
+
+export function connect(databaseUrl: string): Sql {
+  return postgres(databaseUrl, {
+    max: 4,
+    idle_timeout: 20,
+    connect_timeout: 30,
+    prepare: false, // safe with Supabase's poolers
+    onnotice: () => {},
+  });
+}

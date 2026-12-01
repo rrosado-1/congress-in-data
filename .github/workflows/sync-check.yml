@@ -1,0 +1,16 @@
+name: Sync check
+
+# Run by hand after adding the secrets: confirms the API key, database schema,
+# senate.gov, clerk.house.gov and congress-legislators are all reachable. Writes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/_sync.yml
+    with:
+      command: check
+    secrets: inherit
