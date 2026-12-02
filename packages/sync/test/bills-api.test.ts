@@ -3,7 +3,7 @@
  * every request counted against the run's budget.
  */
 import { describe, expect, it } from "vitest";
-import { BudgetExhaustedError, RequestBudget } from "../src/budget.js";
+import { BudgetExhaustedError, RequestBudget, RunStoppedError } from "../src/budget.js";
 import { CongressGovHttpError, DEFAULT_429_PAUSE_MS, Gate, SharedPause, createBillApi, retryAfterMs } from "../src/bills/api.js";
 import { createCongressGovClient, stripApiKey } from "../src/congress-gov/client.js";
 import { FakeBillsDb, FakeCongressGov, billContext } from "./fake-bills.js";
@@ -163,6 +163,79 @@ describe("Congress.gov request timeout", () => {
     const error = await (client.GET as unknown as (p: string, i: unknown) => Promise<unknown>)("/bill/119", {}).catch((e: unknown) => e);
     expect((error as Error).name).toBe("TimeoutError");
     expect(attempts).toBe(2);
+  });
+});
+
+describe("waits and deadlines around an attempt", () => {
+  const hangUntilAbort = (onAbort: () => void = () => {}): typeof fetch => (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        onAbort();
+        reject(init.signal!.reason);
+      });
+    });
+
+  it("starts the attempt's timeout after the wait before it (the 429 pause), so the wait doesn't use it up", async () => {
+    let aborted: boolean | undefined;
+    const ok: typeof fetch = async (_input, init) => {
+      aborted = init?.signal?.aborted;
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const client = createCongressGovClient({
+      apiKey: "k", budget: new RequestBudget(10), timeoutMs: 20, retry: { fetchImpl: ok, retries: 0 },
+      beforeAttempt: () => new Promise((resolve) => setTimeout(resolve, 60)),
+    });
+    const result = (await (client.GET as unknown as (p: string, i: unknown) => Promise<{ response: Response }>)("/bill/119", {})) as { response: Response };
+    expect(result.response.ok).toBe(true);
+    expect(aborted).toBe(false);
+  });
+
+  it("the bill api waits out a 429 pause before the timeout starts", async () => {
+    let calls = 0;
+    const web = new FakeCongressGov({});
+    const ctx = {
+      ...billContext(new FakeBillsDb(), web),
+      sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+      fetchImpl: (async (_input: unknown, init?: RequestInit) => {
+        calls += 1;
+        if (init?.signal?.aborted) throw new Error("started already timed out");
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    };
+    const api = createBillApi(ctx, { timeoutMs: 20 });
+    api.pause.hold(60);
+    expect(await api.get("/x")).toEqual({ ok: true });
+    expect(calls).toBe(1);
+  });
+
+  it("starts no attempt past the deadline, and takes nothing from the budget", async () => {
+    const web = new FakeCongressGov({ "/x": { ok: true } });
+    const ctx = billContext(new FakeBillsDb(), web, { now: () => new Date(1_000) });
+    const api = createBillApi(ctx, { deadline: 1_000 });
+    const stop = await api.get("/x").catch((e: unknown) => e);
+    expect(stop).toBeInstanceOf(RunStoppedError);
+    expect((stop as RunStoppedError).reason).toBe("time_limit");
+    expect(web.requested).toEqual([]);
+    expect(ctx.budget.requestsUsed).toBe(0);
+  });
+
+  it("cuts the attempt in flight at the deadline, as a clean stop rather than a failure to retry", async () => {
+    let clock = 0;
+    let attempts = 0;
+    const web = new FakeCongressGov({});
+    const ctx = {
+      ...billContext(new FakeBillsDb(), web, { now: () => new Date(clock) }),
+      fetchImpl: ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        attempts += 1;
+        // The deadline is 30 ms away; when the attempt is cut there, the clock has reached it.
+        return hangUntilAbort(() => (clock = 30))(input, init);
+      }) as typeof fetch,
+    };
+    const api = createBillApi(ctx, { deadline: 30 });
+    const stop = await api.get("/x").catch((e: unknown) => e);
+    expect(stop).toBeInstanceOf(RunStoppedError);
+    expect((stop as RunStoppedError).reason).toBe("time_limit");
+    expect(attempts).toBe(1);
   });
 });
 

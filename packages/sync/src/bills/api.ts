@@ -93,6 +93,10 @@ export interface BillApiOptions {
   minIntervalMs?: number;
   /** Clock for the 429 pause and the pacing (tests). */
   now?: () => number;
+  /** Epoch ms on ctx.now(): no request attempt starts after it, and one in flight is cut there (RunStoppedError). */
+  deadline?: number;
+  /** Per-attempt timeout (the client's REQUEST_TIMEOUT_MS by default). */
+  timeoutMs?: number;
 }
 
 export interface BillApi {
@@ -108,7 +112,6 @@ export function createBillApi(ctx: JobContext, options: BillApiOptions = {}): Bi
   const pause = new SharedPause(now, ctx.sleep);
   const pace = new Throttle(Math.max(0, options.minIntervalMs ?? 0), ctx.sleep, now);
   const pausingFetch: typeof fetch = async (input, init) => {
-    await pause.wait();
     const response = await ctx.fetchImpl(input, init);
     if (response.status === 429) pause.hold(retryAfterMs(response.headers.get("retry-after")));
     return response;
@@ -117,6 +120,10 @@ export function createBillApi(ctx: JobContext, options: BillApiOptions = {}): Bi
     apiKey: ctx.env.congressGovApiKey,
     budget: ctx.budget,
     retry: { fetchImpl: pausingFetch, sleep: ctx.sleep },
+    // The pause is waited out before the attempt's timeout starts, so waiting doesn't use it up.
+    beforeAttempt: () => pause.wait(),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.deadline !== undefined ? { deadline: { at: options.deadline, now: () => ctx.now().getTime() } } : {}),
   });
   // The generated spec doesn't describe the bill response wrappers, so the call is untyped.
   const untypedGet = client.GET as unknown as (path: string, init: unknown) => Promise<{ data?: Json; error?: unknown; response: Response }>;

@@ -10,10 +10,13 @@
  * - counts against a RequestBudget (per-run ceiling and the shared hourly ledger; 5,000/hour per key),
  * - retries 429 and 5xx with exponential backoff,
  * - gives up on an attempt after REQUEST_TIMEOUT_MS (a hung connection is retried like a network
- *   error, then fails that request), so a stuck response can't hold a run.
+ *   error, then fails that request), so a stuck response can't hold a run. The clock starts when
+ *   the request is sent, after the budget and any beforeAttempt wait (the bill sync's 429 pause);
+ * - with a deadline, starts no attempt past it and cuts the one in flight at it, with a clean stop
+ *   (RunStoppedError "time_limit") rather than a failure.
  */
 import createClient from "openapi-fetch";
-import { RequestBudget } from "../budget.js";
+import { RequestBudget, RunStoppedError } from "../budget.js";
 import { fetchWithRetry, type RetryOptions } from "../http.js";
 import type { paths } from "./schema.js";
 
@@ -32,15 +35,40 @@ export interface CongressGovClientOptions {
   retry?: RetryOptions;
   /** Per-attempt timeout (REQUEST_TIMEOUT_MS). */
   timeoutMs?: number;
+  /** Awaited before each attempt, after the budget is taken and before the timeout starts. */
+  beforeAttempt?: () => Promise<void>;
+  /** No attempt is started at or after `at` (epoch ms on `now`), and one in flight is cut there. */
+  deadline?: { at: number; now: () => number };
 }
 
-export function createCongressGovClient({ apiKey, budget, baseUrl = CONGRESS_GOV_BASE_URL, retry, timeoutMs = REQUEST_TIMEOUT_MS }: CongressGovClientOptions) {
+export function createCongressGovClient({
+  apiKey,
+  budget,
+  baseUrl = CONGRESS_GOV_BASE_URL,
+  retry,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  beforeAttempt,
+  deadline,
+}: CongressGovClientOptions) {
   const baseFetch = retry?.fetchImpl ?? fetch;
+  const left = () => (deadline ? deadline.at - deadline.now() : Number.POSITIVE_INFINITY);
+  const stopAtDeadline = () => {
+    if (left() <= 0) throw new RunStoppedError("time_limit", "reached the step's time limit; the next run picks up where it stopped");
+  };
   const countedFetch: typeof fetch = async (input, init) => {
+    stopAtDeadline();
     await budget.take();
-    const timeout = AbortSignal.timeout(timeoutMs);
+    await beforeAttempt?.();
+    stopAtDeadline();
+    const timeout = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, left())));
     const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-    return baseFetch(input, { ...init, signal });
+    try {
+      return await baseFetch(input, { ...init, signal });
+    } catch (error) {
+      // Cut at the deadline: a clean stop, which fetchWithRetry passes on without retrying.
+      stopAtDeadline();
+      throw error;
+    }
   };
 
   return createClient<paths>({
