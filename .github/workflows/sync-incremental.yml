@@ -2,7 +2,8 @@ name: Sync (incremental)
 
 on:
   schedule:
-    # Every 30 minutes, off the top of the hour (scheduled runs are often delayed at :00).
+    # Twice an hour, at :07 and :37, away from the top of the hour (GitHub often delays runs at :00).
+    # GitHub only runs schedules from the default branch, and may start a run a few minutes late.
     - cron: "7,37 * * * *"
   workflow_dispatch:
 
