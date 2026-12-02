@@ -1,0 +1,43 @@
+name: Probe Congress.gov bills
+
+# Run by hand: saves about 20 real Congress.gov bill responses (listings, a bill that became law,
+# a Senate bill, an H.J.Res. and an H.Res., with their actions, cosponsors and committees) as an
+# artifact, to check the bill sync's synthetic test fixtures against. Reads only; writes nothing
+# to the database. The API key stays in the environment; saved URLs have api_key removed, and the
+# script fails before upload if the key appears in anything it saved.
+on:
+  workflow_dispatch:
+    inputs:
+      bills:
+        description: "Extra 119th Congress bills to save, space-separated type/number (e.g. a vetoed one: hr/1234)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Save responses
+        run: npm run probe:bills -w @cid/sync -- $EXTRA_BILLS
+        env:
+          CONGRESS_GOV_API_KEY: ${{ secrets.CONGRESS_GOV_API_KEY }}
+          PROBE_OUT_DIR: ${{ runner.temp }}/congress-gov-bills
+          # Passed through the environment, not pasted into the script, and split on spaces only.
+          EXTRA_BILLS: ${{ inputs.bills }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: congress-gov-bills
+          path: ${{ runner.temp }}/congress-gov-bills
+          retention-days: 14
+          if-no-files-found: error

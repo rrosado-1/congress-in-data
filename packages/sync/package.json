@@ -5,6 +5,7 @@
   "description": "Copies Congress.gov, House Clerk, Senate and congress-legislators data into Supabase Postgres.",
   "scripts": {
     "fetch:api-spec": "tsx scripts/fetch-api-spec.ts",
+    "probe:bills": "tsx scripts/probe-bills.ts",
     "generate:api": "openapi-typescript openapi/congress-gov.openapi.json -o src/congress-gov/schema.ts",
     "check": "tsx src/cli.ts check",
     "incremental": "tsx src/cli.ts incremental",
