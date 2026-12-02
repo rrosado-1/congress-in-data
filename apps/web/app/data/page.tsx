@@ -51,7 +51,7 @@ export default function DataPage() {
           <dd>
             Each roll call as the XML file published on <a href="https://www.senate.gov/legislative/votes_new.htm">senate.gov</a>,
             which says its vote results are compiled by the Senate bill clerk under the direction of the Secretary of the Senate.
-            The Congress.gov API has no Senate vote endpoint, so these aren&apos;t cross-checked.
+            The Congress.gov API has House roll calls; we found no Senate roll-call data in it, so these aren&apos;t cross-checked.
             <p className="note">Read by the incremental sync, with the last week reread by the nightly one. We found no stated terms for reusing these files on senate.gov.</p>
           </dd>
           <dt>Bills, laws and committee names: the Congress.gov API</dt>

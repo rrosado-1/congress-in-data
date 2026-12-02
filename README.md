@@ -37,7 +37,7 @@ supabase/checks/          Data checks to run by hand on the live database (bills
 | Data | Source | Notes |
 | --- | --- | --- |
 | House roll calls | Clerk of the House XML (`clerk.house.gov/evs/{year}/roll{NNN}.xml`) | Every vote, including non-legislative ones. Cross-checked nightly against Congress.gov `/house-vote`. We found no stated terms of use. |
-| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | The Congress.gov API has no Senate vote endpoint. senate.gov returned 403 after ~47 requests at one a second (Dec 1, 2026), so the sync asks for one file every 3 seconds and backs off on 403. We found no stated reuse terms on senate.gov. |
+| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | The Congress.gov API has House roll calls; we found no Senate roll-call data in it. senate.gov returned 403 after ~47 requests at one a second (Dec 1, 2026), so the sync asks for one file every 3 seconds and backs off on 403. We found no stated reuse terms on senate.gov. |
 | Bills, actions, cosponsors, committee referrals, laws, committee names, the House vote cross-check | Congress.gov API v3 (Library of Congress) | 5,000 requests an hour per key. No licence is stated for its data; the API's "Legal" link goes to the Library of Congress's general legal page (loc.gov/legal) and its conditions. |
 | Members, terms, ID crosswalk, party periods, committee rosters | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Maintained by volunteers' edits and automated imports, per its README. CC0. |
 | Bill-status rules | [unitedstates/congress](https://github.com/unitedstates/congress) (`bill_info.py`, ported in `packages/sync/src/bills/status.ts`) | Community-run. CC0. |
