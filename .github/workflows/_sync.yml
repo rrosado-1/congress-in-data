@@ -41,3 +41,6 @@ jobs:
           # gains nothing: the job's timeout above kills the run at 350.
           SYNC_SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB }}
           SYNC_TIME_LIMIT_MINUTES: ${{ vars.SYNC_TIME_LIMIT_MINUTES }}
+          # Optional: how many bills with actions but no stage the nightly gives one (default 5000,
+          # 0 turns it off). No Congress.gov requests. The health check reads it too.
+          SELF_HEAL_STAGE_LIMIT: ${{ vars.SELF_HEAL_STAGE_LIMIT }}

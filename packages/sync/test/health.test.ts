@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   cell,
-  DEFAULT_MAX_UNSTAGED_BILLS,
   DEFAULT_STUCK_AFTER_MINUTES,
   evaluateHealth,
   healthOptions,
@@ -46,26 +45,33 @@ const healthy = (): HealthFacts => ({
   unstagedBills: 0,
   newReports: 0,
 });
-const OPTIONS: HealthOptions = { incrementalMaxHours: 2, maxUnstagedBills: 100, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 };
+const OPTIONS: HealthOptions = { incrementalMaxHours: 2, maxUnstagedBills: 5000, selfHealLimit: 5000, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 };
 const byCheck = (results: CheckResult[]) => Object.fromEntries(results.map((r) => [r.check, r]));
 const problems = (facts: HealthFacts, options = OPTIONS) => evaluateHealth(facts, options).filter((r) => r.status === "problem").map((r) => r.check);
 
 describe("healthOptions", () => {
-  it("defaults: 2 hours, 100 bills, the backfill's 430 MB, the runs' 330 minutes plus 30", () => {
-    expect(healthOptions({})).toEqual({ incrementalMaxHours: 2, maxUnstagedBills: DEFAULT_MAX_UNSTAGED_BILLS, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 });
+  it("defaults: 2 hours, the self-heal's 5,000 bills, the backfill's 430 MB, the runs' 330 minutes plus 30", () => {
+    expect(healthOptions({})).toEqual({ incrementalMaxHours: 2, maxUnstagedBills: 5000, selfHealLimit: 5000, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 });
     expect(DEFAULT_STUCK_AFTER_MINUTES).toBe(360);
-    expect(DEFAULT_MAX_UNSTAGED_BILLS).toBe(100);
   });
   it("reads the repository variables, and ignores values that aren't numbers", () => {
-    expect(healthOptions({ HEALTH_INCREMENTAL_MAX_HOURS: "6", HEALTH_MAX_UNSTAGED_BILLS: "5000", SYNC_SIZE_LIMIT_MB: "400" })).toEqual({
+    expect(healthOptions({ HEALTH_INCREMENTAL_MAX_HOURS: "6", HEALTH_MAX_UNSTAGED_BILLS: "100", SYNC_SIZE_LIMIT_MB: "400" })).toEqual({
       incrementalMaxHours: 6,
-      maxUnstagedBills: 5000,
+      maxUnstagedBills: 100,
+      selfHealLimit: 5000,
       sizeLimitBytes: 400 * 1024 * 1024,
       stuckAfterMinutes: 360,
     });
     expect(healthOptions({ HEALTH_MAX_UNSTAGED_BILLS: "0" }).maxUnstagedBills).toBe(0);
-    expect(healthOptions({ HEALTH_INCREMENTAL_MAX_HOURS: "0", HEALTH_MAX_UNSTAGED_BILLS: "-1" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 100 });
-    expect(healthOptions({ HEALTH_MAX_UNSTAGED_BILLS: "lots", HEALTH_INCREMENTAL_MAX_HOURS: "" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 100 });
+    expect(healthOptions({ HEALTH_INCREMENTAL_MAX_HOURS: "0", HEALTH_MAX_UNSTAGED_BILLS: "-1" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 5000 });
+    expect(healthOptions({ HEALTH_MAX_UNSTAGED_BILLS: "lots", HEALTH_INCREMENTAL_MAX_HOURS: "" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 5000 });
+  });
+  it("ties the unstaged-bills threshold to the self-heal's cap, unless HEALTH_MAX_UNSTAGED_BILLS is set", () => {
+    expect(healthOptions({ SELF_HEAL_STAGE_LIMIT: "2000" })).toMatchObject({ maxUnstagedBills: 2000, selfHealLimit: 2000 });
+    expect(healthOptions({ SELF_HEAL_STAGE_LIMIT: "2000", HEALTH_MAX_UNSTAGED_BILLS: "50" })).toMatchObject({ maxUnstagedBills: 50, selfHealLimit: 2000 });
+    // Self-heal off: nothing will fix them, so any is a problem.
+    expect(healthOptions({ SELF_HEAL_STAGE_LIMIT: "0" })).toMatchObject({ maxUnstagedBills: 0, selfHealLimit: 0 });
+    expect(healthOptions({ SELF_HEAL_STAGE_LIMIT: "many" })).toMatchObject({ maxUnstagedBills: 5000, selfHealLimit: 5000 });
   });
   it("puts the stuck-run threshold 30 minutes past the runs' own time limit", () => {
     expect(healthOptions({ SYNC_TIME_LIMIT_MINUTES: "120" }).stuckAfterMinutes).toBe(150);
@@ -174,16 +180,23 @@ describe("evaluateHealth", () => {
     });
   });
 
-  it("fails on bills with actions but no stage only above the threshold", () => {
+  it("fails on bills with actions but no stage only when one night's self-heal can't clear them", () => {
     const f = healthy();
-    f.unstagedBills = 100;
+    f.unstagedBills = 4_480;
     expect(problems(f)).toEqual([]);
-    f.unstagedBills = 3_444;
+    expect(byCheck(evaluateHealth(f, OPTIONS))["Bills with actions but no stage"]!.detail).toBe(
+      "4,480 bills (a problem over 5,000; the nightly gives up to 5,000 a stage)",
+    );
+    f.unstagedBills = 5_001;
     expect(problems(f)).toEqual(["Bills with actions but no stage"]);
     expect(byCheck(evaluateHealth(f, OPTIONS))["Bills with actions but no stage"]!.detail).toBe(
-      "3,444 bills (a problem over 100); run Sync maintenance with task status",
+      "5,001 bills (a problem over 5,000; the nightly gives up to 5,000 a stage); run Sync maintenance with task status",
     );
-    expect(problems(f, { ...OPTIONS, maxUnstagedBills: 5000 })).toEqual([]);
+    f.unstagedBills = 3;
+    expect(problems(f, { ...OPTIONS, maxUnstagedBills: 0, selfHealLimit: 0 })).toEqual(["Bills with actions but no stage"]);
+    expect(byCheck(evaluateHealth(f, { ...OPTIONS, maxUnstagedBills: 0, selfHealLimit: 0 }))["Bills with actions but no stage"]!.detail).toBe(
+      "3 bills (a problem over 0; the nightly self-heal is off); run Sync maintenance with task status",
+    );
   });
 
   it("counts new reports for information only", () => {
@@ -223,6 +236,13 @@ describe("nightlySectionErrors", () => {
       "committees: the new Congress's first roster was written past the March 1 cutoff with 3 members who left at the changeover left out; check congress-legislators' file",
     ]);
     expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: false, reason: "roster_not_published", endedAtChangeover: 3 } } })).toEqual([]);
+  });
+  it("reports the self-heal's error, and bills it couldn't give a stage, but not a heal that left only bills stored meanwhile", () => {
+    expect(nightlySectionErrors({ stage_heal: { error: "deadlock detected" } })).toEqual(["stage_heal: deadlock detected"]);
+    expect(
+      nightlySectionErrors({ stage_heal: { limit: 5000, found: 9, fixed: 7, skipped: 0, failed: 2, failedIds: ["119-hr-1", "119-s-2"], remaining: 2 } }),
+    ).toEqual(["stage_heal: 2 bills with actions couldn't be given a stage (119-hr-1, 119-s-2)"]);
+    expect(nightlySectionErrors({ stage_heal: { limit: 5000, found: 4480, fixed: 4480, skipped: 0, failed: 0, failedIds: [], remaining: 0 } })).toEqual([]);
   });
   it("reports laws stored at another stage than Became law (29 on Dec 2, from the unstaged bills)", () => {
     expect(nightlySectionErrors({ law_check: { listed: 151, notBecameLaw: 29 } })).toEqual(["law_check: 29 laws stored at another stage than Became law"]);

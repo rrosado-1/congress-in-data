@@ -29,10 +29,12 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           # Optional repository variables (Settings > Secrets and variables > Actions > Variables):
           # hours without a successful incremental run (default 2), bills with actions but no stage
-          # (default 100), the backfill's size limit the database is measured against (default 430),
-          # and the runs' time limit (default 330 minutes), which a run must pass by 30 minutes
-          # before it counts as stuck. The last two are the same variables the sync reads.
+          # (default SELF_HEAL_STAGE_LIMIT, the nightly self-heal's cap, 5000), the backfill's size
+          # limit the database is measured against (default 430), and the runs' time limit (default
+          # 330 minutes), which a run must pass by 30 minutes before it counts as stuck. The last
+          # three are the same variables the sync reads.
           HEALTH_INCREMENTAL_MAX_HOURS: ${{ vars.HEALTH_INCREMENTAL_MAX_HOURS }}
           HEALTH_MAX_UNSTAGED_BILLS: ${{ vars.HEALTH_MAX_UNSTAGED_BILLS }}
+          SELF_HEAL_STAGE_LIMIT: ${{ vars.SELF_HEAL_STAGE_LIMIT }}
           SYNC_SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB }}
           SYNC_TIME_LIMIT_MINUTES: ${{ vars.SYNC_TIME_LIMIT_MINUTES }}

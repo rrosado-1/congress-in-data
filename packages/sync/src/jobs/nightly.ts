@@ -20,13 +20,16 @@
  * Congress.gov's /committee lists (about 3 requests) and congress-legislators, membership stints from
  * congress-legislators' roster file (summary.committees). A failure there is recorded and the run
  * carries on, like the party statistics; only a clean stop (budget, time) ends the run.
+ * Phase 5: after the bill status recompute, bills with stored actions but no stage get one, oldest id first,
+ * at most SELF_HEAL_STAGE_LIMIT (default 5,000) a night, with no Congress.gov requests
+ * (bills/status-run.ts, healUnstagedForRun; summary.stage_heal).
  * Later phases: /member?fromDateTime.
  */
 import { databaseSizeBytes, formatMb } from "../guard.js";
 import { RunStoppedError } from "../budget.js";
 import { createBillApi } from "../bills/api.js";
 import { linkVotesToBills } from "../bills/link.js";
-import { checkLaws, recomputeForRun } from "../bills/status-run.js";
+import { checkLaws, healUnstagedForRun, recomputeForRun } from "../bills/status-run.js";
 import { currentCongress } from "../normalize.js";
 import { failStaleRuns } from "../sync-runs.js";
 import { log } from "../log.js";
@@ -56,6 +59,17 @@ export async function runNightly(ctx: JobContext): Promise<{ cursor?: unknown }>
   }
   await linkVotesToBills(ctx);
   await recomputeForRun(ctx);
+  try {
+    // After the recompute (which already redid the bills citing votes) and before the law check
+    // (an unstaged law would show there as stored at another stage).
+    await healUnstagedForRun(ctx);
+  } catch (error) {
+    // Recorded like the other sections; the night's other work goes on.
+    if (error instanceof RunStoppedError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.summary.stage_heal = { error: message };
+    log("warn", "self-heal of bill stages failed", { error: message });
+  }
   try {
     await checkLaws(ctx, createBillApi(ctx), currentCongress(ctx.now()).congress);
   } catch (error) {
