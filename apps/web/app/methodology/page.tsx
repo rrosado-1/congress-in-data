@@ -60,13 +60,17 @@ export default function MethodologyPage() {
           amendment, which skips the President). A bill page marks the action that set the stage. Where an action cites a roll
           call the site holds, the vote&apos;s own result decides whether it passed. A bill Congress.gov lists as a law is
           &ldquo;Became law&rdquo; whatever its actions say. An action whose wording no rule recognizes leaves the stage where it
-          was, and is counted so the rules can be extended.
+          was, and is counted so the rules can be extended. For a bill that failed, the tracker shows the chambers that had
+          passed it first, read from those passages in its actions. Until a bill&apos;s stage is worked out, only Introduced is
+          marked.
         </dd>
         <dt>Bill actions</dt>
         <dd>
           Congress.gov often records one step two or three times: the chamber&apos;s own record and the Library of
-          Congress&apos;s copy. Records on the same day with the same wording, or citing the same roll call, are shown once, in
-          the chamber&apos;s own words.
+          Congress&apos;s copy. Records on the same day with the same wording (setting aside the prefix and record citation one
+          of them adds), or citing the same roll call, are shown once, in the chamber&apos;s own words. Records that name
+          different committees stay separate, even with the same words on the same day: two committees holding markups is two
+          steps. A copy that names no committee joins the record that does.
         </dd>
         <dt>Sponsors and cosponsors</dt>
         <dd>
