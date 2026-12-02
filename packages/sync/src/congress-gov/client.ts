@@ -8,7 +8,9 @@
  * - sends format=json (the API now defaults to XML),
  * - sends the key in the X-Api-Key header, so it never appears in logged URLs,
  * - counts against a RequestBudget (per-run ceiling and the shared hourly ledger; 5,000/hour per key),
- * - retries 429 and 5xx with exponential backoff.
+ * - retries 429 and 5xx with exponential backoff,
+ * - gives up on an attempt after REQUEST_TIMEOUT_MS (a hung connection is retried like a network
+ *   error, then fails that request), so a stuck response can't hold a run.
  */
 import createClient from "openapi-fetch";
 import { RequestBudget } from "../budget.js";
@@ -20,18 +22,25 @@ export const CONGRESS_GOV_BASE_URL = "https://api.congress.gov/v3";
 /** Congress.gov allows up to 250 items per page (default 20). */
 export const MAX_PAGE_SIZE = 250;
 
+/** Each attempt, headers and body, is aborted after this long. */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
 export interface CongressGovClientOptions {
   apiKey: string;
   budget: RequestBudget;
   baseUrl?: string;
   retry?: RetryOptions;
+  /** Per-attempt timeout (REQUEST_TIMEOUT_MS). */
+  timeoutMs?: number;
 }
 
-export function createCongressGovClient({ apiKey, budget, baseUrl = CONGRESS_GOV_BASE_URL, retry }: CongressGovClientOptions) {
+export function createCongressGovClient({ apiKey, budget, baseUrl = CONGRESS_GOV_BASE_URL, retry, timeoutMs = REQUEST_TIMEOUT_MS }: CongressGovClientOptions) {
   const baseFetch = retry?.fetchImpl ?? fetch;
   const countedFetch: typeof fetch = async (input, init) => {
     await budget.take();
-    return baseFetch(input, init);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return baseFetch(input, { ...init, signal });
   };
 
   return createClient<paths>({

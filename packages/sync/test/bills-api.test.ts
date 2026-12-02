@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { BudgetExhaustedError, RequestBudget } from "../src/budget.js";
 import { CongressGovHttpError, DEFAULT_429_PAUSE_MS, Gate, SharedPause, createBillApi, retryAfterMs } from "../src/bills/api.js";
-import { stripApiKey } from "../src/congress-gov/client.js";
+import { createCongressGovClient, stripApiKey } from "../src/congress-gov/client.js";
 import { FakeBillsDb, FakeCongressGov, billContext } from "./fake-bills.js";
 
 /** A virtual clock: sleep moves it forward instead of waiting. */
@@ -148,6 +148,21 @@ describe("createBillApi", () => {
     await api.get("/x");
     await expect(api.get("/x")).rejects.toBeInstanceOf(BudgetExhaustedError);
     expect(web.requested).toHaveLength(1);
+  });
+});
+
+describe("Congress.gov request timeout", () => {
+  it("aborts an attempt that hangs, retries it, then fails the request", async () => {
+    let attempts = 0;
+    const hang: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        attempts += 1;
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    const client = createCongressGovClient({ apiKey: "k", budget: new RequestBudget(10), timeoutMs: 20, retry: { fetchImpl: hang, retries: 1, sleep: async () => {} } });
+    const error = await (client.GET as unknown as (p: string, i: unknown) => Promise<unknown>)("/bill/119", {}).catch((e: unknown) => e);
+    expect((error as Error).name).toBe("TimeoutError");
+    expect(attempts).toBe(2);
   });
 });
 
