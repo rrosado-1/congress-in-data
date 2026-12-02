@@ -9,13 +9,18 @@
 import type { Queryable, Sql } from "../db.js";
 import { mergeCommittees, type CommitteeRecord, type MergedCommittees } from "./names.js";
 import type { CommitteeTitle, CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "./parse.js";
-import { decideRoster, dedupeRoster, planStints, type GateDecision, type RosterRow, type StintPlan, type StoredStint } from "./stints.js";
+import { changeoverDay, decideRoster, dedupeRoster, planStints, type GateDecision, type RosterRow, type StintPlan, type StoredStint } from "./stints.js";
 
 export interface CommitteeWriteInput {
   congress: number;
   /** YYYY-MM-DD (UTC). */
   today: string;
-  congressGov: readonly CongressGovCommittee[];
+  /**
+   * Congress.gov's lists; null when they couldn't be read tonight. Then the names stored for the
+   * Congress from Congress.gov stand in for them, congress-legislators names only codes not stored
+   * yet, and no committee is marked as no longer current (the night can't tell).
+   */
+  congressGov: readonly CongressGovCommittee[] | null;
   legislators: readonly LegislatorsCommittee[];
   roster: readonly RosterEntry[];
   /** sha256 (hex) of committee-membership-current.json as read. */
@@ -38,9 +43,18 @@ export interface RosterOutcome {
   /** Committee codes the roster names that neither committee list has: skipped. */
   unknownCommittees: number;
   unknownCommitteeCodes: string[];
-  /** Members with no term covering today: blocking for a gated roster, else skipped. */
+  /** Members with no term covering today: skipped (on a held roster, those that held it are endedAtChangeover). */
   notServing: number;
   notServingIds: string[];
+  /** Of those, members whose latest term ended at this Congress's changeover: they hold a new Congress's first roster back. */
+  endedAtChangeover: number;
+  endedAtChangeoverIds: string[];
+  /**
+   * Set when the new Congress's first roster was written past the gate's cutoff day though the
+   * file still named members who left at the changeover (they were left out). The health check
+   * reports it.
+   */
+  warning?: "gate_cutoff_passed";
 }
 
 export interface StintCounts {
@@ -58,6 +72,8 @@ export interface CommitteeWriteResult {
   congress: number;
   today: string;
   roster: RosterOutcome;
+  /** Where Congress.gov's names came from: tonight's lists, or the stored ones when the lists failed. */
+  namesFrom: "congress_gov" | "stored";
   /** Committee records written for the Congress, and the codes whose committees or name rows changed. */
   committees: number;
   changedCommittees: string[];
@@ -80,6 +96,18 @@ const LIST = 20;
  */
 const json = (value: unknown) => JSON.stringify(value);
 
+/** Of the given members, those whose latest term ended on `day` (the changeover). */
+async function endedOn(tx: Queryable, ids: string[], day: string): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx<{ bioguide_id: string }[]>`
+    select bioguide_id from terms
+    where bioguide_id in (select jsonb_array_elements_text(${json(ids)}::text::jsonb))
+    group by bioguide_id
+    having max(end_date) = ${day}::date
+    order by bioguide_id`;
+  return rows.map((r) => r.bioguide_id);
+}
+
 /** Bioguide IDs from the list that members holds (not as stubs), and of those, the ones serving on `day`. */
 async function memberStatus(tx: Queryable, ids: string[], day: string): Promise<{ known: Set<string>; serving: Set<string> }> {
   if (ids.length === 0) return { known: new Set(), serving: new Set() };
@@ -93,7 +121,15 @@ async function memberStatus(tx: Queryable, ids: string[], day: string): Promise<
   return { known: new Set(known.map((r) => r.bioguide_id)), serving: new Set(serving.map((r) => r.bioguide_id)) };
 }
 
-async function writeCommittees(tx: Queryable, congress: number, records: CommitteeRecord[]): Promise<{ changed: string[]; noLongerCurrent: string[] }> {
+/** The names stored for a Congress from Congress.gov, as its list would give them. */
+async function storedCongressGovNames(tx: Queryable, congress: number): Promise<CongressGovCommittee[]> {
+  const rows = await tx<{ code: string; chamber: CongressGovCommittee["chamber"]; name: string; type: string | null; parent_code: string | null }[]>`
+    select code, chamber, name, type, parent_code from committee_congresses
+    where congress = ${congress} and name_source = 'congress_gov' order by code`;
+  return rows.map((r) => ({ code: r.code, chamber: r.chamber, name: r.name, type: r.type, parentCode: r.parent_code, listed: true }));
+}
+
+async function writeCommittees(tx: Queryable, congress: number, records: CommitteeRecord[], markGone: boolean): Promise<{ changed: string[]; noLongerCurrent: string[] }> {
   if (records.length === 0) return { changed: [], noLongerCurrent: [] };
   const rows = json(
     records.map((r) => ({ code: r.code, chamber: r.chamber, name: r.name, parent_code: r.parentCode, url: r.url, type: r.type, jurisdiction: r.jurisdiction, name_source: r.nameSource })),
@@ -120,10 +156,12 @@ async function writeCommittees(tx: Queryable, congress: number, records: Committ
     where (committee_congresses.chamber, committee_congresses.name, committee_congresses.type, committee_congresses.parent_code, committee_congresses.name_source)
       is distinct from (excluded.chamber, excluded.name, excluded.type, excluded.parent_code, excluded.name_source)
     returning code`;
-  const gone = await tx<{ code: string }[]>`
-    update committees set is_current = false, updated_at = now()
-    where is_current and code not in (select jsonb_array_elements_text(${json(records.map((r) => r.code))}::text::jsonb))
-    returning code`;
+  const gone = markGone
+    ? await tx<{ code: string }[]>`
+        update committees set is_current = false, updated_at = now()
+        where is_current and code not in (select jsonb_array_elements_text(${json(records.map((r) => r.code))}::text::jsonb))
+        returning code`
+    : [];
   const noLongerCurrent = gone.map((r) => r.code).sort();
   const changed = [...new Set([...current.map((r) => r.code), ...named.map((r) => r.code), ...noLongerCurrent])].sort();
   return { changed, noLongerCurrent };
@@ -235,13 +273,15 @@ export async function storeCommittees(sql: Sql, input: CommitteeWriteInput): Pro
 
     // The roster, as far as the sources agree: committees one of the lists names, members we hold.
     const { rows: deduped, duplicates } = dedupeRoster(input.roster);
-    const withLegislators = mergeCommittees(input.congressGov, input.legislators);
+    const congressGov = input.congressGov ?? (await storedCongressGovNames(tx, congress));
+    const withLegislators = mergeCommittees(congressGov, input.legislators);
     const knownCodes = new Set(withLegislators.records.map((r) => r.code));
     const unknownCommitteeCodes = [...new Set(deduped.filter((r) => !knownCodes.has(r.committeeCode)).map((r) => r.committeeCode))].sort();
     const ids = [...new Set(deduped.map((r) => r.bioguideId))].sort();
     const { known, serving } = await memberStatus(tx, ids, today);
     const unknownMemberIds = ids.filter((id) => !known.has(id));
     const notServing = ids.filter((id) => known.has(id) && !serving.has(id));
+    const endedAtChangeover = await endedOn(tx, notServing, changeoverDay(congress));
 
     const decision: GateDecision = decideRoster({
       congress,
@@ -250,6 +290,7 @@ export async function storeCommittees(sql: Sql, input: CommitteeWriteInput): Pro
       hasEarlierSnapshot: Boolean(state?.earlier),
       rosterMembers: ids.length - unknownMemberIds.length,
       notServing,
+      endedAtChangeover,
     });
     const roster: RosterOutcome = {
       written: decision.write,
@@ -262,11 +303,14 @@ export async function storeCommittees(sql: Sql, input: CommitteeWriteInput): Pro
       unknownCommitteeCodes: unknownCommitteeCodes.slice(0, LIST),
       notServing: notServing.length,
       notServingIds: notServing.slice(0, LIST),
+      endedAtChangeover: endedAtChangeover.length,
+      endedAtChangeoverIds: endedAtChangeover.slice(0, LIST),
+      ...(decision.write && decision.cutoffPassed ? { warning: "gate_cutoff_passed" as const } : {}),
     };
 
     // congress-legislators names committees only for a Congress whose roster it's trusted for.
-    const merged: MergedCommittees = decision.write ? withLegislators : mergeCommittees(input.congressGov, null);
-    const { changed, noLongerCurrent } = await writeCommittees(tx, congress, merged.records);
+    const merged: MergedCommittees = decision.write ? withLegislators : mergeCommittees(congressGov, null);
+    const { changed, noLongerCurrent } = await writeCommittees(tx, congress, merged.records, input.congressGov !== null);
 
     let stints: { plan: StintPlan; counts: StintCounts } | undefined;
     if (decision.write) {
@@ -277,6 +321,7 @@ export async function storeCommittees(sql: Sql, input: CommitteeWriteInput): Pro
       congress,
       today,
       roster,
+      namesFrom: input.congressGov === null ? "stored" : "congress_gov",
       committees: merged.records.length,
       changedCommittees: changed,
       noLongerCurrent,

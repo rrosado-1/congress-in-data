@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeCommittees } from "../src/committees/names.js";
 import type { CongressGovCommittee, LegislatorsCommittee } from "../src/committees/parse.js";
-import { decideRoster, dedupeRoster, NEW_CONGRESS_DAYS, planStints, utcDay, type RosterRow, type StoredStint } from "../src/committees/stints.js";
+import { changeoverDay, decideRoster, dedupeRoster, gateCutoff, NEW_CONGRESS_DAYS, planStints, utcDay, type RosterRow, type StoredStint } from "../src/committees/stints.js";
 
 const row = (committeeCode: string, bioguideId: string, extra: Partial<RosterRow> = {}): RosterRow => ({
   committeeCode,
@@ -126,21 +126,41 @@ describe("planStints", () => {
 });
 
 describe("decideRoster: the new-Congress gate", () => {
-  const base = { congress: 120, today: "2027-01-05", hasOwnSnapshot: false, hasEarlierSnapshot: true, rosterMembers: 540, notServing: [] as string[] };
+  const base = { congress: 120, today: "2027-01-05", hasOwnSnapshot: false, hasEarlierSnapshot: true, rosterMembers: 540, notServing: [] as string[], endedAtChangeover: [] as string[] };
+  /** A stale file: it still names two members who left with the 119th (their last terms ended Jan 3, 2027). */
+  const stale = { ...base, notServing: ["A000001", "B000002"], endedAtChangeover: ["A000001", "B000002"] };
 
-  it("holds a new Congress's first roster while anyone it names has no term covering today", () => {
-    expect(decideRoster({ ...base, notServing: ["A000001", "B000002"] })).toEqual({ write: false, reason: "roster_not_published", notServing: 2, notServingIds: ["A000001", "B000002"] });
+  it("holds a new Congress's first roster while the file names members who left at the changeover", () => {
+    expect(decideRoster(stale)).toEqual({ write: false, reason: "roster_not_published", notServing: 2, notServingIds: ["A000001", "B000002"] });
+    expect(decideRoster({ ...stale, today: "2027-02-28" }).write).toBe(false);
     expect(decideRoster(base)).toEqual({ write: true, gated: true });
   });
 
+  it("isn't held by members not serving for another reason: they're skipped and counted", () => {
+    // C000003 died in office; D000004's records haven't caught up. Neither ended a term on Jan 3.
+    expect(decideRoster({ ...base, notServing: ["C000003", "D000004"] })).toEqual({ write: true, gated: true });
+    // Only the members who left at the changeover hold it, and only they are listed.
+    expect(decideRoster({ ...base, notServing: ["A000001", "C000003"], endedAtChangeover: ["A000001"] })).toMatchObject({ write: false, notServing: 1, notServingIds: ["A000001"] });
+  });
+
+  it("stops holding on the cutoff day, March 1, and says so", () => {
+    expect(gateCutoff(120)).toBe("2027-03-01");
+    expect(changeoverDay(120)).toBe("2027-01-03");
+    expect(decideRoster({ ...stale, today: "2027-03-01" })).toEqual({ write: true, gated: false, cutoffPassed: true });
+    expect(decideRoster({ ...stale, today: "2027-04-15" })).toEqual({ write: true, gated: false, cutoffPassed: true });
+    // The cutoff can be set; a roster that passes the gate never carries the warning.
+    expect(decideRoster({ ...stale, today: "2027-02-10", cutoff: "2027-02-10" })).toMatchObject({ cutoffPassed: true });
+    expect(decideRoster({ ...base, today: "2027-03-02" })).toEqual({ write: true, gated: true });
+  });
+
   it("doesn't hold later rosters of a Congress; members not serving are left out instead", () => {
-    expect(decideRoster({ ...base, hasOwnSnapshot: true, notServing: ["A000001"] })).toEqual({ write: true, gated: false });
+    expect(decideRoster({ ...stale, hasOwnSnapshot: true })).toEqual({ write: true, gated: false });
   });
 
   it("holds a first load early in a Congress, but not the first load late in one", () => {
-    const firstEver = { ...base, hasEarlierSnapshot: false, notServing: ["A000001"] };
-    expect(decideRoster({ ...firstEver, today: "2027-03-01" }).write).toBe(false);
-    expect(decideRoster({ ...firstEver, congress: 119, today: "2026-12-03" })).toEqual({ write: true, gated: false });
+    const firstEver = { ...stale, hasEarlierSnapshot: false };
+    expect(decideRoster({ ...firstEver, today: "2027-02-01" }).write).toBe(false);
+    expect(decideRoster({ ...firstEver, congress: 119, today: "2026-12-03", endedAtChangeover: [] })).toEqual({ write: true, gated: false });
     expect(NEW_CONGRESS_DAYS).toBe(90);
   });
 

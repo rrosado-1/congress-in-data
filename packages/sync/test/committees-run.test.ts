@@ -252,7 +252,7 @@ describe("the nightly committees step", () => {
     expect(await stints(db)).toHaveLength(5);
   });
 
-  it("leaves yesterday's data in place when a read fails, and carries on the next night as if the night had been skipped", async () => {
+  it("leaves yesterday's data in place when a congress-legislators read fails, and carries on the next night as if the night had been skipped", async () => {
     const db = await migratedDb();
     await seed(db);
     const web = new FakeSources();
@@ -262,7 +262,6 @@ describe("the nightly committees step", () => {
     for (const fail of [
       () => (web.roster = new Response("oops", { status: 500 })),
       () => (web.legislators = new Response("not json", { status: 200 })),
-      () => (web.congressGovStatus = 500),
     ]) {
       const keep = { roster: web.roster, legislators: web.legislators };
       fail();
@@ -270,20 +269,68 @@ describe("the nightly committees step", () => {
       await expect(runCommittees(ctx, { parsers: passThrough })).resolves.toBeNull();
       expect(ctx.summary.committees).toMatchObject({ congress: 119, error: expect.any(String) });
       expect(ctx.changedTags.size).toBe(0);
-      Object.assign(web, keep, { congressGovStatus: null });
+      Object.assign(web, keep);
     }
     expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5"]);
     expect((await stints(db)).every((s) => s.endsWith("2026-12-03..2026-12-03"))).toBe(true);
 
-    // A parser that throws part way, after the roster was read, writes nothing either.
-    const broken = { ...passThrough, congressGovList: () => { throw new Error("unexpected shape"); } };
+    // A membership parser that throws part way writes nothing either.
+    const broken = { ...passThrough, membership: () => { throw new Error("unexpected shape"); } };
     const ctx = context(db, web, at("2026-12-04"));
     await runCommittees(ctx, { parsers: broken });
     expect(ctx.summary.committees).toMatchObject({ error: "unexpected shape" });
+    expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5"]);
 
     // Dec 5 reads fine: every stint runs on from Dec 3.
     await runCommittees(context(db, web, at("2026-12-05")), { parsers: passThrough });
     expect((await stints(db)).every((s) => s.endsWith("2026-12-03..2026-12-05"))).toBe(true);
+  });
+
+  it("writes the roster with the stored names when Congress.gov's list fails, and takes its names again the next night", async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const web = new FakeSources();
+    sources119(web, ROSTER_119);
+    await runCommittees(context(db, web, at("2026-12-03")), { parsers: passThrough });
+
+    // Dec 4: Congress.gov answers 500 to everything. congress-legislators adds a new subcommittee,
+    // zzju05, and Q900004 joins it; it also renames Courts (a name Congress.gov holds).
+    web.congressGovStatus = 500;
+    web.legislators = { items: [...(web.legislators as { items: LegislatorsCommittee[] }).items.filter((l) => l.code !== "zzju01"), leg("zzju01", "Courts and IP", "zzju00"), leg("zzju05", "Oversight", "zzju00")] };
+    web.roster = { items: [...ROSTER_119, seat("zzju05", "Q900004", "minority", 1)] };
+    const ctx = context(db, web, at("2026-12-04"));
+    const result = await runCommittees(ctx, { parsers: passThrough });
+    expect(result?.roster).toMatchObject({ written: true, unknownCommittees: 0 });
+    expect(ctx.summary.committees).toMatchObject({ namesFrom: "stored", congressGovError: expect.stringContaining("500"), stints: { running: 6, started: 1 } });
+    expect(ctx.summary.committees).not.toHaveProperty("error");
+    expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5", "119 2026-12-04 4/5/6"]);
+    expect(await stints(db)).toContain("zzju05 Q900004 minority 1 - 2026-12-04..2026-12-04");
+
+    // Congress.gov's stored names and types stand; the new code takes congress-legislators' name;
+    // nothing is marked as no longer current.
+    const names = async () => (await db.query(`select code, name, name_source, type from committee_congresses where congress = 119 order by code`)).rows;
+    expect(await names()).toEqual([
+      { code: "zsfi00", name: "Finance Committee", name_source: "congress_gov", type: "Standing" },
+      { code: "zzju00", name: "Judiciary Committee", name_source: "congress_gov", type: "Standing" },
+      { code: "zzju01", name: "Courts Subcommittee", name_source: "congress_gov", type: "Subcommittee" },
+      { code: "zzju05", name: "Oversight", name_source: "congress_legislators", type: null },
+    ]);
+    expect((await db.query(`select count(*)::int as n from committees where not is_current`)).rows).toEqual([{ n: 0 }]);
+
+    // Dec 5: Congress.gov answers, listing zzju05 under its own name.
+    web.congressGovStatus = null;
+    web.lists.set("119/house", [cg("zzju00", "Judiciary Committee"), cg("zzju01", "Courts Subcommittee", "zzju00"), cg("zzju05", "Oversight Subcommittee", "zzju00")]);
+    const next = context(db, web, at("2026-12-05"));
+    await runCommittees(next, { parsers: passThrough });
+    expect(next.summary.committees).toMatchObject({ namesFrom: "congress_gov" });
+    expect(next.summary.committees).not.toHaveProperty("congressGovError");
+    expect((await names()).find((r) => (r as { code: string }).code === "zzju05")).toEqual({ code: "zzju05", name: "Oversight Subcommittee", name_source: "congress_gov", type: "Subcommittee" });
+
+    // A Congress.gov list of the wrong shape counts the same way.
+    const broken = { ...passThrough, congressGovList: () => { throw new Error("unexpected shape"); } };
+    const odd = context(db, web, at("2026-12-06"));
+    await runCommittees(odd, { parsers: broken });
+    expect(odd.summary.committees).toMatchObject({ congressGovError: "unexpected shape", namesFrom: "stored", roster: { written: true } });
   });
 
   it("records a source file of the wrong shape as the night's error, and writes nothing", async () => {
@@ -425,6 +472,54 @@ describe("the nightly committees step", () => {
       { code: "zzju01", is_current: false },
       { code: "zzju02", is_current: true },
     ]);
+  });
+});
+
+describe("the new-Congress gate in the store", () => {
+  /** Q900001 left with the 119th; Q900002 and Q900003 were re-elected; Q900004 left mid-January. */
+  const terms120 = `
+    insert into terms (bioguide_id, chamber, start_date, end_date, state, district, party) values
+      ('Q900002', 'house', '2027-01-03', '2029-01-03', 'ZZ', 2, 'Democrat'),
+      ('Q900003', 'house', '2027-01-03', '2029-01-03', 'ZY', 1, 'Republican'),
+      ('Q900004', 'house', '2027-01-03', '2027-01-20', 'ZY', 2, 'Democrat');`;
+
+  async function setUp(roster: RosterEntry[]) {
+    const db = await migratedDb();
+    await seed(db, terms120);
+    const web = new FakeSources();
+    sources119(web, roster);
+    // The 119th has a roster, so the 120th's first one is gated.
+    await runCommittees(context(db, web, at("2026-12-31")), { parsers: passThrough });
+    web.lists.set("120/house", [cg("zzju00", "Judiciary Committee"), cg("zzju01", "Courts Subcommittee", "zzju00")]);
+    return { db, web };
+  }
+  const night = async (db: PGlite, web: FakeSources, day: string) => {
+    const ctx = context(db, web, at(day));
+    await runCommittees(ctx, { parsers: passThrough });
+    return ctx.summary.committees as { roster: Record<string, unknown> };
+  };
+
+  it("isn't held by a member who left mid-Congress: they're skipped and counted", async () => {
+    // A current 120th file that still lists Q900004, whose term ended January 20.
+    const { db, web } = await setUp([seat("zzju00", "Q900003", "majority", 1, "chair"), seat("zzju00", "Q900002", "minority", 1), seat("zzju01", "Q900004", "minority", 1)]);
+    const s = await night(db, web, "2027-01-25");
+    expect(s.roster).toMatchObject({ written: true, gated: true, notServing: 1, notServingIds: ["Q900004"], endedAtChangeover: 0 });
+    expect(s.roster).not.toHaveProperty("warning");
+    expect(await stints(db, 120)).toEqual(["zzju00 Q900002 minority 1 - 2027-01-25..2027-01-25", "zzju00 Q900003 majority 1 chair 2027-01-25..2027-01-25"]);
+  });
+
+  it("holds a stale file until March 1, then writes it without the members who left, with a warning", async () => {
+    const { db, web } = await setUp([seat("zzju00", "Q900001", "majority", 1, "chair"), seat("zzju00", "Q900003", "majority", 2), seat("zzju00", "Q900002", "minority", 1)]);
+    expect((await night(db, web, "2027-02-28")).roster).toMatchObject({ written: false, reason: "roster_not_published", endedAtChangeover: 1, endedAtChangeoverIds: ["Q900001"] });
+    expect(await stints(db, 120)).toEqual([]);
+
+    const march = await night(db, web, "2027-03-01");
+    expect(march.roster).toMatchObject({ written: true, gated: false, warning: "gate_cutoff_passed", notServing: 1, endedAtChangeover: 1 });
+    expect(await stints(db, 120)).toEqual(["zzju00 Q900002 minority 1 - 2027-03-01..2027-03-01", "zzju00 Q900003 majority 2 - 2027-03-01..2027-03-01"]);
+    // The next night is an ordinary one: no gate, no warning.
+    const after = await night(db, web, "2027-03-02");
+    expect(after.roster).toMatchObject({ written: true, gated: false });
+    expect(after.roster).not.toHaveProperty("warning");
   });
 });
 

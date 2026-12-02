@@ -7,7 +7,7 @@
  * member_unity (one row per member, chamber, Congress, caucus and nomination flag) and
  * member_missed_votes (one row per member, chamber and Congress, with `coverage`).
  */
-import { affiliationOn, type Affiliation, type MemberRecord } from "./bill-view";
+import { affiliationOn, type Affiliation, type MemberRecord, type PeriodRow } from "./bill-view";
 import { COUNT_NOMINATIONS_BY_DEFAULT, groupName } from "./vote-math";
 import { STATE_NAMES } from "./states";
 
@@ -193,6 +193,40 @@ export function percent(rate: number | null | undefined): string {
 /** "1 vote", "12 votes". */
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+// ---------------------------------------------------------------------------
+// The member page's heading.
+// ---------------------------------------------------------------------------
+
+type HeadlineTerm = { chamber: string; state: string; district: number | null; party: string; caucus: string | null; start_date: string; end_date: string | null };
+
+/**
+ * What the member page's heading and its description say: the latest term's seat, and the party
+ * on the day that term is read for (today, or its last day once it has ended). The party comes from
+ * congress-legislators' dated party periods when one covers that day, as the bill and vote pages'
+ * affiliations do, so a switch mid-term shows; else from the term.
+ */
+export function memberHeadline(
+  member: { terms: readonly HeadlineTerm[]; party_periods?: readonly PeriodRow[] | null },
+  today: string,
+): { party: string; caucus: string | null; role: "Senator" | "Representative"; place: string; endedOn: string | null } | null {
+  const term = [...member.terms].sort((a, b) => b.start_date.localeCompare(a.start_date))[0];
+  if (!term) return null;
+  const endedOn = term.end_date && term.end_date < today ? term.end_date : null;
+  const day = endedOn ?? today;
+  const period = [...(member.party_periods ?? [])]
+    .sort((a, b) => b.start_date.localeCompare(a.start_date))
+    .find((p) => p.start_date <= day && (p.end_date === null || day <= p.end_date));
+  return {
+    party: period?.party ?? term.party,
+    caucus: period ? period.caucus : term.caucus,
+    role: term.chamber === "senate" ? "Senator" : "Representative",
+    place:
+      `${STATE_NAMES[term.state] ?? term.state}` +
+      (term.chamber === "house" && term.district !== null ? (term.district === 0 ? ", at large" : `, district ${term.district}`) : ""),
+    endedOn,
+  };
 }
 
 /** "Democrats", "Democrats*" (with independents counted in), for a caucus part. */

@@ -2,7 +2,10 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { StaleBanner } from "../components/StaleBanner";
-import { confirmStale, healthReport, isStale, lastUpdate, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
+import { readFileSync } from "node:fs";
+import { stampTime as formatStampTime } from "../lib/format";
+import { stampTime } from "../lib/stamp-time";
+import { confirmStale, healthReport, isStale, lastUpdate, RECHECK_MS, recheckDue, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 const run = (id: number, status: string, started_at: string, finished_at: string | null): RunRow => ({ id, status, started_at, finished_at });
@@ -113,5 +116,34 @@ describe("confirmStale", () => {
     expect(await confirmStale(answering("<html>", 502).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
     expect(await confirmStale(answering({ ok: false, reason: "database_unavailable", last_update: null }, 503).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
     expect(await confirmStale(answering({ last_update: "not a date" }).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
+  });
+});
+
+describe("recheckDue", () => {
+  it("checks at once the first time", () => {
+    expect(recheckDue(null, NOW, false)).toBe(true);
+  });
+  it("checks at most once a minute, whatever prompts it", () => {
+    expect(RECHECK_MS).toBe(60_000);
+    expect(recheckDue(NOW - 1_000, NOW, false)).toBe(false);
+    expect(recheckDue(NOW - 59_999, NOW, false)).toBe(false);
+    expect(recheckDue(NOW - 60_000, NOW, false)).toBe(true);
+  });
+  it("never checks in a hidden tab", () => {
+    expect(recheckDue(null, NOW, true)).toBe(false);
+    expect(recheckDue(NOW - 3_600_000, NOW, true)).toBe(false);
+  });
+});
+
+describe("stampTime", () => {
+  it("formats in Eastern time, and lib/format re-exports it", () => {
+    expect(stampTime("2026-12-01T20:12:00Z")).toBe("Dec 1, 2026, 3:12 PM ET");
+    expect(formatStampTime).toBe(stampTime);
+  });
+  it("keeps the banner's imports out of lib/format and the bill helpers", () => {
+    const banner = readFileSync(new URL("../components/StaleBanner.tsx", import.meta.url), "utf8");
+    const stamp = readFileSync(new URL("../lib/stamp-time.ts", import.meta.url), "utf8");
+    expect(banner).not.toMatch(/@\/lib\/format|bill-view/);
+    expect(stamp).not.toMatch(/^import /m);
   });
 });

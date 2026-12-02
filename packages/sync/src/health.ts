@@ -7,13 +7,19 @@
  * It makes no Congress.gov requests and writes nothing: not to the database, not to GitHub.
  */
 import type { Queryable } from "./db.js";
-import { DEFAULT_SIZE_LIMIT_MB, formatMb, positiveLimit } from "./guard.js";
+import { DEFAULT_SIZE_LIMIT_MB, DEFAULT_TIME_LIMIT_MINUTES, formatMb, positiveLimit } from "./guard.js";
 import { MAX_QUARANTINE_RETRIES } from "./jobs/votes.js";
 
 export const JOBS = ["incremental", "nightly", "backfill"] as const;
 
-/** A run still 'running' this long after it started was killed or lost its connection (runs stop themselves at 5.5 hours). */
-export const STUCK_AFTER_HOURS = 6;
+/**
+ * A run still 'running' this long past its time limit was killed or lost its connection: runs
+ * stop themselves at SYNC_TIME_LIMIT_MINUTES (default 330) and record how they ended, and the
+ * margin covers the final writes. The threshold follows the limit, so raising or lowering the one
+ * moves the other (the workflows pass the same repository variable to both).
+ */
+export const STUCK_MARGIN_MINUTES = 30;
+export const DEFAULT_STUCK_AFTER_MINUTES = DEFAULT_TIME_LIMIT_MINUTES + STUCK_MARGIN_MINUTES;
 /** Failed runs listed for information, though a later run recovered. */
 export const RECENT_FAILURE_HOURS = 24;
 /** The database size, as a share of the sync's size limit, that counts as a problem. */
@@ -45,7 +51,7 @@ export interface HealthFacts {
   lastIncrementalSuccess: string | null;
   /** Failed runs that started within RECENT_FAILURE_HOURS, newest first (at most 20). */
   recentFailures: RunFact[];
-  /** Runs still 'running' STUCK_AFTER_HOURS after they started. */
+  /** Runs still 'running' stuckAfterMinutes after they started. */
   stuck: RunFact[];
   /** The latest nightly run that finished, with its summary. */
   nightly: (RunFact & { summary: Record<string, unknown> | null }) | null;
@@ -60,6 +66,8 @@ export interface HealthOptions {
   incrementalMaxHours: number;
   maxUnstagedBills: number;
   sizeLimitBytes: number;
+  /** SYNC_TIME_LIMIT_MINUTES plus STUCK_MARGIN_MINUTES. */
+  stuckAfterMinutes: number;
 }
 
 export type CheckStatus = "ok" | "problem" | "info";
@@ -69,13 +77,17 @@ export interface CheckResult {
   detail: string;
 }
 
-/** HEALTH_INCREMENTAL_MAX_HOURS, HEALTH_MAX_UNSTAGED_BILLS and SYNC_SIZE_LIMIT_MB (the backfill's own limit). */
+/**
+ * HEALTH_INCREMENTAL_MAX_HOURS, HEALTH_MAX_UNSTAGED_BILLS, SYNC_SIZE_LIMIT_MB (the backfill's own
+ * limit) and SYNC_TIME_LIMIT_MINUTES (the runs' own limit), read by the same rule the sync uses.
+ */
 export function healthOptions(source: NodeJS.ProcessEnv): HealthOptions {
   const unstaged = (source.HEALTH_MAX_UNSTAGED_BILLS ?? "").trim();
   return {
     incrementalMaxHours: positiveLimit(source.HEALTH_INCREMENTAL_MAX_HOURS, DEFAULT_INCREMENTAL_MAX_HOURS),
     maxUnstagedBills: /^[0-9]+$/.test(unstaged) ? Number(unstaged) : DEFAULT_MAX_UNSTAGED_BILLS,
     sizeLimitBytes: Math.round(positiveLimit(source.SYNC_SIZE_LIMIT_MB, DEFAULT_SIZE_LIMIT_MB) * 1024 * 1024),
+    stuckAfterMinutes: positiveLimit(source.SYNC_TIME_LIMIT_MINUTES, DEFAULT_TIME_LIMIT_MINUTES) + STUCK_MARGIN_MINUTES,
   };
 }
 
@@ -97,7 +109,7 @@ const runFact = (r: RunRow): RunFact => ({
 const hoursBefore = (at: Date, hours: number) => new Date(at.getTime() - hours * 3_600_000).toISOString();
 
 /** Reads everything the checks need. Only selects; the CLI runs it in a read-only transaction. */
-export async function gatherHealth(sql: Queryable, now: Date): Promise<HealthFacts> {
+export async function gatherHealth(sql: Queryable, now: Date, stuckAfterMinutes: number = DEFAULT_STUCK_AFTER_MINUTES): Promise<HealthFacts> {
   const latest = await sql<RunRow[]>`
     select distinct on (job) id, job, status, started_at, finished_at, error
     from sync_runs order by job, started_at desc, id desc`;
@@ -110,7 +122,7 @@ export async function gatherHealth(sql: Queryable, now: Date): Promise<HealthFac
     order by started_at desc, id desc limit 20`;
   const stuck = await sql<RunRow[]>`
     select id, job, status, started_at, finished_at, error from sync_runs
-    where status = 'running' and started_at < ${hoursBefore(now, STUCK_AFTER_HOURS)}::timestamptz
+    where status = 'running' and started_at < ${hoursBefore(now, stuckAfterMinutes / 60)}::timestamptz
     order by started_at`;
   const [nightly] = await sql<(RunRow & { summary: Record<string, unknown> | null })[]>`
     select id, job, status, started_at, finished_at, error, summary from sync_runs
@@ -168,6 +180,8 @@ export function shortError(error: string | null): string {
   return line.length > ERROR_CHARS ? `${line.slice(0, ERROR_CHARS - 1)}…` : line;
 }
 const runLabel = (r: RunFact) => `${r.job} #${r.id}`;
+/** "6 hours", "5.5 hours", "45 minutes". */
+const duration = (minutes: number) => (minutes >= 60 ? `${Number((minutes / 60).toFixed(2))} hours` : `${Number(minutes.toFixed(1))} minutes`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** Problems recorded in a nightly run's summary sections; the run itself can still have succeeded. */
@@ -177,6 +191,13 @@ export function nightlySectionErrors(summary: Record<string, unknown> | null): s
   const errors: string[] = [];
   const committees = section("committees");
   if (typeof committees?.error === "string") errors.push(`committees: ${shortError(committees.error)}`);
+  // The roster was written, but with the names already stored: Congress.gov's list failed.
+  if (typeof committees?.congressGovError === "string") errors.push(`committees: Congress.gov's list failed, stored names kept (${shortError(committees.congressGovError)})`);
+  const roster = committees?.roster && typeof committees.roster === "object" ? (committees.roster as Record<string, unknown>) : null;
+  if (roster?.warning === "gate_cutoff_passed") {
+    const left = typeof roster.endedAtChangeover === "number" ? roster.endedAtChangeover : 0;
+    errors.push(`committees: the new Congress's first roster was written past the March 1 cutoff with ${plural(left, "member")} who left at the changeover left out; check congress-legislators' file`);
+  }
   for (const key of ["party_stats", "activity_feed"]) {
     const s = section(key);
     if (s?.refreshed === false) errors.push(`${key}: ${shortError(typeof s.error === "string" ? s.error : null)}`);
@@ -226,7 +247,7 @@ export function evaluateHealth(facts: HealthFacts, options: HealthOptions): Chec
     detail:
       facts.stuck.length > 0
         ? facts.stuck.map((r) => `${runLabel(r)} running since ${utc(r.startedAt)}`).join("; ")
-        : `none running over ${STUCK_AFTER_HOURS} hours`,
+        : `none running over ${duration(options.stuckAfterMinutes)}`,
   });
 
   // 4. Sections of the nightly run that record their own errors.

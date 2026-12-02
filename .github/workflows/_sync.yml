@@ -36,5 +36,8 @@ jobs:
           REVALIDATE_URL: ${{ secrets.REVALIDATE_URL }}
           REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
           SYNC_REQUEST_BUDGET: ${{ inputs.request-budget }}
-          # Optional repository variable; the backfill stops at 430 MB when it's unset.
+          # Optional repository variables; the backfill stops at 430 MB, and every run at 330
+          # minutes, when they're unset. The health check reads both too. A time limit above 330
+          # gains nothing: the job's timeout above kills the run at 350.
           SYNC_SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB }}
+          SYNC_TIME_LIMIT_MINUTES: ${{ vars.SYNC_TIME_LIMIT_MINUTES }}

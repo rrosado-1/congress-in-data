@@ -17,8 +17,9 @@
  * A new Congress (January 3 of an odd year): the file keeps listing the old Congress's rosters
  * until congress-legislators publishes new ones, weeks in. The last roster written before January 3
  * closes the old Congress's stints (nothing is written for it after that). From January 3, a
- * Congress's first roster is written only once every member the file names holds a term covering
- * that day, which a stale file (with members who've left) fails. See decideRoster.
+ * Congress's first roster is held back while the file names a member whose last term ended that
+ * January 3 (someone who left with the old Congress: a stale file's signature), until a cutoff
+ * day (March 1) after which it's written anyway with a warning. See decideRoster.
  */
 import { congressStartYear } from "../normalize.js";
 import type { RosterEntry } from "./parse.js";
@@ -158,6 +159,16 @@ export function planStints({ running, roster, today, openDay, previousDay, ended
 /** A Congress's first roster is held to the gate while the Congress is younger than this. */
 export const NEW_CONGRESS_DAYS = 90;
 
+/** The day a new Congress's first roster stops being held back: March 1 of its first year. */
+export function gateCutoff(congress: number): string {
+  return `${congressStartYear(congress)}-03-01`;
+}
+
+/** January 3 of the Congress's first year: when the old Congress's terms end. */
+export function changeoverDay(congress: number): string {
+  return `${congressStartYear(congress)}-01-03`;
+}
+
 export interface GateInput {
   congress: number;
   /** YYYY-MM-DD (UTC). */
@@ -170,10 +181,23 @@ export interface GateInput {
   rosterMembers: number;
   /** Of those, the ones with no term covering today, sorted. */
   notServing: readonly string[];
+  /**
+   * Of notServing, those whose latest term ended on the changeover day (January 3 of this
+   * Congress's first year), sorted: members who left with the old Congress, so a file that still
+   * names them is the old Congress's.
+   */
+  endedAtChangeover: readonly string[];
+  /** YYYY-MM-DD after which the gate no longer holds; default gateCutoff(congress). */
+  cutoff?: string;
 }
 
 export type GateDecision =
-  | { write: true; gated: boolean }
+  /**
+   * gated: the Congress's first roster, held to the gate and passing it. cutoffPassed: it would
+   * have been held, but the cutoff day has come, so it's written with the members who left at the
+   * changeover left out, and the run records a warning.
+   */
+  | { write: true; gated: boolean; cutoffPassed?: true }
   | { write: false; reason: "empty_roster" | "roster_not_published"; notServing: number; notServingIds: string[] };
 
 /** Days from a to b (YYYY-MM-DD). */
@@ -183,19 +207,27 @@ function daysBetween(a: string, b: string): number {
 
 /**
  * Whether today's roster may be written for the current Congress. A Congress's first roster is
- * gated (every member named must hold a term covering today) when the sync wrote rosters for an
- * earlier Congress, or the Congress began under NEW_CONGRESS_DAYS ago: either way, the file may
- * still be the last Congress's. After the first roster, or for a first load late in a Congress,
- * members not serving are left out of the roster and counted instead (see the store).
+ * gated when the sync wrote rosters for an earlier Congress, or the Congress began under
+ * NEW_CONGRESS_DAYS ago: either way, the file may still be the last Congress's.
+ *
+ * The gate holds the roster back only while the file names a member whose latest term ended at
+ * the changeover: that's what a stale file looks like (the old Congress's rosters, with the members
+ * who left). Members not serving for any other reason (a death, a resignation, a member the
+ * records haven't caught up with) don't hold it back; they're left out and counted, as on any
+ * night. From the cutoff day on (March 1 of the Congress's first year) the gate stops holding:
+ * the roster is written without the members who left, and the decision says so, so the run
+ * records a warning for the health check.
+ *
+ * After the first roster, or for a first load late in a Congress, members not serving are left
+ * out of the roster and counted (see the store).
  */
 export function decideRoster(input: GateInput): GateDecision {
   if (input.rosterMembers === 0) return { write: false, reason: "empty_roster", notServing: 0, notServingIds: [] };
-  const start = `${congressStartYear(input.congress)}-01-03`;
-  const gated = !input.hasOwnSnapshot && (input.hasEarlierSnapshot || daysBetween(start, input.today) < NEW_CONGRESS_DAYS);
-  if (gated && input.notServing.length > 0) {
-    return { write: false, reason: "roster_not_published", notServing: input.notServing.length, notServingIds: input.notServing.slice(0, 20) };
-  }
-  return { write: true, gated };
+  const gated = !input.hasOwnSnapshot && (input.hasEarlierSnapshot || daysBetween(changeoverDay(input.congress), input.today) < NEW_CONGRESS_DAYS);
+  if (!gated) return { write: true, gated: false };
+  if (input.endedAtChangeover.length === 0) return { write: true, gated: true };
+  if (input.today >= (input.cutoff ?? gateCutoff(input.congress))) return { write: true, gated: false, cutoffPassed: true };
+  return { write: false, reason: "roster_not_published", notServing: input.endedAtChangeover.length, notServingIds: input.endedAtChangeover.slice(0, 20) };
 }
 
 /** YYYY-MM-DD of an instant in UTC: the day a nightly run records (the Congress switches on UTC days too). */

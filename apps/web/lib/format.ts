@@ -20,10 +20,7 @@ export function longDateTime(iso: string): string {
   return `${day}, ${time} ET`;
 }
 
-/** "Dec 1, 2026, 3:12 PM ET". */
-export function stampTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso)) + " ET";
-}
+export { stampTime } from "./stamp-time";
 
 export function ordinal(n: number): string {
   const s = ["th", "st", "nd", "rd"];
