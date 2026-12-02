@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { mergeCommittees } from "../src/committees/names.js";
+import type { CongressGovCommittee, LegislatorsCommittee } from "../src/committees/parse.js";
+import { decideRoster, dedupeRoster, NEW_CONGRESS_DAYS, planStints, utcDay, type RosterRow, type StoredStint } from "../src/committees/stints.js";
+
+const row = (committeeCode: string, bioguideId: string, extra: Partial<RosterRow> = {}): RosterRow => ({
+  committeeCode,
+  bioguideId,
+  side: "majority",
+  rank: 1,
+  title: null,
+  ...extra,
+});
+const stint = (r: RosterRow, firstSeen: string, lastSeen: string): StoredStint => ({ ...r, firstSeen, lastSeen });
+
+describe("planStints", () => {
+  it("starts every stint on the first roster", () => {
+    const plan = planStints({ running: [], roster: [row("zzju00", "A"), row("zzju01", "B")], today: "2026-12-03", openDay: null, previousDay: null });
+    expect(plan.insert).toHaveLength(2);
+    expect(plan.extend).toEqual([]);
+    expect([...plan.changedCommittees]).toEqual(["zzju00", "zzju01"]);
+    expect([...plan.changedMembers]).toEqual(["A", "B"]);
+  });
+
+  it("moves an unchanged roster's last_seen to today and reports no change", () => {
+    const roster = [row("zzju00", "A"), row("zzju00", "B", { side: "minority", title: "Ranking Member" })];
+    const plan = planStints({ running: roster.map((r) => stint(r, "2026-12-01", "2026-12-02")), roster, today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" });
+    expect(plan.extend.map((e) => [e.bioguideId, e.firstSeen])).toEqual([["A", "2026-12-01"], ["B", "2026-12-01"]]);
+    expect(plan.insert).toEqual([]);
+    expect(plan.ended).toEqual([]);
+    expect(plan.changed).toEqual([]);
+    expect(plan.changedCommittees.size + plan.changedMembers.size).toBe(0);
+  });
+
+  it("keeps the stint of a member who stays, ends one who leaves, starts one who joins", () => {
+    const stays = row("zzju00", "A");
+    const leaves = row("zzju00", "B");
+    const plan = planStints({
+      running: [stint(stays, "2026-12-01", "2026-12-02"), stint(leaves, "2026-12-01", "2026-12-02")],
+      roster: [stays, row("zzju00", "C")],
+      today: "2026-12-03",
+      openDay: "2026-12-02",
+      previousDay: "2026-12-02",
+    });
+    expect(plan.extend.map((e) => e.bioguideId)).toEqual(["A"]);
+    expect(plan.insert.map((e) => e.bioguideId)).toEqual(["C"]);
+    expect(plan.ended.map((e) => [e.bioguideId, e.lastSeen])).toEqual([["B", "2026-12-02"]]);
+    expect(plan.revert).toEqual([]); // the stint keeps the last day it was seen; nothing to write
+    expect(plan.remove).toEqual([]);
+    expect([...plan.changedMembers].sort()).toEqual(["B", "C"]);
+  });
+
+  it("gives a member who comes back a new stint (the old one isn't running)", () => {
+    const plan = planStints({ running: [], roster: [row("zzju00", "B")], today: "2026-12-09", openDay: "2026-12-08", previousDay: "2026-12-08" });
+    expect(plan.insert.map((e) => e.bioguideId)).toEqual(["B"]);
+  });
+
+  it("keeps the stint through a change of rank, side or title, as last seen, and reports it", () => {
+    const before = row("zzju00", "A", { rank: 2, title: null });
+    const after = row("zzju00", "A", { rank: 1, title: "Chairman" });
+    const plan = planStints({ running: [stint(before, "2026-12-01", "2026-12-02")], roster: [after], today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" });
+    expect(plan.insert).toEqual([]);
+    expect(plan.extend).toEqual([{ ...after, firstSeen: "2026-12-01" }]);
+    expect(plan.changed).toEqual([{ ...after, firstSeen: "2026-12-01", before: { side: "majority", rank: 2, title: null } }]);
+    expect([...plan.changedCommittees]).toEqual(["zzju00"]);
+  });
+
+  it("on a second run the same day, undoes what the first run did with stints no longer listed", () => {
+    // The first run today (Dec 3) saw A (since Dec 1) and newcomer N; the second sees neither.
+    const plan = planStints({
+      running: [stint(row("zzju00", "A"), "2026-12-01", "2026-12-03"), stint(row("zzju00", "N"), "2026-12-03", "2026-12-03"), stint(row("zzju00", "K"), "2026-12-01", "2026-12-03")],
+      roster: [row("zzju00", "K")],
+      today: "2026-12-03",
+      openDay: "2026-12-03",
+      previousDay: "2026-12-02",
+    });
+    expect(plan.revert).toEqual([{ committeeCode: "zzju00", bioguideId: "A", firstSeen: "2026-12-01", lastSeen: "2026-12-02" }]);
+    expect(plan.remove).toEqual([{ committeeCode: "zzju00", bioguideId: "N", firstSeen: "2026-12-03" }]);
+    expect(plan.extend.map((e) => e.bioguideId)).toEqual(["K"]);
+  });
+
+  it("refuses state it can't explain", () => {
+    const a = row("zzju00", "A");
+    expect(() => planStints({ running: [stint(a, "2026-12-01", "2026-12-01")], roster: [], today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" })).toThrow(/isn't running/);
+    expect(() => planStints({ running: [stint(a, "2026-12-01", "2026-12-02"), stint(a, "2026-11-01", "2026-12-02")], roster: [], today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" })).toThrow(/two running stints/);
+    expect(() => planStints({ running: [], roster: [], today: "2026-12-03", openDay: "2026-12-04", previousDay: null })).toThrow(/after today/);
+  });
+
+  it("keeps one entry per committee and member", () => {
+    const { rows, duplicates } = dedupeRoster([row("zzju00", "A", { rank: 1 }), row("zzju00", "A", { rank: 5 }), row("zzju01", "A")]);
+    expect(rows.map((r) => [r.committeeCode, r.rank])).toEqual([["zzju00", 1], ["zzju01", 1]]);
+    expect(duplicates).toBe(1);
+  });
+});
+
+describe("decideRoster: the new-Congress gate", () => {
+  const base = { congress: 120, today: "2027-01-05", hasOwnSnapshot: false, hasEarlierSnapshot: true, rosterMembers: 540, notServing: [] as string[] };
+
+  it("holds a new Congress's first roster while anyone it names has no term covering today", () => {
+    expect(decideRoster({ ...base, notServing: ["A000001", "B000002"] })).toEqual({ write: false, reason: "roster_not_published", notServing: 2, notServingIds: ["A000001", "B000002"] });
+    expect(decideRoster(base)).toEqual({ write: true, gated: true });
+  });
+
+  it("doesn't hold later rosters of a Congress; members not serving are left out instead", () => {
+    expect(decideRoster({ ...base, hasOwnSnapshot: true, notServing: ["A000001"] })).toEqual({ write: true, gated: false });
+  });
+
+  it("holds a first load early in a Congress, but not the first load late in one", () => {
+    const firstEver = { ...base, hasEarlierSnapshot: false, notServing: ["A000001"] };
+    expect(decideRoster({ ...firstEver, today: "2027-03-01" }).write).toBe(false);
+    expect(decideRoster({ ...firstEver, congress: 119, today: "2026-12-03" })).toEqual({ write: true, gated: false });
+    expect(NEW_CONGRESS_DAYS).toBe(90);
+  });
+
+  it("writes nothing from an empty roster", () => {
+    expect(decideRoster({ ...base, hasOwnSnapshot: true, rosterMembers: 0 })).toMatchObject({ write: false, reason: "empty_roster" });
+  });
+
+  it("dates a run by its UTC day, as the Congress switch does", () => {
+    expect(utcDay(new Date("2027-01-03T08:17:00Z"))).toBe("2027-01-03");
+    expect(utcDay(new Date("2027-01-02T23:59:59Z"))).toBe("2027-01-02");
+  });
+});
+
+describe("mergeCommittees: which name a committee gets", () => {
+  const cg = (code: string, name: string, parentCode: string | null = null): CongressGovCommittee => ({ code, chamber: "house", name, type: parentCode ? "Subcommittee" : "Standing", parentCode });
+  const leg = (code: string, name: string, parentCode: string | null = null): LegislatorsCommittee => ({ code, chamber: "house", name, parentCode, url: `https://example.test/${code}`, jurisdiction: null });
+
+  it("prefers Congress.gov's name, falls back to congress-legislators', and lists what only one source has", () => {
+    const merged = mergeCommittees([cg("zzju00", "Judiciary Committee"), cg("zzag00", "Agriculture Committee")], [leg("zzju00", "House Committee on the Judiciary"), leg("zzju01", "Courts", "zzju00")]);
+    expect(merged.records.map((r) => [r.code, r.name, r.nameSource, r.parentCode, r.url])).toEqual([
+      ["zzag00", "Agriculture Committee", "congress_gov", null, null],
+      ["zzju00", "Judiciary Committee", "congress_gov", null, "https://example.test/zzju00"],
+      ["zzju01", "Courts", "congress_legislators", "zzju00", "https://example.test/zzju01"],
+    ]);
+    expect(merged.onlyInCongressGov).toEqual(["zzag00"]);
+    expect(merged.onlyInLegislators).toEqual(["zzju01"]);
+  });
+
+  it("uses Congress.gov alone when congress-legislators isn't trusted for the Congress", () => {
+    const merged = mergeCommittees([cg("zzju00", "Judiciary Committee")], null);
+    expect(merged.records.map((r) => r.code)).toEqual(["zzju00"]);
+    expect(merged.onlyInCongressGov).toEqual([]);
+  });
+
+  it("leaves out a parent neither source has, and keeps the first of a code listed twice", () => {
+    const merged = mergeCommittees([cg("zzju01", "Courts", "zzju00"), cg("zzju01", "Second copy")], []);
+    expect(merged.records).toHaveLength(1);
+    expect(merged.records[0]).toMatchObject({ name: "Courts", parentCode: null });
+    expect(merged.parentsDropped).toEqual(["zzju01"]);
+  });
+});
