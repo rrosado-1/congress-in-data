@@ -1,15 +1,35 @@
-name: Probe Congress.gov bills
+name: Probe Congress.gov bills and committees
 
-# Run by hand: saves about 20 real Congress.gov bill responses (listings, a bill that became law,
-# a Senate bill, an H.J.Res. and an H.Res., with their actions, cosponsors and committees) as an
-# artifact, to check the bill sync's synthetic test fixtures against. Reads only; writes nothing
-# to the database. The API key stays in the environment; saved URLs have api_key removed, and the
-# script fails before upload if the key appears in anything it saved.
+# Run by hand: saves real responses as an artifact, to check the sync's parsers and test fixtures
+# against. "bills": about 20 Congress.gov bill responses (listings, a bill that became law, a
+# Senate bill, an H.J.Res. and an H.Res., with their actions, cosponsors and committees).
+# "committees": every page of Congress.gov's /committee/119/{house,senate,joint}, one committee's
+# and one subcommittee's detail (about 8 requests), and congress-legislators' committees-current
+# and committee-membership-current files; each file's shape is printed in the log and saved as
+# shapes.txt. Reads only; writes nothing to the database. The API key stays in the environment;
+# saved URLs have api_key removed, and the script fails before upload if the key appears in
+# anything it saved.
 on:
   workflow_dispatch:
     inputs:
+      what:
+        description: "What to save"
+        required: true
+        type: choice
+        options: [committees, bills, both]
+        default: committees
       bills:
         description: "Extra 119th Congress bills to save, space-separated type/number (e.g. a vetoed one: hr/1234)"
+        required: false
+        type: string
+        default: ""
+      committee:
+        description: "Committee whose detail to save, chamber/code (default house/hsju00)"
+        required: false
+        type: string
+        default: ""
+      subcommittee:
+        description: "Subcommittee whose detail to save, chamber/code (default: one the House list names under the committee)"
         required: false
         type: string
         default: ""
@@ -32,12 +52,16 @@ jobs:
         run: npm run probe:bills -w @cid/sync -- $EXTRA_BILLS
         env:
           CONGRESS_GOV_API_KEY: ${{ secrets.CONGRESS_GOV_API_KEY }}
-          PROBE_OUT_DIR: ${{ runner.temp }}/congress-gov-bills
-          # Passed through the environment, not pasted into the script, and split on spaces only.
+          PROBE_OUT_DIR: ${{ runner.temp }}/congress-gov-probe
+          # Inputs are passed through the environment, not pasted into the script; bills are split
+          # on spaces only, and the committee codes are checked by the script.
+          PROBE_WHAT: ${{ inputs.what }}
           EXTRA_BILLS: ${{ inputs.bills }}
+          PROBE_COMMITTEE: ${{ inputs.committee }}
+          PROBE_SUBCOMMITTEE: ${{ inputs.subcommittee }}
       - uses: actions/upload-artifact@v4
         with:
-          name: congress-gov-bills
-          path: ${{ runner.temp }}/congress-gov-bills
+          name: congress-gov-${{ inputs.what }}
+          path: ${{ runner.temp }}/congress-gov-probe
           retention-days: 14
           if-no-files-found: error

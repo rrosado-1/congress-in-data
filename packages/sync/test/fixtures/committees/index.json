@@ -1,0 +1,67 @@
+{
+  "savedAt": "2026-12-02T10:06:33.364Z",
+  "what": "committees",
+  "requests": 8,
+  "responses": [
+    {
+      "file": "committee-119-house.json",
+      "url": "https://api.congress.gov/v3/committee/119/house?limit=250&offset=0&format=json",
+      "status": 200,
+      "bytes": 100685
+    },
+    {
+      "file": "committee-119-house-offset-136.json",
+      "url": "https://api.congress.gov/v3/committee/119/house?limit=250&offset=136&format=json",
+      "status": 200,
+      "bytes": 1147
+    },
+    {
+      "file": "committee-119-senate.json",
+      "url": "https://api.congress.gov/v3/committee/119/senate?limit=250&offset=0&format=json",
+      "status": 200,
+      "bytes": 67532
+    },
+    {
+      "file": "committee-119-senate-offset-91.json",
+      "url": "https://api.congress.gov/v3/committee/119/senate?limit=250&offset=91&format=json",
+      "status": 200,
+      "bytes": 291
+    },
+    {
+      "file": "committee-119-joint.json",
+      "url": "https://api.congress.gov/v3/committee/119/joint?limit=250&offset=0&format=json",
+      "status": 200,
+      "bytes": 3164
+    },
+    {
+      "file": "committee-house-hsju00.json",
+      "url": "https://api.congress.gov/v3/committee/house/hsju00?format=json",
+      "status": 200,
+      "bytes": 4978
+    },
+    {
+      "file": "committee-119-house-hsju00.json",
+      "url": "https://api.congress.gov/v3/committee/119/house/hsju00?format=json",
+      "status": 200,
+      "bytes": 5046
+    },
+    {
+      "file": "committee-house-hsju13.json",
+      "url": "https://api.congress.gov/v3/committee/house/hsju13?format=json",
+      "status": 200,
+      "bytes": 1687
+    },
+    {
+      "file": "congress-legislators-committees-current.json",
+      "url": "https://unitedstates.github.io/congress-legislators/committees-current.json",
+      "status": 200,
+      "bytes": 74732
+    },
+    {
+      "file": "congress-legislators-committee-membership-current.json",
+      "url": "https://unitedstates.github.io/congress-legislators/committee-membership-current.json",
+      "status": 200,
+      "bytes": 482605
+    }
+  ]
+}

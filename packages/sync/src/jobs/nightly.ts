@@ -16,7 +16,11 @@
  * a roll call stored after its bill can change a result), and checks that every law Congress.gov lists for the
  * current Congress is stored at Became law (summary.law_check: one request per 250 laws, the
  * only Congress.gov requests in Phase 2's part).
- * Later phases: committees, /member?fromDateTime.
+ * Phase 4: right after members load, committees and their members (committees/run.ts): names from
+ * Congress.gov's /committee lists (about 3 requests) and congress-legislators, membership stints from
+ * congress-legislators' roster file (summary.committees). A failure there is recorded and the run
+ * carries on, like the party statistics; only a clean stop (budget, time) ends the run.
+ * Later phases: /member?fromDateTime.
  */
 import { databaseSizeBytes, formatMb } from "../guard.js";
 import { RunStoppedError } from "../budget.js";
@@ -27,6 +31,7 @@ import { currentCongress } from "../normalize.js";
 import { failStaleRuns } from "../sync-runs.js";
 import { log } from "../log.js";
 import { indexFromData, loadMembers } from "../members.js";
+import { runCommittees } from "../committees/run.js";
 import type { JobContext } from "./context.js";
 import { reconcileVotes } from "./votes.js";
 
@@ -38,6 +43,8 @@ export async function runNightly(ctx: JobContext): Promise<{ cursor?: unknown }>
   ctx.summary.database_size_bytes = size;
   log("info", "database size", { bytes: size, size: formatMb(size), limit: formatMb(ctx.guard.sizeLimitBytes) });
   const index = indexFromData(await loadMembers(ctx));
+  // Rosters are checked against the members and terms just loaded. Never throws but a clean stop.
+  await runCommittees(ctx);
   try {
     await reconcileVotes(ctx, index);
   } catch (error) {

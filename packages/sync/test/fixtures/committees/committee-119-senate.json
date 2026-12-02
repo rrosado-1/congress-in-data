@@ -1,0 +1,1484 @@
+{
+    "committees": [
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Select",
+            "name": "Ethics (Select) Committee",
+            "systemCode": "slet00",
+            "updateDate": "2026-09-08T18:08:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/slet00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Small Business and Entrepreneurship Committee",
+            "systemCode": "sssb00",
+            "updateDate": "2026-09-08T18:07:00Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sssb00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Environment and Public Works Committee",
+            "subcommittees": [
+                {
+                    "name": "Transportation and Infrastructure Subcommittee",
+                    "systemCode": "ssev08",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssev08?format=json"
+                },
+                {
+                    "name": "Chemical Safety, Waste Management, Environmental Justice, and Regulatory Oversight Subcommittee",
+                    "systemCode": "ssev09",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssev09?format=json"
+                },
+                {
+                    "name": "Fisheries, Water, and Wildlife Subcommittee",
+                    "systemCode": "ssev15",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssev15?format=json"
+                },
+                {
+                    "name": "Clean Air, Climate, and Nuclear Innovation and Safety Subcommittee Subcommittee",
+                    "systemCode": "ssev10",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssev10?format=json"
+                }
+            ],
+            "systemCode": "ssev00",
+            "updateDate": "2026-09-08T18:05:35Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssev00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Energy and Natural Resources Committee",
+            "subcommittees": [
+                {
+                    "name": "Public Lands, Forests, and Mining Subcommittee",
+                    "systemCode": "sseg03",
+                    "url": "https://api.congress.gov/v3/committee/senate/sseg03?format=json"
+                },
+                {
+                    "name": "National Parks Subcommittee",
+                    "systemCode": "sseg04",
+                    "url": "https://api.congress.gov/v3/committee/senate/sseg04?format=json"
+                },
+                {
+                    "name": "Energy Subcommittee",
+                    "systemCode": "sseg01",
+                    "url": "https://api.congress.gov/v3/committee/senate/sseg01?format=json"
+                },
+                {
+                    "name": "Water and Power Subcommittee",
+                    "systemCode": "sseg07",
+                    "url": "https://api.congress.gov/v3/committee/senate/sseg07?format=json"
+                }
+            ],
+            "systemCode": "sseg00",
+            "updateDate": "2026-09-08T17:45:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sseg00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Commerce, Science, and Transportation Committee",
+            "subcommittees": [
+                {
+                    "name": "Coast Guard, Maritime, and Fisheries Subcommittee",
+                    "systemCode": "sscm36",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm36?format=json"
+                },
+                {
+                    "name": "Science, Manufacturing, and Competitiveness Subcommittee",
+                    "systemCode": "sscm37",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm37?format=json"
+                },
+                {
+                    "name": "Aviation, Space, and Innovation Subcommittee",
+                    "systemCode": "sscm33",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm33?format=json"
+                },
+                {
+                    "name": "Telecommunications and Media Subcommittee",
+                    "systemCode": "sscm34",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm34?format=json"
+                },
+                {
+                    "name": "Consumer Protection, Technology, and Data Privacy Subcommittee",
+                    "systemCode": "sscm35",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm35?format=json"
+                },
+                {
+                    "name": "Surface Transportation, Freight, Pipelines, and Safety Subcommittee",
+                    "systemCode": "sscm38",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm38?format=json"
+                },
+                {
+                    "name": "Tourism, Trade, and Export",
+                    "systemCode": "sscm39",
+                    "url": "https://api.congress.gov/v3/committee/senate/sscm39?format=json"
+                }
+            ],
+            "systemCode": "sscm00",
+            "updateDate": "2026-09-08T17:38:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Judiciary Committee",
+            "subcommittees": [
+                {
+                    "name": "Antitrust, Competition Policy, and Consumer Rights Subcommittee",
+                    "systemCode": "ssju01",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju01?format=json"
+                },
+                {
+                    "name": "Border Security and Immigration Subcommittee",
+                    "systemCode": "ssju04",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju04?format=json"
+                },
+                {
+                    "name": "Privacy, Technology, and the Law Subcommittee",
+                    "systemCode": "ssju28",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju28?format=json"
+                },
+                {
+                    "name": "Federal Courts, Oversight, Agency Action, and Federal Rights Subcommittee",
+                    "systemCode": "ssju25",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju25?format=json"
+                },
+                {
+                    "name": "Intellectual Property Subcommittee",
+                    "systemCode": "ssju26",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju26?format=json"
+                },
+                {
+                    "name": "Human Rights and the Law Subcommittee",
+                    "systemCode": "ssju27",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju27?format=json"
+                },
+                {
+                    "name": "Constitution Subcommittee",
+                    "systemCode": "ssju21",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju21?format=json"
+                },
+                {
+                    "name": "Crime and Counterterrorism Subcommittee",
+                    "systemCode": "ssju22",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssju22?format=json"
+                }
+            ],
+            "systemCode": "ssju00",
+            "updateDate": "2026-08-10T11:51:27Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Digital Assets Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk13",
+            "updateDate": "2025-02-25T15:27:44Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk13?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Rules and Administration Committee",
+            "systemCode": "ssra00",
+            "updateDate": "2025-01-03T20:48:25Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssra00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Veterans' Affairs Committee",
+            "systemCode": "ssva00",
+            "updateDate": "2025-01-03T20:48:25Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssva00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Antitrust, Competition Policy, and Consumer Rights Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju01",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju01?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Primary Health and Retirement Security Subcommittee",
+            "parent": {
+                "name": "Health, Education, Labor, and Pensions Committee",
+                "systemCode": "sshr00",
+                "url": "https://api.congress.gov/v3/committee/senate/sshr00?format=json"
+            },
+            "systemCode": "sshr12",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sshr12?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Education and the American Family Subcommittee",
+            "parent": {
+                "name": "Health, Education, Labor, and Pensions Committee",
+                "systemCode": "sshr00",
+                "url": "https://api.congress.gov/v3/committee/senate/sshr00?format=json"
+            },
+            "systemCode": "sshr09",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sshr09?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Employment and Workplace Safety Subcommittee",
+            "parent": {
+                "name": "Health, Education, Labor, and Pensions Committee",
+                "systemCode": "sshr00",
+                "url": "https://api.congress.gov/v3/committee/senate/sshr00?format=json"
+            },
+            "systemCode": "sshr11",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sshr11?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Privacy, Technology, and the Law Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju28",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju28?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Border Management, Federal Workforce, and Regulatory Affairs Subcommittee",
+            "parent": {
+                "name": "Homeland Security and Governmental Affairs Committee",
+                "systemCode": "ssga00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssga00?format=json"
+            },
+            "systemCode": "ssga22",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssga22?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Health, Education, Labor, and Pensions Committee",
+            "subcommittees": [
+                {
+                    "name": "Education and the American Family Subcommittee",
+                    "systemCode": "sshr09",
+                    "url": "https://api.congress.gov/v3/committee/senate/sshr09?format=json"
+                },
+                {
+                    "name": "Primary Health and Retirement Security Subcommittee",
+                    "systemCode": "sshr12",
+                    "url": "https://api.congress.gov/v3/committee/senate/sshr12?format=json"
+                },
+                {
+                    "name": "Employment and Workplace Safety Subcommittee",
+                    "systemCode": "sshr11",
+                    "url": "https://api.congress.gov/v3/committee/senate/sshr11?format=json"
+                }
+            ],
+            "systemCode": "sshr00",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sshr00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Intellectual Property Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju26",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju26?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Federal Courts, Oversight, Agency Action, and Federal Rights Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju25",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju25?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Crime and Counterterrorism Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju22",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju22?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Constitution Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju21",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju21?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Border Security and Immigration Subcommittee",
+            "parent": {
+                "name": "Judiciary Committee",
+                "systemCode": "ssju00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssju00?format=json"
+            },
+            "systemCode": "ssju04",
+            "updateDate": "2025-01-03T20:48:24Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssju04?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Multilateral International Development, Multilateral Institutions, and International Economic, Energy, and Environmental Policy Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr15",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr15?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Social Security, Pensions, and Family Policy Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi02",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi02?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Health Care Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi10",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi10?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Taxation and IRS Oversight Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi11",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi11?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Energy, Natural Resources, and Infrastructure Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi12",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi12?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "International Trade, Customs, and Global Competitiveness Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi13",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi13?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Fiscal Responsibility and Economic Growth Subcommittee",
+            "parent": {
+                "name": "Finance Committee",
+                "systemCode": "ssfi00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+            },
+            "systemCode": "ssfi14",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi14?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Europe and Regional Security Cooperation Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr01",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr01?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "East Asia, the Pacific, and International Cybersecurity Policy Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr02",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr02?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Western Hemisphere, Transnational Crime, Civilian Security, Democracy, Human Rights, and Global Women's Issues Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr06",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr06?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Near East, South Asia, Central Asia, and Counterterrorism Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr07",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr07?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Africa and Global Health Policy Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr09",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr09?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Permanent Subcommittee on Investigations",
+            "parent": {
+                "name": "Homeland Security and Governmental Affairs Committee",
+                "systemCode": "ssga00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssga00?format=json"
+            },
+            "systemCode": "ssga01",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssga01?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Finance Committee",
+            "subcommittees": [
+                {
+                    "name": "Social Security, Pensions, and Family Policy Subcommittee",
+                    "systemCode": "ssfi02",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi02?format=json"
+                },
+                {
+                    "name": "Taxation and IRS Oversight Subcommittee",
+                    "systemCode": "ssfi11",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi11?format=json"
+                },
+                {
+                    "name": "Energy, Natural Resources, and Infrastructure Subcommittee",
+                    "systemCode": "ssfi12",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi12?format=json"
+                },
+                {
+                    "name": "International Trade, Customs, and Global Competitiveness Subcommittee",
+                    "systemCode": "ssfi13",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi13?format=json"
+                },
+                {
+                    "name": "Fiscal Responsibility and Economic Growth Subcommittee",
+                    "systemCode": "ssfi14",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi14?format=json"
+                },
+                {
+                    "name": "Health Care Subcommittee",
+                    "systemCode": "ssfi10",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfi10?format=json"
+                }
+            ],
+            "systemCode": "ssfi00",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Foreign Relations Committee",
+            "subcommittees": [
+                {
+                    "name": "Western Hemisphere, Transnational Crime, Civilian Security, Democracy, Human Rights, and Global Women's Issues Subcommittee",
+                    "systemCode": "ssfr06",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr06?format=json"
+                },
+                {
+                    "name": "Europe and Regional Security Cooperation Subcommittee",
+                    "systemCode": "ssfr01",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr01?format=json"
+                },
+                {
+                    "name": "Africa and Global Health Policy Subcommittee",
+                    "systemCode": "ssfr09",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr09?format=json"
+                },
+                {
+                    "name": "East Asia, the Pacific, and International Cybersecurity Policy Subcommittee",
+                    "systemCode": "ssfr02",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr02?format=json"
+                },
+                {
+                    "name": "Near East, South Asia, Central Asia, and Counterterrorism Subcommittee",
+                    "systemCode": "ssfr07",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr07?format=json"
+                },
+                {
+                    "name": "State Department and USAID Management, International Operations, and Bilateral International Development Subcommittee",
+                    "systemCode": "ssfr14",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr14?format=json"
+                },
+                {
+                    "name": "Multilateral International Development, Multilateral Institutions, and International Economic, Energy, and Environmental Policy Subcommittee",
+                    "systemCode": "ssfr15",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssfr15?format=json"
+                }
+            ],
+            "systemCode": "ssfr00",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Homeland Security and Governmental Affairs Committee",
+            "subcommittees": [
+                {
+                    "name": "Regulatory Affairs and Federal Management Subcommittee",
+                    "systemCode": "ssga19",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssga19?format=json"
+                },
+                {
+                    "name": "Permanent Subcommittee on Investigations",
+                    "systemCode": "ssga01",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssga01?format=json"
+                },
+                {
+                    "name": "Disaster Management, District of Columbia, and Census Subcommittee",
+                    "systemCode": "ssga20",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssga20?format=json"
+                },
+                {
+                    "name": "Border Management, Federal Workforce, and Regulatory Affairs Subcommittee",
+                    "systemCode": "ssga22",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssga22?format=json"
+                }
+            ],
+            "systemCode": "ssga00",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssga00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "State Department and USAID Management, International Operations, and Bilateral International Development Subcommittee",
+            "parent": {
+                "name": "Foreign Relations Committee",
+                "systemCode": "ssfr00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"
+            },
+            "systemCode": "ssfr14",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssfr14?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Disaster Management, District of Columbia, and Census Subcommittee",
+            "parent": {
+                "name": "Homeland Security and Governmental Affairs Committee",
+                "systemCode": "ssga00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssga00?format=json"
+            },
+            "systemCode": "ssga20",
+            "updateDate": "2025-01-03T20:48:23Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssga20?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Transportation and Infrastructure Subcommittee",
+            "parent": {
+                "name": "Environment and Public Works Committee",
+                "systemCode": "ssev00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssev00?format=json"
+            },
+            "systemCode": "ssev08",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssev08?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Coast Guard, Maritime, and Fisheries Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm36",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm36?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Science, Manufacturing, and Competitiveness Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm37",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm37?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Surface Transportation, Freight, Pipelines, and Safety Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm38",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm38?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "National Parks Subcommittee",
+            "parent": {
+                "name": "Energy and Natural Resources Committee",
+                "systemCode": "sseg00",
+                "url": "https://api.congress.gov/v3/committee/senate/sseg00?format=json"
+            },
+            "systemCode": "sseg04",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sseg04?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Fisheries, Water, and Wildlife Subcommittee",
+            "parent": {
+                "name": "Environment and Public Works Committee",
+                "systemCode": "ssev00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssev00?format=json"
+            },
+            "systemCode": "ssev15",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssev15?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Public Lands, Forests, and Mining Subcommittee",
+            "parent": {
+                "name": "Energy and Natural Resources Committee",
+                "systemCode": "sseg00",
+                "url": "https://api.congress.gov/v3/committee/senate/sseg00?format=json"
+            },
+            "systemCode": "sseg03",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sseg03?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Consumer Protection, Technology, and Data Privacy Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm35",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm35?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Clean Air, Climate, and Nuclear Innovation and Safety Subcommittee Subcommittee",
+            "parent": {
+                "name": "Environment and Public Works Committee",
+                "systemCode": "ssev00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssev00?format=json"
+            },
+            "systemCode": "ssev10",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssev10?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Chemical Safety, Waste Management, Environmental Justice, and Regulatory Oversight Subcommittee",
+            "parent": {
+                "name": "Environment and Public Works Committee",
+                "systemCode": "ssev00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssev00?format=json"
+            },
+            "systemCode": "ssev09",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssev09?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Energy Subcommittee",
+            "parent": {
+                "name": "Energy and Natural Resources Committee",
+                "systemCode": "sseg00",
+                "url": "https://api.congress.gov/v3/committee/senate/sseg00?format=json"
+            },
+            "systemCode": "sseg01",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sseg01?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Water and Power Subcommittee",
+            "parent": {
+                "name": "Energy and Natural Resources Committee",
+                "systemCode": "sseg00",
+                "url": "https://api.congress.gov/v3/committee/senate/sseg00?format=json"
+            },
+            "systemCode": "sseg07",
+            "updateDate": "2025-01-03T20:48:22Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sseg07?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Banking, Housing, and Urban Affairs Committee",
+            "subcommittees": [
+                {
+                    "name": "Digital Assets Subcommittee",
+                    "systemCode": "ssbk13",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk13?format=json"
+                },
+                {
+                    "name": "Securities, Insurance, and Investment Subcommittee",
+                    "systemCode": "ssbk04",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk04?format=json"
+                },
+                {
+                    "name": "National Security and International Trade and Finance Subcommittee",
+                    "systemCode": "ssbk05",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk05?format=json"
+                },
+                {
+                    "name": "Financial Institutions and Consumer Protection Subcommittee",
+                    "systemCode": "ssbk08",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk08?format=json"
+                },
+                {
+                    "name": "Housing, Transportation, and Community Development Subcommittee",
+                    "systemCode": "ssbk09",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk09?format=json"
+                },
+                {
+                    "name": "Economic Policy Subcommittee",
+                    "systemCode": "ssbk12",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssbk12?format=json"
+                }
+            ],
+            "systemCode": "ssbk00",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Budget Committee",
+            "systemCode": "ssbu00",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbu00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Securities, Insurance, and Investment Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk04",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk04?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Aviation, Space, and Innovation Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm33",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm33?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Telecommunications and Media Subcommittee",
+            "parent": {
+                "name": "Commerce, Science, and Transportation Committee",
+                "systemCode": "sscm00",
+                "url": "https://api.congress.gov/v3/committee/senate/sscm00?format=json"
+            },
+            "systemCode": "sscm34",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/sscm34?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Financial Institutions and Consumer Protection Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk08",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk08?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Housing, Transportation, and Community Development Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk09",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk09?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Economic Policy Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk12",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk12?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "National Security and International Trade and Finance Subcommittee",
+            "parent": {
+                "name": "Banking, Housing, and Urban Affairs Committee",
+                "systemCode": "ssbk00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"
+            },
+            "systemCode": "ssbk05",
+            "updateDate": "2025-01-03T20:48:21Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssbk05?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Department of the Interior, Environment, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap17",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap17?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Cybersecurity Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas21",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas21?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Emerging Threats and Capabilities Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas20",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas20?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Personnel Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas17",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas17?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Strategic Forces Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas16",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas16?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Readiness and Management Support Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas15",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas15?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Airland Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas14",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas14?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Seapower Subcommittee",
+            "parent": {
+                "name": "Armed Services Committee",
+                "systemCode": "ssas00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+            },
+            "systemCode": "ssas13",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas13?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Transportation, Housing and Urban Development, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap24",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap24?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Financial Services and General Government Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap23",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap23?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Energy and Water Development Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap22",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap22?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Appropriations Committee",
+            "subcommittees": [
+                {
+                    "name": "Agriculture, Rural Development, Food and Drug Administration, and Related Agencies Subcommittee",
+                    "systemCode": "ssap01",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap01?format=json"
+                },
+                {
+                    "name": "Department of Defense Subcommittee",
+                    "systemCode": "ssap02",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap02?format=json"
+                },
+                {
+                    "name": "Labor, Health and Human Services, and Education Subcommittee",
+                    "systemCode": "ssap07",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap07?format=json"
+                },
+                {
+                    "name": "Military Construction, Veterans Affairs, and Related Agencies Subcommittee",
+                    "systemCode": "ssap19",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap19?format=json"
+                },
+                {
+                    "name": "State, Foreign Operations, and Related Programs Subcommittee",
+                    "systemCode": "ssap20",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap20?format=json"
+                },
+                {
+                    "name": "Energy and Water Development Subcommittee",
+                    "systemCode": "ssap22",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap22?format=json"
+                },
+                {
+                    "name": "Transportation, Housing and Urban Development, and Related Agencies Subcommittee",
+                    "systemCode": "ssap24",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap24?format=json"
+                },
+                {
+                    "name": "Department of the Interior, Environment, and Related Agencies Subcommittee",
+                    "systemCode": "ssap17",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap17?format=json"
+                },
+                {
+                    "name": "Legislative Branch Subcommittee",
+                    "systemCode": "ssap08",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap08?format=json"
+                },
+                {
+                    "name": "Departments of Labor, Health and Human Services, and Education, and Related Agencies Subcommittee",
+                    "systemCode": "ssap18",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap18?format=json"
+                },
+                {
+                    "name": "Department of Homeland Security Subcommittee",
+                    "systemCode": "ssap14",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap14?format=json"
+                },
+                {
+                    "name": "Commerce, Justice, Science, and Related Agencies Subcommittee",
+                    "systemCode": "ssap16",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap16?format=json"
+                },
+                {
+                    "name": "Financial Services and General Government Subcommittee",
+                    "systemCode": "ssap23",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssap23?format=json"
+                }
+            ],
+            "systemCode": "ssap00",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Armed Services Committee",
+            "subcommittees": [
+                {
+                    "name": "Seapower Subcommittee",
+                    "systemCode": "ssas13",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas13?format=json"
+                },
+                {
+                    "name": "Airland Subcommittee",
+                    "systemCode": "ssas14",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas14?format=json"
+                },
+                {
+                    "name": "Readiness and Management Support Subcommittee",
+                    "systemCode": "ssas15",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas15?format=json"
+                },
+                {
+                    "name": "Strategic Forces Subcommittee",
+                    "systemCode": "ssas16",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas16?format=json"
+                },
+                {
+                    "name": "Personnel Subcommittee",
+                    "systemCode": "ssas17",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas17?format=json"
+                },
+                {
+                    "name": "Emerging Threats and Capabilities Subcommittee",
+                    "systemCode": "ssas20",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas20?format=json"
+                },
+                {
+                    "name": "Cybersecurity Subcommittee",
+                    "systemCode": "ssas21",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssas21?format=json"
+                }
+            ],
+            "systemCode": "ssas00",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssas00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "State, Foreign Operations, and Related Programs Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap20",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap20?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Military Construction, Veterans Affairs, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap19",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap19?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Departments of Labor, Health and Human Services, and Education, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap18",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap18?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Agriculture, Rural Development, Food and Drug Administration, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap01",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap01?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Commerce, Justice, Science, and Related Agencies Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap16",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap16?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Department of Homeland Security Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap14",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap14?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Legislative Branch Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap08",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap08?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Department of Defense Subcommittee",
+            "parent": {
+                "name": "Appropriations Committee",
+                "systemCode": "ssap00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssap00?format=json"
+            },
+            "systemCode": "ssap02",
+            "updateDate": "2025-01-03T20:48:20Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssap02?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Food and Nutrition, Specialty Crops, Organics, and Research Subcommittee",
+            "parent": {
+                "name": "Agriculture, Nutrition, and Forestry Committee",
+                "systemCode": "ssaf00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+            },
+            "systemCode": "ssaf16",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf16?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Standing",
+            "name": "Agriculture, Nutrition, and Forestry Committee",
+            "subcommittees": [
+                {
+                    "name": "Rural Development, Energy, and Credit Subcommittee",
+                    "systemCode": "ssaf15",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssaf15?format=json"
+                },
+                {
+                    "name": "Livestock, Dairy, Poultry, and Food Safety Subcommittee",
+                    "systemCode": "ssaf17",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssaf17?format=json"
+                },
+                {
+                    "name": "Conservation, Forestry, Natural Resources, and Biotechnology Subcommittee",
+                    "systemCode": "ssaf14",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssaf14?format=json"
+                },
+                {
+                    "name": "Commodities, Derivatives, Risk Management, and Trade Subcommittee",
+                    "systemCode": "ssaf13",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssaf13?format=json"
+                },
+                {
+                    "name": "Food and Nutrition, Specialty Crops, Organics, and Research Subcommittee",
+                    "systemCode": "ssaf16",
+                    "url": "https://api.congress.gov/v3/committee/senate/ssaf16?format=json"
+                }
+            ],
+            "systemCode": "ssaf00",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Special",
+            "name": "Aging (Special) Committee",
+            "systemCode": "spag00",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/spag00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Select",
+            "name": "Intelligence (Select) Committee",
+            "systemCode": "slin00",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/slin00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Commodities, Derivatives, Risk Management, and Trade Subcommittee",
+            "parent": {
+                "name": "Agriculture, Nutrition, and Forestry Committee",
+                "systemCode": "ssaf00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+            },
+            "systemCode": "ssaf13",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf13?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Conservation, Forestry, Natural Resources, and Biotechnology Subcommittee",
+            "parent": {
+                "name": "Agriculture, Nutrition, and Forestry Committee",
+                "systemCode": "ssaf00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+            },
+            "systemCode": "ssaf14",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf14?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Rural Development, Energy, and Credit Subcommittee",
+            "parent": {
+                "name": "Agriculture, Nutrition, and Forestry Committee",
+                "systemCode": "ssaf00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+            },
+            "systemCode": "ssaf15",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf15?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Subcommittee",
+            "name": "Livestock, Dairy, Poultry, and Food Safety Subcommittee",
+            "parent": {
+                "name": "Agriculture, Nutrition, and Forestry Committee",
+                "systemCode": "ssaf00",
+                "url": "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"
+            },
+            "systemCode": "ssaf17",
+            "updateDate": "2025-01-03T20:48:19Z",
+            "url": "https://api.congress.gov/v3/committee/senate/ssaf17?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Other",
+            "name": "Indian Affairs Committee",
+            "systemCode": "slia00",
+            "updateDate": "2025-01-03T20:48:18Z",
+            "url": "https://api.congress.gov/v3/committee/senate/slia00?format=json"
+        },
+        {
+            "chamber": "Senate",
+            "committeeTypeCode": "Other",
+            "name": "United States Senate Caucus on International Narcotics Control",
+            "systemCode": "scnc00",
+            "updateDate": "2025-01-03T20:48:18Z",
+            "url": "https://api.congress.gov/v3/committee/senate/scnc00?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 92
+    },
+    "request": {
+        "chamber": "senate",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}
