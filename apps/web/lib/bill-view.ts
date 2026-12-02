@@ -124,7 +124,8 @@ export function stageText(stage: string | null | undefined, detail?: string | nu
 
 const CONST_AMENDMENT_TITLE = /^Proposing an amendment to the Constitution of the United States/i;
 
-export type StepState = "done" | "current" | "todo";
+/** "unknown": a step after Introduced on a bill whose stage isn't derived yet. */
+export type StepState = "done" | "current" | "todo" | "unknown";
 
 export interface TrackStep {
   stage: BillStage;
@@ -137,9 +138,22 @@ export interface TrackStep {
  * Committee steps appear only while the bill is at one (plenty of bills skip committee, so they
  * aren't shown as passed). An ending off the usual path (failed, vetoed) replaces the steps after
  * the point it's known to have reached. `detail` is bills.status_detail (bill_info's code), which
- * says whether a bill failed in its second chamber and whether a law came from a veto override.
+ * says whether a law came from a veto override.
+ *
+ * A failed bill's steps before the failure come from `passage`, the chambers its actions show it
+ * passed (passageFromActions), where the caller has read them. status_detail alone can't tell:
+ * a second chamber's failure under suspension is PROV_KILL:SUSPENSIONFAILED, the same as a first
+ * chamber's, and a later step (a failed cloture vote) can overwrite FAIL:SECOND:* while the stage
+ * stays failed. Without `passage` (the list), only what the detail proves is shown: a
+ * FAIL:SECOND:* bill passed the other chamber; otherwise the tracker shows the failure alone.
  */
-export function stageTrack(type: BillType, stage: string | null | undefined, title?: string | null, detail?: string | null): TrackStep[] {
+export function stageTrack(
+  type: BillType,
+  stage: string | null | undefined,
+  title?: string | null,
+  detail?: string | null,
+  passage?: Passage | null,
+): TrackStep[] {
   const constAmendment = (type === "hjres" || type === "sjres") && (stage === "sent_to_states" || CONST_AMENDMENT_TITLE.test(title?.trim() ?? ""));
   const path: BillStage[] =
     type === "hres" || type === "sres"
@@ -152,12 +166,10 @@ export function stageTrack(type: BillType, stage: string | null | undefined, tit
   const steps = (stages: BillStage[], current: number): TrackStep[] =>
     stages.map((s, i) => ({ stage: s, label: BILL_STAGES[s], state: i < current ? "done" : i === current ? "current" : "todo" }));
 
-  if (!isBillStage(stage)) return steps(path, -1);
+  // Not derived yet: every stored bill was introduced; where it went from there isn't known.
+  if (!isBillStage(stage)) return steps(path, 1).map((s, i) => (i === 0 ? s : { ...s, state: "unknown" }));
   if (stage === "referred" || stage === "reported") return steps([path[0]!, stage, ...path.slice(1)], 1);
-  if (stage === "failed") {
-    const reached: BillStage[] = detail?.startsWith("FAIL:SECOND") ? ["introduced", "passed_one_chamber"] : ["introduced"];
-    return steps([...reached, "failed"], reached.length);
-  }
+  if (stage === "failed") return failedTrack(detail, passage);
   if (stage === "vetoed") return steps(["introduced", "passed_one_chamber", "passed_both", "presented", "vetoed"], 4);
   if (stage === "veto_overridden") return steps(["introduced", "passed_one_chamber", "passed_both", "presented", "vetoed", "veto_overridden", "became_law"], 5);
   if (stage === "became_law" && detail === "ENACTED:VETO_OVERRIDE") {
@@ -168,6 +180,85 @@ export function stageTrack(type: BillType, stage: string | null | undefined, tit
   // A stage that doesn't belong to the type's path (a stored value the tracker doesn't expect):
   // show it on its own rather than guess where it sits.
   return steps(["introduced", stage], 1);
+}
+
+function failedTrack(detail: string | null | undefined, passage: Passage | null | undefined): TrackStep[] {
+  const step = (stage: BillStage, state: StepState, label: string = BILL_STAGES[stage]): TrackStep => ({ stage, label, state });
+  // FAIL:SECOND:HOUSE: the House, voting second, failed it, so the Senate had passed it.
+  const second = /^FAIL:SECOND:(HOUSE|SENATE)$/.exec(detail ?? "")?.[1];
+  const house = !!passage?.house || second === "SENATE";
+  const senate = !!passage?.senate || second === "HOUSE";
+  if (!passage && !second) return [step("failed", "current")];
+  const out = [step("introduced", "done")];
+  if (house && senate) out.push(step("passed_one_chamber", "done"), step("passed_both", "done"));
+  else if (house || senate) out.push(step("passed_one_chamber", "done", `Passed the ${house ? "House" : "Senate"}`));
+  out.push(step("failed", "current"));
+  return out;
+}
+
+/** The chambers a bill is known to have passed. */
+export interface Passage {
+  house: boolean;
+  senate: boolean;
+}
+
+// What a chamber's own record says when it passes or agrees to a measure (the sync's status reads
+// the same wordings; see SENATE_MOTIONS and the House floor patterns in packages/sync/src/bills/status.ts).
+const SENATE_PASSED =
+  /^(?:Passed Senate|(?:Concurrent )?Resolution agreed to in Senate|Senate (?:agreed to|concurred in) (?:the )?(?:conference report|House amendment)|Senate receded from its amendment and concurred|(?:Introduced|Received|Submitted) in the Senate, (?:read twice, |considered, |read the third time, )+and (?:passed|agreed to))/i;
+const HOUSE_PASSED_PLAIN = /^(?:Passed House|House agreed to Senate amendment|Pursuant to .* is considered passed House)/i;
+// "On passage Passed by ...", "On motion to suspend the rules and pass the bill, as amended Agreed
+// to by voice vote." The result has to follow the motion in the same sentence, so "... Failed by
+// the Yeas and Nays ... Motion to reconsider laid on the table Agreed to" isn't read as passing.
+const HOUSE_FLOOR_PASSED =
+  /^On (?:passage|motion to suspend the rules and (?:pass|agree to)|agreeing to the (?:resolution|conference report)|motion that the House (?:agree|concur))\b([^.]*?)\s(?:Passed|Agreed to)\b/i;
+const LOC_PASSED = /^Passed\/agreed to in (House|Senate)\b/i;
+// Library of Congress action codes for passage (the sync's LOC_FLOOR_CODES).
+const LOC_PASSED_CODES: Record<string, "house" | "senate"> = { "8000": "house", "17000": "senate" };
+
+/** Which chamber an action records the bill passing in, or null. */
+export function passedIn(a: ActionRow): "house" | "senate" | null {
+  const text = a.text.replace(/\s+/g, " ").trim();
+  const loc = LOC_PASSED.exec(text);
+  if (loc) return loc[1]!.toLowerCase() === "house" ? "house" : "senate";
+  if (a.source_system === LOC_SOURCE && a.action_code && LOC_PASSED_CODES[a.action_code]) return LOC_PASSED_CODES[a.action_code]!;
+  if (a.source_system === 0 && SENATE_PASSED.test(text)) return "senate";
+  if (a.source_system === 1 || a.source_system === 2) {
+    if (HOUSE_PASSED_PLAIN.test(text)) return "house";
+    const m = HOUSE_FLOOR_PASSED.exec(text);
+    if (m && !/\bFailed\b/i.test(m[1] ?? "")) return "house";
+  }
+  return null;
+}
+
+/** A passage roll call's question, and a result that says it carried. */
+const PASSAGE_QUESTION = /passage|suspend the rules and (?:pass|agree)|agreeing to the (?:resolution|concurrent resolution|conference report)|concur in the (?:house|senate) amendment/i;
+const CARRIED = /\b(?:passed|agreed to)\b/i;
+const NOT_CARRIED = /\b(?:not|failed|rejected|defeated)\b/i;
+
+/**
+ * The chambers a bill passed up to the action that set its stage (bills.status_seq; all of them
+ * when that's null): records of passage in either chamber's words or the Library of Congress
+ * copy, and passage roll calls the bill's actions cite up to that point.
+ */
+export function passageFromActions(
+  actions: readonly ActionRow[],
+  statusSeq: number | null | undefined,
+  votes: readonly { id: string; chamber: string; question: string | null; result: string | null }[] = [],
+): Passage {
+  const upTo = actions.filter((a) => statusSeq === null || statusSeq === undefined || a.seq <= statusSeq);
+  const out: Passage = { house: false, senate: false };
+  for (const a of upTo) {
+    const c = passedIn(a);
+    if (c) out[c] = true;
+  }
+  const cited = new Set(upTo.flatMap((a) => a.vote_ids ?? []));
+  for (const v of votes) {
+    if (!cited.has(v.id) || !PASSAGE_QUESTION.test(v.question ?? "")) continue;
+    const r = v.result ?? "";
+    if (CARRIED.test(r) && !NOT_CARRIED.test(r)) out[v.chamber === "senate" ? "senate" : "house"] = true;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

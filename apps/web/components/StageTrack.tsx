@@ -1,6 +1,10 @@
 import type { TrackStep } from "@/lib/bill-view";
 
-/** The bill page's stage tracker: each step of the usual path, the current one marked. */
+/**
+ * The bill page's stage tracker: each step of the usual path, the current one marked. Steps of a
+ * bill whose stage isn't derived yet ("unknown") are drawn empty, with no "not yet" for screen
+ * readers, since the bill may have reached them.
+ */
 export function StageTrack({ steps }: { steps: TrackStep[] }) {
   return (
     <ol className="stages" aria-label="Stages">
@@ -23,10 +27,14 @@ export function MiniTrack({ steps }: { steps: TrackStep[] }) {
     <div className="track" aria-hidden="true">
       {steps.map((s, i) => (
         <span key={s.stage} style={{ display: "contents" }}>
-          {i > 0 ? <b className={s.state === "todo" ? undefined : "on"} /> : null}
-          <i className={s.state === "todo" ? undefined : "on"} />
+          {i > 0 ? <b className={on(s) ? "on" : undefined} /> : null}
+          <i className={on(s) ? "on" : undefined} />
         </span>
       ))}
     </div>
   );
+}
+
+function on(s: TrackStep): boolean {
+  return s.state === "done" || s.state === "current";
 }

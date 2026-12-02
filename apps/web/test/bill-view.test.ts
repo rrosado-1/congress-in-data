@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { statusFromRows } from "../../../packages/sync/src/bills/derive";
 import { BILL_STAGES as SYNC_STAGES } from "../../../packages/sync/src/bills/status";
 import {
   affiliationLabel,
@@ -17,6 +18,8 @@ import {
   parseBillRoute,
   parseBillSearch,
   partyLetter,
+  passageFromActions,
+  passedIn,
   rollCallName,
   shortTitle,
   splitCosponsors,
@@ -96,15 +99,108 @@ describe("the stage tracker", () => {
   });
 
   it("ends early for failed and vetoed bills", () => {
-    expect(states(stageTrack("hjres", hjres1.status.stage, hjres1.title, hjres1.status.detail))).toEqual(["introduced:done", "failed:current"]);
+    const hjresPassage = passageFromActions(hjres1.actions, hjres1.status.seq);
+    expect(hjresPassage).toEqual({ house: false, senate: false });
+    expect(states(stageTrack("hjres", hjres1.status.stage, hjres1.title, hjres1.status.detail, hjresPassage))).toEqual(["introduced:done", "failed:current"]);
+    // Without the actions (the list), only what the detail proves.
+    expect(states(stageTrack("hjres", hjres1.status.stage, hjres1.title, hjres1.status.detail))).toEqual(["failed:current"]);
     expect(states(stageTrack("s", "failed", null, "FAIL:SECOND:HOUSE"))).toEqual(["introduced:done", "passed_one_chamber:done", "failed:current"]);
+    expect(stageTrack("s", "failed", null, "FAIL:SECOND:HOUSE")[1]!.label).toBe("Passed the Senate");
     expect(states(stageTrack("hr", "vetoed", null, "VETOED:POCKET")).slice(-2)).toEqual(["presented:done", "vetoed:current"]);
     expect(states(stageTrack("hr", "veto_overridden")).slice(-3)).toEqual(["vetoed:done", "veto_overridden:current", "became_law:todo"]);
     expect(states(stageTrack("hr", "became_law", null, "ENACTED:VETO_OVERRIDE")).slice(-3)).toEqual(["vetoed:done", "veto_overridden:done", "became_law:current"]);
   });
 
-  it("marks nothing for a bill without a stage", () => {
-    expect(stageTrack("hr", null).every((s) => s.state === "todo")).toBe(true);
+  it("marks only Introduced for a bill whose stage isn't derived yet", () => {
+    expect(states(stageTrack("hr", null))).toEqual(["introduced:done", "passed_one_chamber:unknown", "passed_both:unknown", "presented:unknown", "became_law:unknown"]);
+    expect(stageTrack("hr", null).some((s) => s.state === "todo")).toBe(false);
+  });
+});
+
+describe("what a failed bill passed first", () => {
+  // Stored rows as the sync writes them, with the stage, detail and status_seq its own status code
+  // derives from them (packages/sync/src/bills/derive.ts), for S. 77, a made-up Senate bill.
+  const row = (seq: number, action_date: string, source_system: number, text: string, action_code: string | null = null, vote_ids: string[] | null = null) => ({
+    seq,
+    action_date,
+    source_system,
+    text,
+    action_code,
+    vote_ids,
+    committee_codes: null,
+  });
+  const senatePassed = [
+    row(0, "2025-02-03", 9, "Introduced in Senate", "10000"),
+    row(1, "2025-02-03", 0, "Read twice and referred to the Committee on the Judiciary."),
+    row(2, "2025-03-04", 0, "Passed Senate without amendment by Unanimous Consent."),
+    row(3, "2025-03-04", 9, "Passed/agreed to in Senate: Passed Senate without amendment by Unanimous Consent.", "17000"),
+    row(4, "2025-03-05", 2, "Received in the House."),
+  ];
+  const states = (steps: ReturnType<typeof stageTrack>) => steps.map((s) => `${s.stage}:${s.state}`);
+  const derive = (rows: ReturnType<typeof row>[]) => statusFromRows({ id: "119-s-77", billType: "s", number: 77, title: "A bill", laws: [] }, rows);
+  const track = (rows: ReturnType<typeof row>[], votes: Parameters<typeof passageFromActions>[2] = []) => {
+    const st = derive(rows);
+    return stageTrack("s", st.stage, "A bill", st.detail, passageFromActions(rows, st.seq, votes));
+  };
+
+  it("shows the Senate's passage when the House then fails the bill under suspension", () => {
+    const rows = [
+      ...senatePassed,
+      row(5, "2025-04-01", 2, "Mr. Smith moved to suspend the rules and pass the bill."),
+      row(6, "2025-04-01", 2, "On motion to suspend the rules and pass the bill Failed by the Yeas and Nays: (2/3 required): 200 - 210 (Roll no. 50).", "H37300", ["h-119-1-50"]),
+      row(7, "2025-04-01", 9, "Failed of passage/not agreed to in House: On motion to suspend the rules and pass the bill Failed by the Yeas and Nays: (2/3 required): 200 - 210 (Roll no. 50).", "9000", ["h-119-1-50"]),
+    ];
+    // The sync's detail can't say which chamber failed it.
+    expect(derive(rows)).toMatchObject({ stage: "failed", detail: "PROV_KILL:SUSPENSIONFAILED", seq: 7 });
+    const t = track(rows);
+    expect(states(t)).toEqual(["introduced:done", "passed_one_chamber:done", "failed:current"]);
+    expect(t[1]!.label).toBe("Passed the Senate");
+    // On the list, where the actions aren't read, nothing beyond the failure is claimed.
+    const st = derive(rows);
+    expect(states(stageTrack("s", st.stage, "A bill", st.detail))).toEqual(["failed:current"]);
+  });
+
+  it("shows the Senate's passage when a later step overwrote FAIL:SECOND", () => {
+    const rows = [
+      ...senatePassed,
+      row(5, "2025-04-01", 2, "On passage Failed by the Yeas and Nays: 200 - 210 (Roll no. 51).", "H38310", ["h-119-1-51"]),
+      row(6, "2025-04-01", 9, "Failed of passage/not agreed to in House: On passage Failed by the Yeas and Nays: 200 - 210 (Roll no. 51).", "9000", ["h-119-1-51"]),
+      row(7, "2025-05-01", 0, "Cloture on the motion to proceed to the measure not invoked in Senate by Yea-Nay Vote. 40 - 55. Record Vote Number: 12.", null, ["s-119-1-12"]),
+    ];
+    expect(derive(rows)).toMatchObject({ stage: "failed", detail: "PROV_KILL:CLOTUREFAILED", seq: 6 });
+    const t = track(rows);
+    expect(states(t)).toEqual(["introduced:done", "passed_one_chamber:done", "failed:current"]);
+    expect(t[1]!.label).toBe("Passed the Senate");
+  });
+
+  it("reads passage from a cited roll call when no record's wording says so", () => {
+    const rows = [
+      row(0, "2025-02-03", 2, "Introduced in House"),
+      row(1, "2025-03-04", 2, "Considered as unfinished business.", null, ["h-119-1-40"]),
+      row(2, "2025-04-01", 0, "Failed of passage in Senate by Yea-Nay Vote. 45 - 52. Record Vote Number: 20.", null, ["s-119-1-20"]),
+    ];
+    const vote = (id: string, chamber: string, question: string, result: string) => ({ id, chamber, question, result });
+    expect(passageFromActions(rows, 2, [vote("h-119-1-40", "house", "On Passage", "Passed"), vote("s-119-1-20", "senate", "On Passage of the Bill", "Bill Defeated")])).toEqual({
+      house: true,
+      senate: false,
+    });
+    // A roll call the actions don't cite up to the stage doesn't count.
+    expect(passageFromActions(rows, 0, [vote("h-119-1-40", "house", "On Passage", "Passed")])).toEqual({ house: false, senate: false });
+  });
+
+  it("reads passage from each chamber's wording, not from a failure's later clause", () => {
+    const a = (source_system: number, text: string, action_code: string | null = null) => ({ seq: 0, action_date: "2025-01-01", source_system, text, action_code, vote_ids: null });
+    expect(passedIn(a(2, "On passage Passed by the Yeas and Nays: 263 - 156 (Roll no. 23)."))).toBe("house");
+    expect(passedIn(a(2, "On motion to suspend the rules and pass the bill, as amended Agreed to by voice vote."))).toBe("house");
+    expect(passedIn(a(2, "On motion to suspend the rules and pass the bill Failed by the Yeas and Nays: (2/3 required): 200 - 210 (Roll no. 50). Motion to reconsider laid on the table Agreed to without objection."))).toBe(null);
+    expect(passedIn(a(0, "Passed Senate with an amendment by Yea-Nay Vote. 64 - 35. Record Vote Number: 7."))).toBe("senate");
+    expect(passedIn(a(0, "Cloture on the motion to proceed to the measure invoked in Senate by Yea-Nay Vote. 84 - 9. Record Vote Number: 5."))).toBe(null);
+    expect(passedIn(a(9, "Passed/agreed to in House: On passage Passed by the Yeas and Nays: 263 - 156 (Roll no. 23).", "8000"))).toBe("house");
+    expect(passedIn(a(9, "Failed of passage/not agreed to in House: On passage Failed.", "9000"))).toBe(null);
+  });
+
+  it("finds both passages of a real law", () => {
+    expect(passageFromActions(s5.actions, s5.status.seq)).toEqual({ house: true, senate: true });
   });
 });
 

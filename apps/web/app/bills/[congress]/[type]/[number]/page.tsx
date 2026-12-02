@@ -14,6 +14,7 @@ import {
   countText,
   groupCommittees,
   parseBillRoute,
+  passageFromActions,
   rollCallName,
   splitCosponsors,
   stageText,
@@ -123,7 +124,7 @@ export default async function BillPage({ params }: { params: Params }) {
             {stageText(b.status_stage, b.status_detail)}
             {b.status_date ? <span className="note" style={{ fontWeight: 400 }}> · {dayDate(b.status_date)}</span> : null}
           </h2>
-          <StageTrack steps={stageTrack(route.type, b.status_stage, b.title, b.status_detail)} />
+          <StageTrack steps={stageTrack(route.type, b.status_stage, b.title, b.status_detail, passageFromActions(actions, b.status_seq, ownVotes))} />
           {laws.length ? (
             <div className="laws" aria-label="Laws">
               {laws.map((l) => (

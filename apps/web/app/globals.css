@@ -194,8 +194,8 @@ h1.long{font-size:clamp(24px,3.2vw,34px);max-width:46ch}
 .stages li{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
 .stages li+li::before{content:"";width:22px;height:2px;background:var(--rule);margin:0 6px 0 8px}
 .stages i{width:12px;height:12px;border-radius:50%;border:2px solid var(--teal);background:var(--bg);flex:none}
-.stages li:not([data-state=todo]) i{background:var(--teal)}
-.stages li:not([data-state=todo])::before{background:var(--teal)}
+.stages li:is([data-state=done],[data-state=current]) i{background:var(--teal)}
+.stages li:is([data-state=done],[data-state=current])::before{background:var(--teal)}
 .stages [data-state=current]{color:var(--ink);font-weight:600}
 .stages [data-state=current] i{box-shadow:0 0 0 4px var(--tealbg)}
 @media(max-width:600px){.stages{flex-direction:column;gap:8px}.stages li+li::before{display:none}}
