@@ -1,0 +1,43 @@
+{
+    "committee": {
+        "committeeWebsiteUrl": "https://judiciary.house.gov/",
+        "communications": {
+            "count": 0,
+            "url": "https://api.congress.gov/v3/committee/house/hsju13/house-communication?format=json"
+        },
+        "history": [
+            {
+                "committeeTypeCode": "Subcommittee",
+                "establishingAuthority": "House Committee on the Judiciary Rules of Procedure, 119th Congress",
+                "libraryOfCongressName": "Oversight",
+                "officialName": "House Judiciary Subcommittee on Oversight",
+                "startDate": "2025-01-03T17:00:00Z",
+                "updateDate": "2025-01-16T12:17:47Z"
+            },
+            {
+                "committeeTypeCode": "Subcommittee",
+                "endDate": "2025-01-03T16:59:00Z",
+                "libraryOfCongressName": "Responsiveness and Accountability to Oversight",
+                "locLinkedDataId": "no2023046432",
+                "officialName": "House Subcommittee on Responsiveness and Accountability to Oversight",
+                "startDate": "2023-01-03T17:00:00Z",
+                "updateDate": "2025-12-05T21:16:16Z"
+            }
+        ],
+        "isCurrent": true,
+        "parent": {
+            "name": "Judiciary Committee",
+            "systemCode": "hsju00",
+            "url": "https://api.congress.gov/v3/committee/house/hsju00?format=json"
+        },
+        "systemCode": "hsju13",
+        "type": "Subcommittee",
+        "updateDate": "2024-12-04T16:07:15Z"
+    },
+    "request": {
+        "chamber": "house",
+        "contentType": "application/json",
+        "format": "json",
+        "systemCode": "hsju13"
+    }
+}

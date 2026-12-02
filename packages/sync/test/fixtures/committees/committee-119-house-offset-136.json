@@ -1,0 +1,33 @@
+{
+    "committees": [
+        {
+            "chamber": "House",
+            "committeeTypeCode": "Standing",
+            "name": "Rules Committee",
+            "subcommittees": [
+                {
+                    "name": "Legislative and Budget Process Subcommittee",
+                    "systemCode": "hsru02",
+                    "url": "https://api.congress.gov/v3/committee/house/hsru02?format=json"
+                },
+                {
+                    "name": "Rules and Organization of the House Subcommittee",
+                    "systemCode": "hsru04",
+                    "url": "https://api.congress.gov/v3/committee/house/hsru04?format=json"
+                }
+            ],
+            "systemCode": "hsru00",
+            "updateDate": "2018-05-22T23:02:46Z",
+            "url": "https://api.congress.gov/v3/committee/house/hsru00?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 137,
+        "prev": "https://api.congress.gov/v3/committee/119/house?offset=0&limit=250&format=json"
+    },
+    "request": {
+        "chamber": "house",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

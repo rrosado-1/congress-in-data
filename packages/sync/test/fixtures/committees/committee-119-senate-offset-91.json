@@ -1,0 +1,12 @@
+{
+    "committees": [],
+    "pagination": {
+        "count": 92,
+        "prev": "https://api.congress.gov/v3/committee/119/senate?offset=0&limit=250&format=json"
+    },
+    "request": {
+        "chamber": "senate",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

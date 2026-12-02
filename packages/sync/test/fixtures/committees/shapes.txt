@@ -1,0 +1,248 @@
+== committee-119-house.json
+$: object (1)
+$.committees: array (1) length 136
+$.committees[]: object (136)
+$.committees[].chamber: string (136) values "House"×136
+$.committees[].committeeTypeCode: string (136) values "Subcommittee"×110 "Standing"×21 "Select"×3 "Commission or Caucus"×1 "Task Force"×1
+$.committees[].name: string (136) 126 distinct, patterns text(25-80 chars)×101 Aaaaaa Aaaaaaaaaaaa×7 text(81-200 chars)×7 Aaaaaaaaa Aaaaaaaaaaaa×5 Aaaaa Aaaaaaaa Aaaaaaaaa×2
+$.committees[].systemCode: string (136) 136 distinct, patterns aaaa99×136
+$.committees[].updateDate: string (136) 136 distinct, patterns 9999-99-99A99:99:99A×136
+$.committees[].url: string (136) 136 distinct, patterns text(25-80 chars)×136
+$.committees[].parent: object (113)
+$.committees[].parent.name: string (113) 19 distinct, patterns text(25-80 chars)×68 Aaaaa Aaaaaaaa Aaaaaaaaa×12 Aaaaaaaaaaaaaa Aaaaaaaaa×12 Aaaaaaaaa Aaaaaaaaa×7 Aaaa aaa Aaaaa Aaaaaaaaa×6
+$.committees[].parent.systemCode: string (113) 19 distinct, patterns aaaa99×113
+$.committees[].parent.url: string (113) 19 distinct, patterns text(25-80 chars)×113
+$.committees[].subcommittees: array (19) length 2-12
+$.committees[].subcommittees[]: object (113)
+$.committees[].subcommittees[].name: string (113) 103 distinct, patterns text(25-80 chars)×88 Aaaaaa Aaaaaaaaaaaa×7 text(81-200 chars)×6 Aaaaaaaaa Aaaaaaaaaaaa×5 Aaaaaaaaaaa Aaaaaaaaaaaa×2
+$.committees[].subcommittees[].systemCode: string (113) 113 distinct, patterns aaaa99×113
+$.committees[].subcommittees[].url: string (113) 113 distinct, patterns text(25-80 chars)×113
+$.pagination: object (1)
+$.pagination.count: number (1)
+$.request: object (1)
+$.request.chamber: string (1) values "house"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+
+== committee-119-house-offset-136.json
+$: object (1)
+$.committees: array (1) length 1
+$.committees[]: object (1)
+$.committees[].chamber: string (1) values "House"×1
+$.committees[].committeeTypeCode: string (1) values "Standing"×1
+$.committees[].name: string (1) values "Rules Committee"×1
+$.committees[].subcommittees: array (1) length 2
+$.committees[].subcommittees[]: object (2)
+$.committees[].subcommittees[].name: string (2) values "Legislative and Budget Process Subcommittee"×1 "Rules and Organization of the House Subcommittee"×1
+$.committees[].subcommittees[].systemCode: string (2) values "hsru02"×1 "hsru04"×1
+$.committees[].subcommittees[].url: string (2) values "https://api.congress.gov/v3/committee/house/hsru02?format=json"×1 "https://api.congress.gov/v3/committee/house/hsru04?format=json"×1
+$.committees[].systemCode: string (1) values "hsru00"×1
+$.committees[].updateDate: string (1) values "2018-05-22T23:02:46Z"×1
+$.committees[].url: string (1) values "https://api.congress.gov/v3/committee/house/hsru00?format=json"×1
+$.pagination: object (1)
+$.pagination.count: number (1)
+$.pagination.prev: string (1) values "https://api.congress.gov/v3/committee/119/house?offset=0&limit=250&format=json"×1
+$.request: object (1)
+$.request.chamber: string (1) values "house"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+
+== committee-119-senate.json
+$: object (1)
+$.committees: array (1) length 91
+$.committees[]: object (91)
+$.committees[].chamber: string (91) values "Senate"×91
+$.committees[].committeeTypeCode: string (91) values "Subcommittee"×68 "Standing"×18 "Other"×2 "Select"×2 "Special"×1
+$.committees[].name: string (91) 91 distinct, patterns text(25-80 chars)×74 text(81-200 chars)×6 Aaaaa Aaaaaaaa Aaaaaaaaa×1 Aaaaaa Aaaa Aaaaaaaaaaaa×1 Aaaaaa Aaaaaaa Aaaaaaaaa×1
+$.committees[].systemCode: string (91) 91 distinct, patterns aaaa99×91
+$.committees[].updateDate: string (91) 15 distinct, patterns 9999-99-99A99:99:99A×91
+$.committees[].url: string (91) 91 distinct, patterns text(25-80 chars)×91
+$.committees[].subcommittees: array (12) length 3-13
+$.committees[].subcommittees[]: object (74)
+$.committees[].subcommittees[].name: string (74) 74 distinct, patterns text(25-80 chars)×63 text(81-200 chars)×6 Aaaaaa Aaaa Aaaaaaaaaaaa×1 Aaaaaa Aaaaaaaaaaaa×1 Aaaaaaa Aaaaaaaaaaaa×1
+$.committees[].subcommittees[].systemCode: string (74) 74 distinct, patterns aaaa99×74
+$.committees[].subcommittees[].url: string (74) 74 distinct, patterns text(25-80 chars)×74
+$.committees[].parent: object (70)
+$.committees[].parent.name: string (70) values "Appropriations Committee"×12 "Armed Services Committee"×7 "Foreign Relations Committee"×7 "Judiciary Committee"×7 "Banking, Housing, and Urban Affairs Committee"×6 "Commerce, Science, and Transportation Committee"×6 "Finance Committee"×6 "Agriculture, Nutrition, and Forestry Committee"×5 "Energy and Natural Resources Committee"×4 "Environment and Public Works Committee"×4 "Health, Education, Labor, and Pensions Committee"×3 "Homeland Security and Governmental Affairs Committee"×3
+$.committees[].parent.systemCode: string (70) values "ssap00"×12 "ssas00"×7 "ssfr00"×7 "ssju00"×7 "ssbk00"×6 "sscm00"×6 "ssfi00"×6 "ssaf00"×5 "sseg00"×4 "ssev00"×4 "ssga00"×3 "sshr00"×3
+$.committees[].parent.url: string (70) values "https://api.congress.gov/v3/committee/senate/ssap00?format=json"×12 "https://api.congress.gov/v3/committee/senate/ssas00?format=json"×7 "https://api.congress.gov/v3/committee/senate/ssfr00?format=json"×7 "https://api.congress.gov/v3/committee/senate/ssju00?format=json"×7 "https://api.congress.gov/v3/committee/senate/ssbk00?format=json"×6 "https://api.congress.gov/v3/committee/senate/sscm00?format=json"×6 "https://api.congress.gov/v3/committee/senate/ssfi00?format=json"×6 "https://api.congress.gov/v3/committee/senate/ssaf00?format=json"×5 "https://api.congress.gov/v3/committee/senate/sseg00?format=json"×4 "https://api.congress.gov/v3/committee/senate/ssev00?format=json"×4 "https://api.congress.gov/v3/committee/senate/ssga00?format=json"×3 "https://api.congress.gov/v3/committee/senate/sshr00?format=json"×3
+$.pagination: object (1)
+$.pagination.count: number (1)
+$.request: object (1)
+$.request.chamber: string (1) values "senate"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+
+== committee-119-senate-offset-91.json
+$: object (1)
+$.committees: array (1) length 0
+$.pagination: object (1)
+$.pagination.count: number (1)
+$.pagination.prev: string (1) values "https://api.congress.gov/v3/committee/119/senate?offset=0&limit=250&format=json"×1
+$.request: object (1)
+$.request.chamber: string (1) values "senate"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+
+== committee-119-joint.json
+$: object (1)
+$.committees: array (1) length 9
+$.committees[]: object (9)
+$.committees[].chamber: string (9) values "Joint"×9
+$.committees[].committeeTypeCode: string (9) values "Joint"×6 "Commission or Caucus"×3
+$.committees[].name: string (9) values "Joint Economic Committee"×3 "Commission on Security and Cooperation in Europe (U.S. Helsinki Commission)"×1 "Congressional-Executive Commission on China"×1 "Joint Committee on Printing"×1 "Joint Committee on Taxation"×1 "Joint Committee on the Library"×1 "U.S.-China Economic and Security Review Commission"×1
+$.committees[].systemCode: string (9) values "jcpk00"×1 "jcse00"×1 "jcuc00"×1 "jhje00"×1 "jjec00"×1 "jsec00"×1 "jslc00"×1 "jspr00"×1 "jstx00"×1
+$.committees[].updateDate: string (9) values "2025-01-03T20:48:16Z"×2 "2025-01-03T20:48:17Z"×1 "2025-01-03T20:48:18Z"×1 "2025-02-24T16:33:20Z"×1 "2025-05-16T20:39:59Z"×1 "2026-05-13T17:49:00Z"×1 "2026-07-09T10:55:50Z"×1 "2026-10-07T18:23:20Z"×1
+$.committees[].url: string (9) values "https://api.congress.gov/v3/committee/joint/jcpk00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jcse00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jcuc00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jhje00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jjec00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jsec00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jslc00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jspr00?format=json"×1 "https://api.congress.gov/v3/committee/joint/jstx00?format=json"×1
+$.pagination: object (1)
+$.pagination.count: number (1)
+$.request: object (1)
+$.request.chamber: string (1) values "joint"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+
+== committee-house-hsju00.json
+$: object (1)
+$.committee: object (1)
+$.committee.bills: object (1)
+$.committee.bills.count: number (1)
+$.committee.bills.url: string (1) values "https://api.congress.gov/v3/committee/house/hsju00/bills?format=json"×1
+$.committee.committeeWebsiteUrl: string (1) values "https://judiciary.house.gov/"×1
+$.committee.communications: object (1)
+$.committee.communications.count: number (1)
+$.committee.communications.url: string (1) values "https://api.congress.gov/v3/committee/house/hsju00/house-communication?format=json"×1
+$.committee.history: array (1) length 1
+$.committee.history[]: object (1)
+$.committee.history[].committeeTypeCode: string (1) values "Standing"×1
+$.committee.history[].establishingAuthority: string (1) values "13 House Journal 19"×1
+$.committee.history[].libraryOfCongressName: string (1) values "Judiciary"×1
+$.committee.history[].locLinkedDataId: string (1) values "n79036854"×1
+$.committee.history[].naraId: string (1) values "10521482"×1
+$.committee.history[].officialName: string (1) values "Committee on the Judiciary"×1
+$.committee.history[].startDate: string (1) values "1813-06-03T04:56:00Z"×1
+$.committee.history[].superintendentDocumentNumber: string (1) values "Y 4.J 89/1:"×1
+$.committee.history[].updateDate: string (1) values "2024-08-13T15:22:50Z"×1
+$.committee.isCurrent: boolean (1)
+$.committee.reports: object (1)
+$.committee.reports.count: number (1)
+$.committee.reports.url: string (1) values "https://api.congress.gov/v3/committee/house/hsju00/reports?format=json"×1
+$.committee.subcommittees: array (1) length 15
+$.committee.subcommittees[]: object (15)
+$.committee.subcommittees[].name: string (15) 15 distinct, patterns text(25-80 chars)×11 text(81-200 chars)×2 Aaaaa Aaaaaaaaaaaa×1 Aaaaaaaaa Aaaaaaaaaaaa×1
+$.committee.subcommittees[].systemCode: string (15) 15 distinct, patterns aaaa99×15
+$.committee.subcommittees[].url: string (15) 15 distinct, patterns text(25-80 chars)×15
+$.committee.systemCode: string (1) values "hsju00"×1
+$.committee.type: string (1) values "Standing"×1
+$.committee.updateDate: string (1) values "2024-01-16T20:39:17Z"×1
+$.request: object (1)
+$.request.chamber: string (1) values "house"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+$.request.systemCode: string (1) values "hsju00"×1
+
+== committee-119-house-hsju00.json
+$: object (1)
+$.committee: object (1)
+$.committee.bills: object (1)
+$.committee.bills.count: number (1)
+$.committee.bills.url: string (1) values "https://api.congress.gov/v3/committee/119/house/hsju00/bills?format=json"×1
+$.committee.committeeWebsiteUrl: string (1) values "https://judiciary.house.gov/"×1
+$.committee.communications: object (1)
+$.committee.communications.count: number (1)
+$.committee.communications.url: string (1) values "https://api.congress.gov/v3/committee/119/house/hsju00/house-communication?format=json"×1
+$.committee.history: array (1) length 1
+$.committee.history[]: object (1)
+$.committee.history[].committeeTypeCode: string (1) values "Standing"×1
+$.committee.history[].establishingAuthority: string (1) values "13 House Journal 19"×1
+$.committee.history[].libraryOfCongressName: string (1) values "Judiciary"×1
+$.committee.history[].locLinkedDataId: string (1) values "n79036854"×1
+$.committee.history[].naraId: string (1) values "10521482"×1
+$.committee.history[].officialName: string (1) values "Committee on the Judiciary"×1
+$.committee.history[].startDate: string (1) values "1813-06-03T04:56:00Z"×1
+$.committee.history[].superintendentDocumentNumber: string (1) values "Y 4.J 89/1:"×1
+$.committee.history[].updateDate: string (1) values "2024-08-13T15:22:50Z"×1
+$.committee.isCurrent: boolean (1)
+$.committee.reports: object (1)
+$.committee.reports.count: number (1)
+$.committee.reports.url: string (1) values "https://api.congress.gov/v3/committee/119/house/hsju00/reports?format=json"×1
+$.committee.subcommittees: array (1) length 15
+$.committee.subcommittees[]: object (15)
+$.committee.subcommittees[].name: string (15) 15 distinct, patterns text(25-80 chars)×11 text(81-200 chars)×2 Aaaaa Aaaaaaaaaaaa×1 Aaaaaaaaa Aaaaaaaaaaaa×1
+$.committee.subcommittees[].systemCode: string (15) 15 distinct, patterns aaaa99×15
+$.committee.subcommittees[].url: string (15) 15 distinct, patterns text(25-80 chars)×15
+$.committee.systemCode: string (1) values "hsju00"×1
+$.committee.type: string (1) values "Standing"×1
+$.committee.updateDate: string (1) values "2024-01-16T20:39:17Z"×1
+$.request: object (1)
+$.request.chamber: string (1) values "house"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+$.request.systemCode: string (1) values "hsju00"×1
+
+== committee-house-hsju13.json
+$: object (1)
+$.committee: object (1)
+$.committee.committeeWebsiteUrl: string (1) values "https://judiciary.house.gov/"×1
+$.committee.communications: object (1)
+$.committee.communications.count: number (1)
+$.committee.communications.url: string (1) values "https://api.congress.gov/v3/committee/house/hsju13/house-communication?format=json"×1
+$.committee.history: array (1) length 2
+$.committee.history[]: object (2)
+$.committee.history[].committeeTypeCode: string (2) values "Subcommittee"×2
+$.committee.history[].establishingAuthority: string (1) values "House Committee on the Judiciary Rules of Procedure, 119th Congress"×1
+$.committee.history[].libraryOfCongressName: string (2) values "Oversight"×1 "Responsiveness and Accountability to Oversight"×1
+$.committee.history[].officialName: string (2) values "House Judiciary Subcommittee on Oversight"×1 "House Subcommittee on Responsiveness and Accountability to Oversight"×1
+$.committee.history[].startDate: string (2) values "2023-01-03T17:00:00Z"×1 "2025-01-03T17:00:00Z"×1
+$.committee.history[].updateDate: string (2) values "2025-01-16T12:17:47Z"×1 "2025-12-05T21:16:16Z"×1
+$.committee.history[].endDate: string (1) values "2025-01-03T16:59:00Z"×1
+$.committee.history[].locLinkedDataId: string (1) values "no2023046432"×1
+$.committee.isCurrent: boolean (1)
+$.committee.parent: object (1)
+$.committee.parent.name: string (1) values "Judiciary Committee"×1
+$.committee.parent.systemCode: string (1) values "hsju00"×1
+$.committee.parent.url: string (1) values "https://api.congress.gov/v3/committee/house/hsju00?format=json"×1
+$.committee.systemCode: string (1) values "hsju13"×1
+$.committee.type: string (1) values "Subcommittee"×1
+$.committee.updateDate: string (1) values "2024-12-04T16:07:15Z"×1
+$.request: object (1)
+$.request.chamber: string (1) values "house"×1
+$.request.contentType: string (1) values "application/json"×1
+$.request.format: string (1) values "json"×1
+$.request.systemCode: string (1) values "hsju13"×1
+
+== congress-legislators-committees-current.json
+$: array (1) length 49
+$[]: object (49)
+$[].type: string (49) values "house"×23 "senate"×21 "joint"×5
+$[].name: string (49) 49 distinct, patterns text(25-80 chars)×45 text(81-200 chars)×2 Aaaaa Aaaaaaaa Aaaaaaaaa×1 Aaaaa Aaaaaaaaa aa Aaaaa×1
+$[].url: string (47) 47 distinct, patterns text(25-80 chars)×43 aaaa://aaa.aaaa.aaa/×1 aaaaa://aaa.aaa.aaa×1 aaaaa://aaa.aaaaa.aaa/×1 aaaaa://aaaaa.aaaaa.aaa/×1
+$[].minority_url: string (20) 20 distinct, patterns text(25-80 chars)×20
+$[].thomas_id: string (49) 49 distinct, patterns AAAA×49
+$[].house_committee_id: string (27) 27 distinct, patterns AA×27
+$[].subcommittees: array (31) length 2-12
+$[].subcommittees[]: object (181)
+$[].subcommittees[].name: string (181) 164 distinct, patterns text(25-80 chars)×119 Aaaaaa×8 text(81-200 chars)×7 Aaaaaaaaa×5 Aaaaaaa×2
+$[].subcommittees[].thomas_id: string (181) 36 distinct, patterns 99×181
+$[].subcommittees[].address: string (109) 32 distinct, patterns text(25-80 chars)×109
+$[].subcommittees[].phone: string (109) 38 distinct, patterns (999) 999-9999×109
+$[].address: string (27) 26 distinct, patterns text(25-80 chars)×27
+$[].phone: string (27) 24 distinct, patterns (999) 999-9999×27
+$[].rss_url: string (13) 13 distinct, patterns text(25-80 chars)×12 text(81-200 chars)×1
+$[].jurisdiction: string (42) 42 distinct, patterns text(200+ chars)×36 text(81-200 chars)×6
+$[].youtube_id: string (30) 29 distinct, patterns AAAAAAaaaA9aa9aAaAaAaAaA×2 AA9Aa9_9AAaAAAAAaa9AAaaA×1 AA9AAA9AAaAAAaa_aaAaaaAa×1 AAA999aAAA9aaAaaaAaAAAAA×1 AAA9AAA9-_a-aaaAaa9_AaAa×1
+$[].jurisdiction_source: string (41) 40 distinct, patterns text(25-80 chars)×41
+$[].minority_rss_url: string (10) values "http://www.ag.senate.gov/rss/feeds/?type=press&amp;groups=republican"×1 "http://www.budget.senate.gov/republican/public/index.cfm/rss/feed"×1 "http://www.energy.senate.gov/public/index.cfm/rss/feed?type=republican-news"×1 "http://www.epw.senate.gov/public/index.cfm?FuseAction=RSS.Minority"×1 "http://www.finance.senate.gov/rss/feed/ranking/"×1 "http://www.foreign.senate.gov/rss/feed/ranking/"×1 "http://www.jec.senate.gov/public/?a=RSS.Feed"×1 "http://www.veterans.senate.gov/rankingmember/rss.cfm"×1 "https://democrats-budget.house.gov/rss.xml"×1 "https://democrats-judiciary.house.gov/rss.xml"×1
+$[].senate_committee_id: string (26) 26 distinct, patterns AAAA×26
+$[].wikipedia: string (25) 25 distinct, patterns text(25-80 chars)×24 Aaaaa Aaaaaaaa Aaaaaaaaa×1
+$[].subcommittees[].wikipedia: string (55) 54 distinct, patterns text(81-200 chars)×34 text(25-80 chars)×21
+
+== congress-legislators-committee-membership-current.json
+$: object (1) map of 230 keys, key patterns AAAA99×181 AAAA×49
+${*}: array (230) length 0-67
+${*}[]: object (3915)
+${*}[].name: string (3915) 532 distinct, patterns Aaaa Aaaaaaa×231 Aaaa Aaaaa×191 Aaaa Aaaaaa×147 Aaaaa Aaaaaa×131 Aaaa A. Aaaaaa×127
+${*}[].party: string (3915) values "majority"×2173 "minority"×1742
+${*}[].rank: number (3915)
+${*}[].title: string (615) values "Ranking Member"×219 "Chairman"×145 "Ex Officio"×118 "Chair"×79 "Vice Chair"×36 "Vice Chairman"×12 "Chairwoman"×4 "Cochairman"×1 "Vice Chairwoman"×1
+${*}[].bioguide: string (3915) 532 distinct, patterns A999999×3915
+${*}[].chamber: string (59) values "senate"×34 "house"×25
