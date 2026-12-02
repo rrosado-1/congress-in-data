@@ -1,6 +1,6 @@
 # Committee fixtures
 
-Saved by the **Probe Congress.gov bills and committees** workflow (`what: committees`) on Dec 2, 2026 at 10:05 UTC, by the run's log (`index.json` lists each request and its status; the API key was sent as a header and isn't in any file). The run's artifact couldn't be downloaded here, so the files were passed on separately. Each file's size matches `index.json`, and the shape summary the probe's own code makes from each file matches the one printed in the run's log line for line. Keep them as they are: don't edit them. To refresh, run the workflow again and replace the folder. `shapes.txt` is the probe's own shape summary of the same files.
+Saved by the **Probe Congress.gov bills and committees** workflow (`what: committees`) on Dec 2, 2026, run 46857708853 (files saved at 10:06 UTC; `index.json` lists each request and its status; the API key was sent as a header and isn't in any file). The run's artifact couldn't be downloaded from the dev sandbox, so a temporary workflow step printed the saved folder to the run's log as a base64 tarball, and these files were decoded from it unchanged. That step was not kept. An earlier run of the same probe (46857502888, 10:05 UTC) printed the same shape summaries. Keep them as they are: don't edit them. To refresh, run the workflow again and replace the folder. `shapes.txt` is the probe's own shape summary of the same files.
 
 | File | Source | Shows |
 | --- | --- | --- |
