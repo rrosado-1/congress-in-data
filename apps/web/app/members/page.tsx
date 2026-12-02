@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { affiliationLabel } from "@/lib/bill-view";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
+import { listDescription } from "@/lib/page-meta";
+import { pageMetadata } from "@/lib/site";
 import { chamberName, ordinal } from "@/lib/format";
 import {
   buildMemberRows,
@@ -27,9 +29,12 @@ import { STATE_NAMES } from "@/lib/states";
 import { easternToday } from "@/lib/feed-view";
 import { lastSynced } from "@/lib/votes";
 
-export const metadata: Metadata = { title: "Members" };
-
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // The bare list is canonical; a filtered, sorted, searched or later page is noindex, follow.
+  return pageMetadata({ title: "Members", description: listDescription("members", currentCongress(new Date())), path: "/members", query: await searchParams });
+}
 
 const STATES = Object.entries(STATE_NAMES).sort((a, b) => a[1].localeCompare(b[1]));
 

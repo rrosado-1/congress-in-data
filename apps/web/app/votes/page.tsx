@@ -3,13 +3,18 @@ import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
+import { listDescription } from "@/lib/page-meta";
+import { pageMetadata } from "@/lib/site";
 import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
 import { candidateRows, electionWinner, groupName } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 
-export const metadata: Metadata = { title: "Votes" };
-
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // The bare list is canonical; a filtered, sorted, searched or later page is noindex, follow.
+  return pageMetadata({ title: "Votes", description: listDescription("votes", currentCongress(new Date())), path: "/votes", query: await searchParams });
+}
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;

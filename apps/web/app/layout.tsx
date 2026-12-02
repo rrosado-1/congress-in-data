@@ -6,14 +6,22 @@ import { ReportForm } from "@/components/ReportForm";
 import { StaleBanner } from "@/components/StaleBanner";
 import { staleAfterHours } from "@/lib/sync-status";
 import { lastSynced } from "@/lib/votes";
+import { indexable, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 const caslon = Libre_Caslon_Text({ subsets: ["latin"], weight: ["400", "700"], variable: "--font-serif", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "congress-in-data", template: "%s | congress-in-data" },
-  description: "What the US House and Senate do: every roll call, every bill, and how each party and member votes.",
+  // Absolute URLs (canonical, Open Graph, the shared image) resolve against the production address,
+  // on preview deployments too. See lib/site.ts.
+  metadataBase: new URL(siteUrl()),
+  title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  openGraph: { type: "website", siteName: SITE_NAME, locale: "en_US", title: SITE_NAME, description: SITE_DESCRIPTION },
+  twitter: { card: "summary_large_image" },
+  // Preview and development deployments stay out of search results; production is unchanged.
+  ...(indexable() ? {} : { robots: { index: false, follow: false } }),
 };
 
 function Mark() {

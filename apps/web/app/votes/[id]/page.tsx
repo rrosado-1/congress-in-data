@@ -23,6 +23,9 @@ import {
 import { billPath, shortTitle, stageText } from "@/lib/bill-view";
 import { getVoteBillLink, type VoteBillLink } from "@/lib/bills";
 import { getVote, isElection, lastSynced, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
+import { JsonLd } from "@/components/JsonLd";
+import { breadcrumbLd, voteDescription } from "@/lib/page-meta";
+import { pageMetadata, siteUrl } from "@/lib/site";
 
 type Params = Promise<{ id: string }>;
 
@@ -34,7 +37,24 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const detail = await getVote(id);
   if (!detail) return { title: "Vote" };
   const v = detail.vote;
-  return { title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteTitle(v)}` };
+  return pageMetadata({
+    title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteTitle(v)}`,
+    description: voteDescription(v),
+    path: `/votes/${id}`,
+  });
+}
+
+/** Home > Votes > this roll call. */
+function VoteCrumbs({ v }: { v: VoteRow }) {
+  return (
+    <JsonLd
+      data={breadcrumbLd(siteUrl(), [
+        { name: "Home", path: "/" },
+        { name: "Votes", path: "/votes" },
+        { name: `${chamberName(v.chamber)} roll call ${v.roll_number}`, path: `/votes/${v.id}` },
+      ])}
+    />
+  );
 }
 
 function groupsOf(positions: MemberPosition[]): PartyTally[] {
@@ -88,6 +108,7 @@ export default async function VotePage({ params }: { params: Params }) {
 
   return (
     <>
+      <VoteCrumbs v={v} />
       <div className="crumbs">
         <span>
           {chamberName(v.chamber)} · Roll call {v.roll_number}
@@ -310,6 +331,7 @@ function ElectionPage({ vote: v, choices, synced }: { vote: VoteRow; choices: Ca
     choices.filter((c) => c.candidate === candidate).sort((a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name));
   return (
     <>
+      <VoteCrumbs v={v} />
       <div className="crumbs">
         <span>{chamberName(v.chamber)} · Roll call {v.roll_number}</span>
         <span>

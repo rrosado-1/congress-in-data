@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Methodology" };
+export const metadata: Metadata = pageMetadata({
+  title: "Methodology",
+  description: "How the site counts votes, groups members by party, works out party statistics, follows bills and records committee membership.",
+  path: "/methodology",
+});
 
 export default function MethodologyPage() {
   return (

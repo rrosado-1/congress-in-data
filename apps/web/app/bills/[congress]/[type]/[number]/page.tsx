@@ -27,6 +27,9 @@ import { currentCongress } from "@/lib/congress";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "@/lib/format";
 import { groupName, type PartyTally } from "@/lib/vote-math";
 import { lastSynced } from "@/lib/votes";
+import { JsonLd } from "@/components/JsonLd";
+import { billDescription, breadcrumbLd } from "@/lib/page-meta";
+import { pageMetadata, siteUrl } from "@/lib/site";
 
 type Params = Promise<{ congress: string; type: string; number: string }>;
 
@@ -36,8 +39,13 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (!route?.canonical) return { title: "Bill" };
   const label = billLabel(route.id);
   const detail = await getBill(route.id);
-  const title = detail && typeof detail === "object" && detail.state === "ok" ? detail.bill.title : null;
-  return { title: title ? `${label}: ${title.length > 90 ? `${title.slice(0, 88).trimEnd()}…` : title}` : label };
+  const bill = detail && typeof detail === "object" && detail.state === "ok" ? detail.bill : null;
+  const title = bill?.title ?? null;
+  return pageMetadata({
+    title: title ? `${label}: ${title.length > 90 ? `${title.slice(0, 88).trimEnd()}…` : title}` : label,
+    description: bill ? billDescription(bill) : `${label} in the ${ordinal(route.congress)} Congress: its stage, actions, sponsors and roll call votes.`,
+    path: `/bills/${route.congress}/${route.type}/${route.number}`,
+  });
 }
 
 export default async function BillPage({ params }: { params: Params }) {
@@ -77,6 +85,13 @@ export default async function BillPage({ params }: { params: Params }) {
 
   return (
     <>
+      <JsonLd
+        data={breadcrumbLd(siteUrl(), [
+          { name: "Home", path: "/" },
+          { name: "Bills", path: "/bills" },
+          { name: label, path: `/bills/${route.congress}/${route.type}/${route.number}` },
+        ])}
+      />
       <div className="crumbs">
         <span>
           {type.name.replace(/s$/, "")} · {ordinal(b.congress)} Congress

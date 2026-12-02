@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/JsonLd";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
 import { currentCongress } from "@/lib/congress";
@@ -21,9 +23,16 @@ import {
 } from "@/lib/feed-view";
 import { chamberName, ordinal, voteTitle } from "@/lib/format";
 import type { PartyTally } from "@/lib/vote-math";
+import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
+import { pageMetadata, siteUrl } from "@/lib/site";
 import { lastSynced, partyTallies } from "@/lib/votes";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // No title: the layout's default (the site's name) stands.
+  return pageMetadata({ description: HOME_DESCRIPTION, path: "/", query: await searchParams });
+}
 
 export default async function Home({ searchParams }: { searchParams: Search }) {
   const now = new Date();
@@ -48,6 +57,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
 
   return (
     <>
+      <JsonLd data={websiteLd(siteUrl())} />
       <Stamp what="Feed" at={synced} />
       <h1>{w.latest ? "This week in Congress" : `Congress, ${range}`}</h1>
       <p className="lede">

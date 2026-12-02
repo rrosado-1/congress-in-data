@@ -5,12 +5,17 @@ import { Stamp } from "@/components/Stamp";
 import { BILL_STAGE_KEYS, BILL_STAGES, BILL_TYPE_KEYS, BILL_TYPES, billListState, billsHref, isUnfiltered, type BillListState } from "@/lib/bill-view";
 import { BILL_PAGE_SIZE, listBills } from "@/lib/bills";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
+import { listDescription } from "@/lib/page-meta";
+import { pageMetadata } from "@/lib/site";
 import { ordinal } from "@/lib/format";
 import { lastSynced } from "@/lib/votes";
 
-export const metadata: Metadata = { title: "Bills and resolutions" };
-
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // The bare list is canonical; a filtered, sorted, searched or later page is noindex, follow.
+  return pageMetadata({ title: "Bills and resolutions", description: listDescription("bills", currentCongress(new Date())), path: "/bills", query: await searchParams });
+}
 
 export default async function BillsPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;

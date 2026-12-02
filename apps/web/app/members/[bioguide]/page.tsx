@@ -24,17 +24,26 @@ import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, ty
 import { STATE_NAMES } from "@/lib/states";
 import { groupName, POSITION_LABEL } from "@/lib/vote-math";
 import { getMember, lastSynced } from "@/lib/votes";
+import { JsonLd } from "@/components/JsonLd";
+import { breadcrumbLd, memberDescription, personLd } from "@/lib/page-meta";
+import { pageMetadata, siteUrl } from "@/lib/site";
 
 type Params = Promise<{ bioguide: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
 const BIOGUIDE = /^[A-Z]\d{6}$/;
 const POS_CLASS = { yea: "y", nay: "n", present: "v", not_voting: "v" } as const;
 
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Params; searchParams: Search }): Promise<Metadata> {
   const { bioguide } = await params;
   if (!BIOGUIDE.test(bioguide)) return { title: "Member" };
   const data = await getMember(bioguide);
-  return { title: data ? data.member.full_name : "Member" };
+  if (!data) return { title: "Member" };
+  return pageMetadata({
+    title: data.member.full_name,
+    description: memberDescription(data.member, new Date().toISOString().slice(0, 10)),
+    path: `/members/${bioguide}`,
+    query: await searchParams,
+  });
 }
 
 export default async function MemberPage({ params, searchParams }: { params: Params; searchParams: Search }) {
@@ -67,8 +76,19 @@ export default async function MemberPage({ params, searchParams }: { params: Par
   const marked = stats?.state === "ok" ? stats.marked : new Map();
   const hasNominations = stats?.state === "ok" && stats.unity.some((r) => r.nomination);
 
+  const site = siteUrl();
   return (
     <>
+      <JsonLd
+        data={[
+          personLd(site, member),
+          breadcrumbLd(site, [
+            { name: "Home", path: "/" },
+            { name: "Members", path: "/members" },
+            { name: member.full_name, path: `/members/${member.bioguide_id}` },
+          ]),
+        ]}
+      />
       <Stamp what="Votes" at={synced} />
       <h1>{member.full_name}</h1>
       <p className="lede">
