@@ -18,11 +18,15 @@ packages/sync/            Sync job (run by GitHub Actions)
   openapi/                Congress.gov OpenAPI spec (committed copy)
   src/congress-gov/       Typed API client; schema.ts is generated, don't edit it
   src/sources/            House Clerk XML, senate.gov XML, congress-legislators
+  src/bills/              Bills from Congress.gov: parsers, store, backfill, 30-minute sync, vote links
+  scripts/probe-bills.ts  Saves real Congress.gov bill responses (the "Probe Congress.gov bills" workflow)
   src/jobs/               incremental, nightly, backfill, check, maintenance
   src/sessions.ts         Which sessions a run reads (both, in the week after a session starts)
   test/rollover.test.ts   The January 2027 changeover, rehearsed day by day with a fake clock
+  test/fixtures/congress-gov/bills/  Synthetic bill responses (see its README)
 supabase/migrations/      Database schema (SQL, applied in filename order)
-supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger, Speaker elections, backfill resume)
+supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger, Speaker elections, backfill resume, bills)
+supabase/checks/          Data checks to run by hand on the live database (bills.sql after the bill backfill)
 .github/workflows/        CI, sync schedules, migrations
 ```
 
@@ -141,10 +145,11 @@ CI fails if `schema.ts` doesn't match the committed spec.
 | Workflow | When | What it does (once Phase 1 and 2 land) |
 | --- | --- | --- |
 | Sync (incremental) | Every 30 minutes at :07 and :37 | New and corrected roll calls from both chambers; bills changed since the last run |
-| Sync (nightly reconcile) | 3:17 a.m. Eastern | Members and committees from congress-legislators; House votes cross-checked against Congress.gov |
-| Sync (backfill) | By hand; an hourly schedule at :23 resumes one that stopped part way | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Re-running is safe: unchanged House files and Senate votes already published are skipped |
+| Sync (nightly reconcile) | 3:17 a.m. Eastern | Members and committees from congress-legislators; House votes cross-checked against Congress.gov; every vote linked again to the bills whose actions cite it |
+| Sync (backfill) | By hand; an hourly schedule at :23 resumes one that stopped part way | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Phase 2: every bill and resolution of the 119th Congress (see Bills below). Re-running is safe: unchanged House files, Senate votes already published and bills that haven't changed are skipped |
 | Sync maintenance | By hand | Reclaims dead space (`VACUUM FULL raw_payloads`, then `REINDEX INDEX CONCURRENTLY` on `member_votes_pkey` and `member_votes_member_idx`), marks runs killed mid-way as failed, logs the database size before and after |
 | Sync check | By hand | Confirms secrets and every source, and probes the next session's addresses (report only) |
+| Probe Congress.gov bills | By hand | Saves about 20 real bill responses as an artifact, to check the synthetic test fixtures against. Writes nothing |
 | Database migrations | On merge to `main`, or by hand | Applies new files in `supabase/migrations/` |
 | CI | Every PR | Typecheck, tests, site build, generated client up to date, migrations apply on a clean Postgres |
 
@@ -157,6 +162,17 @@ Every run writes a row to `sync_runs`, which drives the site's "Updated" stamps 
 - **Time limit.** A run stops itself at 330 minutes (`SYNC_TIME_LIMIT_MINUTES`), before the workflow's 350-minute timeout kills it.
 - **Size guard.** Before each batch the backfill checks `database_size_bytes()` and stops at 430 MB (`SYNC_SIZE_LIMIT_MB`, also settable as a repository variable; anything but a plain positive number means the default), leaving room under the free 500 MB. The nightly job records the size in its `sync_runs.summary`.
 - **Resume.** A run that stops on one of these limits ends as `partial` with the reason in `sync_runs.stop_reason`. Once an hour the backfill workflow asks the database `backfill_pending()` (a single `psql` query, before installing anything) and starts a backfill only if the latest one stopped that way; after a size stop it waits until the database is back under the limit. Runs killed mid-way (the Actions timeout, a manual Cancel) are looked past, so they don't end the chain, but after three in a row it stops resuming: something is killing every run, and a person should look. Starting a backfill by hand restarts the chain. A run also stops itself at its time limit between any two requests, not only between batches. With no backfill pending, the scheduled run ends in seconds. Like the other schedules, it only runs while `SYNC_ENABLED` is `true`.
+
+### Bills
+
+Bills come from Congress.gov: the item (title, sponsor, policy area, latest action, laws, counts), then each list the item says isn't empty: actions, cosponsors (including withdrawn ones), committee and subcommittee activity. CRS subject tags aren't read for now. A bill costs about 3.5 requests. Each is written in one transaction: the `bills` row is an upsert that never puts an older copy over a newer one (by Congress.gov's `updateDate`), and its lists are replaced whole. Actions are stored oldest first (`bill_actions.seq`), with the roll calls each one records (`vote_ids`); an action Congress.gov lists twice word for word is stored once. A sponsor or cosponsor congress-legislators doesn't list gets a stub `members` row (`is_stub`) until it does. `bills.status_stage`, `status_date` and `status_detail` are left empty here; the derived-status step fills them from the stored actions.
+
+- **Backfill (119th Congress only).** After the votes, the backfill reads `/bill/119/{type}` for the eight types, 250 at a time, and every bill on each page, 4 requests in flight, about one a second (the backfill's 3,500 an hour). It saves its cursor (`sync_runs.cursor.bills`: type, offset, when the pass started, bills that failed) after every page, so a run that stops on its budget, time or size limit, or is killed, picks up at the page it was on, and bills already read in this pass cost nothing. The hourly resume check counts a killed run inside the bill stage as pending too. When a type's last page is read, the stored count is compared with the listing's `pagination.count`; a type that comes up short is read once more. Bills that failed are tried once more at the end of the pass, and any still failing are listed in the run's skipped sources. About 63,000 requests in all, roughly 18 hours of the backfill's share. Running the backfill again by hand starts a new pass that reads only bills whose listing shows a change.
+- **30-minute sync.** After the votes, `/bill?fromDateTime=...&toDateTime=...` from an hour before the last finished window's newest update to now, then each listed bill of the 119th Congress or later that changed, within the run's 700 requests. A run that stops on its budget keeps its window, and the next run reads the same window again without paying for bills already read.
+- **Votes and bills.** `votes.bill_id` comes from the vote file. `reconcile_vote_bills()`, run after every bill sync and nightly, writes the bill whose actions cite a roll call into `votes.bill_id_from_actions`. `votes.linked_bill_id` is the file's bill, else the actions'; `votes.bill_link` says how the two compare (`agree`, `file_only`, `actions_only`, `disagree`), and the run summary (`vote_bill_links`) lists disagreements and roll calls cited by actions that aren't stored.
+- **Cache tags.** `bills` and `bill:{id}` for each bill written (the first 1,000 a run; after that only `bills`), and `votes` and `vote:{id}` for each vote whose linked bill changed, with both the new and the old bill.
+- **Fixtures.** The parsers were written against Congress.gov's documentation, and the test fixtures in `packages/sync/test/fixtures/congress-gov/bills/` are synthetic. Run Actions > **Probe Congress.gov bills** to save real responses (the API key stays in the environment; saved URLs have `api_key` removed) and compare them with the list of guesses in that folder's README.
+- **After the backfill**, run the queries in `supabase/checks/bills.sql`: stored counts against the listing, actions, laws, cosponsor counts, stub members, vote links and the database size.
 
 ### Maintenance
 
