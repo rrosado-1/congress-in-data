@@ -117,14 +117,21 @@ export type BannerState = { kind: "fresh"; at: string } | { kind: "stale"; at: s
 
 /** While the banner shows, the shortest gap between checks of /api/health. */
 export const RECHECK_MS = 60_000;
+/**
+ * How early a check may come and still count as due. The minute timer and Date.now() aren't in
+ * step: browsers can fire an interval a few milliseconds early, and a check that found itself
+ * at 59,996 ms would skip that tick and wait a whole extra minute. A second of slack covers that
+ * without letting a burst of prompts (tab switches) check more than about once a minute.
+ */
+export const RECHECK_SLACK_MS = 1_000;
 
 /**
- * Whether the banner should check /api/health again: never in a hidden tab, and at most once a
- * RECHECK_MS whatever prompts it (the minute timer, the tab coming back into view).
+ * Whether the banner should check /api/health again: never in a hidden tab, and at most about once
+ * a RECHECK_MS whatever prompts it (the minute timer, the tab coming back into view).
  */
 export function recheckDue(lastCheckMs: number | null, nowMs: number, hidden: boolean): boolean {
   if (hidden) return false;
-  return lastCheckMs === null || nowMs - lastCheckMs >= RECHECK_MS;
+  return lastCheckMs === null || nowMs - lastCheckMs >= RECHECK_MS - RECHECK_SLACK_MS;
 }
 
 /**

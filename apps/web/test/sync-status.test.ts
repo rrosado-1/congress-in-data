@@ -5,7 +5,7 @@ import { StaleBanner } from "../components/StaleBanner";
 import { readFileSync } from "node:fs";
 import { stampTime as formatStampTime } from "../lib/format";
 import { stampTime } from "../lib/stamp-time";
-import { confirmStale, healthReport, isStale, lastUpdate, RECHECK_MS, recheckDue, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
+import { confirmStale, healthReport, isStale, lastUpdate, RECHECK_MS, RECHECK_SLACK_MS, recheckDue, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 const run = (id: number, status: string, started_at: string, finished_at: string | null): RunRow => ({ id, status, started_at, finished_at });
@@ -123,11 +123,19 @@ describe("recheckDue", () => {
   it("checks at once the first time", () => {
     expect(recheckDue(null, NOW, false)).toBe(true);
   });
-  it("checks at most once a minute, whatever prompts it", () => {
+  it("checks at most about once a minute, whatever prompts it", () => {
     expect(RECHECK_MS).toBe(60_000);
+    expect(RECHECK_SLACK_MS).toBe(1_000);
     expect(recheckDue(NOW - 1_000, NOW, false)).toBe(false);
-    expect(recheckDue(NOW - 59_999, NOW, false)).toBe(false);
+    expect(recheckDue(NOW - 30_000, NOW, false)).toBe(false);
     expect(recheckDue(NOW - 60_000, NOW, false)).toBe(true);
+    expect(recheckDue(NOW - 90_000, NOW, false)).toBe(true);
+  });
+  it("still checks when the minute timer fires a little early", () => {
+    // The edge: a second short of the minute is due; a millisecond more than that isn't.
+    expect(recheckDue(NOW - 59_996, NOW, false)).toBe(true);
+    expect(recheckDue(NOW - 59_000, NOW, false)).toBe(true);
+    expect(recheckDue(NOW - 58_999, NOW, false)).toBe(false);
   });
   it("never checks in a hidden tab", () => {
     expect(recheckDue(null, NOW, true)).toBe(false);

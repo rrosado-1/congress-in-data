@@ -14,11 +14,18 @@
  * stays, the error is logged and recorded as summary.committees.error, and the next night tries
  * again. Only a clean stop (the run's request budget or time limit) is passed on, as everywhere.
  *
- * Congress.gov's lists are the exception: when one fails (any error but a first page's 404 or a
- * clean stop), the roster is still written, from congress-legislators' files, with the committee
+ * Congress.gov's lists are the exception: when one fails (any error but a clean stop), the roster
+ * is still written, from congress-legislators' files, with the committee
  * names already stored for the Congress (congress-legislators' names for codes not stored yet).
  * The error goes in summary.committees.congressGovError, which the health check reports, and
  * Congress.gov's names wait for the next night.
+ *
+ * A 404 on a list's first page is the one answer that depends on what's stored. For a chamber whose
+ * names for the Congress aren't stored yet, it means Congress.gov doesn't list the new Congress's
+ * committees yet (January): not a failure, the chamber goes in summary.committees.notListed. For a
+ * chamber Congress.gov has listed before, it's a failure like any other: taken as "no committees",
+ * it would mark every committee of that chamber as no longer current and replace its names with
+ * congress-legislators', on the word of one bad answer.
  * Nothing runs in the 30-minute sync: rosters change rarely.
  */
 import { createHash } from "node:crypto";
@@ -32,7 +39,7 @@ import { currentCongress } from "../normalize.js";
 import { congressLegislatorsFiles } from "../sources/congress-legislators.js";
 import type { CommitteeChamber } from "./codes.js";
 import { committeeParsers, type CommitteeParsers, type CongressGovCommittee, type LegislatorsCommittee, type RosterEntry } from "./parse.js";
-import { storeCommittees, type CommitteeWriteResult, type RosterOutcome } from "./store.js";
+import { storeCommittees, storedListChambers, type CommitteeWriteResult, type RosterOutcome } from "./store.js";
 import { utcDay } from "./stints.js";
 
 /** The site's cache tag for pages that read committees (PR 13 adds it to the bill pages' names read). */
@@ -59,7 +66,10 @@ export interface CommitteeSources {
   noted: { membership: number };
   /** Where the first skipped and noted entries are, with why; never their content. */
   examples: { file: string; reason: string; at: string }[];
-  /** Chambers whose list Congress.gov doesn't have for this Congress yet (404 on the first page). */
+  /**
+   * Chambers whose list answered 404 on its first page. Congress.gov doesn't have it for this
+   * Congress yet, unless its names are stored already: then the 404 is a failure (congressGovError).
+   */
   notListed: CommitteeChamber[];
   /** What each chamber's list held. */
   lists: Partial<Record<CommitteeChamber, Omit<ListRead, "items">>>;
@@ -167,6 +177,14 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
     // the next night, and the roster from congress-legislators is still written.
     if (error instanceof RunStoppedError) throw error;
     congressGovError = error instanceof Error ? error.message : String(error);
+  }
+  if (congressGovError === null && notListed.length > 0) {
+    // A list Congress.gov gave before and now answers 404 for has failed; it hasn't emptied.
+    const stored = await storedListChambers(ctx.sql, congress);
+    const gone = notListed.filter((chamber) => stored.has(chamber));
+    if (gone.length > 0) {
+      congressGovError = `Congress.gov answered 404 for the ${gone.join(" and ")} committee list of Congress ${congress}, whose names are stored`;
+    }
   }
   const examples = [
     ...listSkipped.map((s) => ({ file: "congress_gov", ...s })),
