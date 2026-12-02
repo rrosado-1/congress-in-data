@@ -237,6 +237,51 @@ describe("waits and deadlines around an attempt", () => {
     expect((stop as RunStoppedError).reason).toBe("time_limit");
     expect(attempts).toBe(1);
   });
+
+  it("treats a body cut at the deadline as a clean stop too (openapi-fetch reads the body outside the attempt)", async () => {
+    let clock = 0;
+    const web = new FakeCongressGov({});
+    const ctx = {
+      ...billContext(new FakeBillsDb(), web, { now: () => new Date(clock) }),
+      // The headers arrive in time; the body stops part way and is cut at the deadline (30 ms).
+      fetchImpl: (async (_input: unknown, init?: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"bills": ['));
+            init?.signal?.addEventListener("abort", () => {
+              clock = 30;
+              controller.error(init.signal!.reason);
+            });
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    };
+    const api = createBillApi(ctx, { deadline: 30 });
+    const stop = await api.get("/x").catch((e: unknown) => e);
+    expect(stop).toBeInstanceOf(RunStoppedError);
+    expect((stop as RunStoppedError).reason).toBe("time_limit");
+  });
+
+  it("still fails a body that breaks before the deadline", async () => {
+    const web = new FakeCongressGov({});
+    const ctx = {
+      ...billContext(new FakeBillsDb(), web, { now: () => new Date(0) }),
+      fetchImpl: (async () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"bills": ['));
+            controller.error(new Error("connection reset"));
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    };
+    const api = createBillApi(ctx, { deadline: 30 });
+    const failure = await api.get("/x").catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(RunStoppedError);
+  });
 });
 
 describe("stripApiKey", () => {

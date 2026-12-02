@@ -11,7 +11,10 @@
  *   its hourly share is spread over the hour instead of spent in a burst).
  * - A 429 pauses every worker until its Retry-After (60 seconds when it gives none), not only the
  *   one that got it; that request is then retried by fetchWithRetry as before.
+ * - With a deadline, a request cut there is a clean stop (RunStoppedError "time_limit"), whether
+ *   the cut lands while waiting for the answer or while its body is read.
  */
+import { RunStoppedError } from "../budget.js";
 import { createCongressGovClient } from "../congress-gov/client.js";
 import { Throttle } from "../http.js";
 import type { JobContext } from "../jobs/context.js";
@@ -134,7 +137,18 @@ export function createBillApi(ctx: JobContext, options: BillApiOptions = {}): Bi
     get: (path, query = {}) =>
       gate.run(async () => {
         await pace.wait();
-        const { data, error, response } = await untypedGet(path, { params: { query } });
+        let result: Awaited<ReturnType<typeof untypedGet>>;
+        try {
+          result = await untypedGet(path, { params: { query } });
+        } catch (thrown) {
+          // openapi-fetch reads the body after the attempt has returned, outside the client's own
+          // check, so a body cut at the deadline lands here: a clean stop, like a cut attempt.
+          if (!(thrown instanceof RunStoppedError) && options.deadline !== undefined && ctx.now().getTime() >= options.deadline) {
+            throw new RunStoppedError("time_limit", "reached the step's time limit while reading a response; the next run picks up where it stopped");
+          }
+          throw thrown;
+        }
+        const { data, error, response } = result;
         if (error !== undefined || !response.ok || !data) throw new CongressGovHttpError(path, response.status);
         return data;
       }),

@@ -16,8 +16,11 @@
  *   request, so only the listing pages are paid twice. It doesn't go on from the saved offset,
  *   because the window's entries move: a bill listed in it that changes again after the window's
  *   end leaves the listing, every later entry moves up one place, and an offset would skip one.
- *   Within a run, a listing whose count changes between its pages is read once more from the
- *   start for the same reason. Only a finished window moves the watermark.
+ *   Within a run, each later page of a listing starts one entry early, on the last entry already
+ *   read, so a move shows even when an entry leaves and another arrives and the count stays the
+ *   same. When that entry isn't the first on the page, the listing is read again from its start,
+ *   once a run; a second move in the same run stops it cleanly (time_limit), with the window kept
+ *   for the next run. Only a finished window moves the watermark.
  * - Because listings give only the day, a bill listed in two overlapping windows is read twice;
  *   the second time its item still has the stored updateDate and only the item is read.
  * - A bill that fails (an HTTP error after the retries, a response that doesn't parse, a row the
@@ -77,6 +80,12 @@ export interface IncrementalBillCursor {
   window: BillWindow | null;
   /** Bills that failed, read again at the start of the next runs. */
   retry: RetryBill[];
+}
+
+/** A listing entry's identity (Congress, type, number), to check where a page starts. */
+function listingKey(entry: unknown): string {
+  const e = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  return `${String(e.congress)}-${String(e.type ?? "").toLowerCase()}-${String(e.number)}`;
 }
 
 const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
@@ -194,15 +203,31 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       await save();
     }
 
-    // Each listing's count on its first page this run, and the listings already read again because it changed.
-    const firstCount = new Map<number, number>();
-    const reread = new Set<number>();
+    // The last entry read in the current listing this run, and whether a listing was read again already.
+    let lastKey: string | null = null;
+    let reread = false;
     while (window.congressIndex < window.congresses.length) {
       checkDeadline(ctx, deadline, "the bill step");
       const congress = window.congresses[window.congressIndex]!;
-      const page = parseBillList(
-        await listPage(api, `/bill/${congress}`, { fromDateTime: apiDateTime(window.from), toDateTime: apiDateTime(window.to), offset: window.offset }),
-      );
+      // A later page starts on the last entry already read, to see whether the listing moved under us.
+      const overlap = window.offset > 0 && lastKey !== null ? 1 : 0;
+      const json = await listPage(api, `/bill/${congress}`, { fromDateTime: apiDateTime(window.from), toDateTime: apiDateTime(window.to), offset: window.offset - overlap });
+      const entries: unknown[] = Array.isArray(json.bills) ? json.bills : [];
+      if (overlap === 1 && (entries.length === 0 || listingKey(entries[0]) !== lastKey)) {
+        // Entries came or went before this page, so the offsets moved and a bill could be skipped.
+        if (reread) {
+          log("warn", "incremental: a bill listing moved again while it was read; stopping, the window is kept", { congress, offset: window.offset });
+          throw new RunStoppedError("time_limit", `the /bill/${congress} listing kept moving while it was read; the next run reads it again`);
+        }
+        log("info", "incremental: a bill listing moved while it was read; reading it again", { congress, offset: window.offset });
+        reread = true;
+        lastKey = null;
+        window.offset = 0;
+        await save();
+        continue;
+      }
+      const fresh = entries.slice(overlap);
+      const page = parseBillList(overlap === 1 ? { ...json, bills: fresh } : json);
       const updated = await processBills(ctx, api, page.bills, stats, { since, minCongress: FIRST_BILL_CONGRESS, deadline, onResult });
       for (const b of page.bills) {
         // The item's updateDate when we have it; else a listed timestamp (a bare date says too little).
@@ -210,18 +235,12 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
         if (!updated.has(b.id) && hasTime(b.updateDate)) note(b.updateDate);
       }
       window.newest = newest === null ? null : new Date(newest).toISOString();
-      window.offset += page.bills.length + page.skipped;
-      const counted = firstCount.get(window.congressIndex);
-      if (counted === undefined) firstCount.set(window.congressIndex, page.count);
-      if (counted !== undefined && counted !== page.count && !reread.has(window.congressIndex)) {
-        // Entries came or went between pages, so the offsets moved: read this listing again from its start.
-        log("info", "incremental: a bill listing changed while it was read; reading it again", { congress, before: counted, now: page.count });
-        reread.add(window.congressIndex);
-        firstCount.set(window.congressIndex, page.count);
-        window.offset = 0;
-      } else if (page.bills.length + page.skipped === 0 || window.offset >= page.count) {
+      window.offset += fresh.length;
+      if (fresh.length > 0) lastKey = listingKey(fresh[fresh.length - 1]);
+      if (fresh.length === 0 || window.offset >= page.count) {
         window.congressIndex += 1;
         window.offset = 0;
+        lastKey = null;
       }
       await save();
     }
