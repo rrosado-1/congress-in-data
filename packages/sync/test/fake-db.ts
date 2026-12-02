@@ -24,6 +24,8 @@ export interface FakeVote {
   hash: string;
   retries: number;
   updated_at: Date;
+  /** official_totals -> 'congress_gov' */
+  check?: { status: string; update_date?: string } | null;
 }
 
 export interface FakeMember {
@@ -48,6 +50,8 @@ export class FakeDb {
   membersUpdatedAt = new Date(0);
   /** When earlier incremental runs refreshed members (what sync_runs.summary would show). */
   incrementalMemberRefreshes: Date[] = [];
+  /** Clerk files earlier runs refused for an ID conflict (sync_runs.summary.house_conflicts). */
+  houseConflicts: string[] = [];
   /** Rows written per table, for assertions. */
   written: Record<string, unknown[]> = {};
   /** Every query's text, in order. */
@@ -123,6 +127,10 @@ export class FakeDb {
       return [{ at: mine.length ? new Date(Math.max(...mine.map((v) => v.voted_at.getTime()))) : null }];
     }
 
+    if (q(/^select distinct jsonb_array_elements_text\(summary -> 'house_conflicts'\) as url from sync_runs/)) {
+      return [...new Set(this.houseConflicts)].map((url) => ({ url }));
+    }
+
     // storeVote
     if (q(/^select coalesce\(r\.hash/)) {
       const v = this.votes.get(values[1] as string);
@@ -162,6 +170,26 @@ export class FakeDb {
       if (text.includes("party_periods")) this.periods = this.periods.filter((p) => !ids.has(p.bioguide_id));
       return [];
     }
+
+    // House cross-check.
+    if (q(/^select id, roll_number, official_totals -> 'congress_gov' as check, quarantine_reason as reason, kind from votes where chamber = 'house' and congress = \? and session = \? order by roll_number$/)) {
+      return votes
+        .filter((v) => v.chamber === "house" && v.congress === values[0] && v.session === values[1])
+        .sort((a, b) => a.roll_number - b.roll_number)
+        .map((v) => ({ id: v.id, roll_number: v.roll_number, check: v.check ?? null, reason: v.quarantine_reason, kind: v.kind }));
+    }
+    if (q(/^select quarantine_reason as reason from votes where id = \? for update$/)) {
+      const v = this.votes.get(values[0] as string);
+      return v ? [{ reason: v.quarantine_reason }] : [];
+    }
+    if (q(/^update votes set official_totals = jsonb_set\(/)) {
+      const [check, status, reason, id] = values as [FakeVote["check"], FakeVote["status"], string | null, string];
+      const v = this.votes.get(id)!;
+      Object.assign(v, { check, status, quarantine_reason: reason, updated_at: this.stamp() });
+      this.record("cross_checks", [{ id, check }]);
+      return [];
+    }
+    if (q(/^delete from raw_payloads r /)) return [];
 
     // Quarantine retries and member refreshes.
     if (q(/^select count\(\*\)::int as n from votes where status = 'quarantined' and \(congress \* 10 \+ session\) = any\(\?::int\[\]\)/)) {

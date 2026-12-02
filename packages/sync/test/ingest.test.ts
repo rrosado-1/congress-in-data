@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { classifyProbe } from "../src/jobs/check.js";
-import { retryQuarantined } from "../src/jobs/votes.js";
+import { GAP_RETRIES_INCREMENTAL, nightlyGapRetries, retryQuarantined, syncRecentVotes } from "../src/jobs/votes.js";
 import { parseSenateVoteMenu } from "../src/sources/senate.js";
 import { crossCheckHouseSession, listHouseVotes } from "../src/votes/crosscheck.js";
 import { describeMaintenanceError, MAINTENANCE_STATEMENTS } from "../src/jobs/maintenance.js";
@@ -171,11 +171,114 @@ describe("House cross-check", () => {
     expect(calls).toBe(0);
   });
 
-  it("reads a listing Congress.gov doesn't have yet (404) as empty, and other errors as errors", async () => {
+  const listing404 = (ctx: ReturnType<typeof fakeContext>) => {
+    const asked: string[] = [];
+    ctx.congressGov = {
+      GET: async (path: string) => (asked.push(path), { response: new Response(null, { status: 404 }), error: {} }),
+    } as unknown as typeof ctx.congressGov;
+    return asked;
+  };
+
+  it("a 404 listing for a session Congress.gov has listed before changes nothing and fails", async () => {
+    const db = new FakeDb();
+    db.addVote({
+      id: "h-119-2-100", chamber: "house", congress: 119, session: 2, roll_number: 100, voted_at: new Date("2026-03-25T19:00:00Z"),
+      source_url: houseRollCallUrl(2026, 100), status: "quarantined", quarantine_reason: "Congress.gov disagrees: Democrat yea 210 vs 211",
+      check: { status: "mismatch", update_date: "2026-03-26" },
+    });
+    db.addVote({ id: "h-119-2-101", chamber: "house", congress: 119, session: 2, roll_number: 101, voted_at: new Date("2026-03-25T20:00:00Z"), source_url: houseRollCallUrl(2026, 101), check: { status: "match" } });
+    const ctx = fakeContext(db, new FakeWeb(), NOW);
+    listing404(ctx);
+    await expect(crossCheckHouseSession(ctx, 119, 2)).rejects.toThrow(/HTTP 404, but 2 of this session's stored votes were in its listing before; cross-check of 119-2 skipped, nothing written/);
+    expect(db.votes.get("h-119-2-100")).toMatchObject({ status: "quarantined", quarantine_reason: "Congress.gov disagrees: Democrat yea 210 vs 211" });
+    expect(db.written.cross_checks ?? []).toEqual([]);
+  });
+
+  it("a 404 listing for a session Congress.gov has never listed (a new one) is an empty listing", async () => {
+    const db = new FakeDb();
+    db.addVote({ id: "h-120-1-1", chamber: "house", congress: 120, session: 1, roll_number: 1, voted_at: new Date("2027-01-03T17:00:00Z"), source_url: houseRollCallUrl(2027, 1) });
+    db.addVote({ id: "h-120-1-2", chamber: "house", congress: 120, session: 1, roll_number: 2, voted_at: new Date("2027-01-03T18:00:00Z"), source_url: houseRollCallUrl(2027, 2), check: { status: "not_listed" } });
+    const ctx = fakeContext(db, new FakeWeb(), NOW);
+    const asked = listing404(ctx);
+    expect(await crossCheckHouseSession(ctx, 120, 1)).toMatchObject({ checked: 0, notListed: 2 });
+    expect(asked).toEqual(["/house-vote/120/1"]);
+    expect(db.votes.get("h-120-1-1")).toMatchObject({ status: "published", check: { status: "not_listed" } });
+  });
+
+  it("other listing errors are errors", async () => {
     const ctx = fakeContext(new FakeDb(), new FakeWeb(), NOW);
-    ctx.congressGov = { GET: async () => ({ response: new Response(null, { status: 404 }), error: {} }) } as unknown as typeof ctx.congressGov;
-    expect(await listHouseVotes(ctx, 120, 1)).toEqual([]);
     ctx.congressGov = { GET: async () => ({ response: new Response(null, { status: 500 }), error: {} }) } as unknown as typeof ctx.congressGov;
     await expect(listHouseVotes(ctx, 120, 1)).rejects.toThrow(/HTTP 500/);
+  });
+});
+
+describe("House gaps across runs", () => {
+  /** Roll 2 of 2027 is the gap: rolls 1 and 3 are stored, cast January 6 and 7. */
+  function gapDb(): FakeDb {
+    const db = new FakeDb();
+    db.addVote({ id: "h-120-1-1", chamber: "house", congress: 120, session: 1, roll_number: 1, voted_at: new Date("2027-01-06T17:00:00Z"), source_url: houseRollCallUrl(2027, 1) });
+    db.addVote({ id: "h-120-1-3", chamber: "house", congress: 120, session: 1, roll_number: 3, voted_at: new Date("2027-01-07T17:00:00Z"), source_url: houseRollCallUrl(2027, 3) });
+    return db;
+  }
+  const GAP = houseRollCallUrl(2027, 2);
+  const down = { status: 503, body: "busy" };
+
+  it("a fresh gap is asked for every run; a server error on it is listed and makes the run partial", async () => {
+    const web = new FakeWeb({ [GAP]: down, [houseRollCallUrl(2027, 3)]: roll(3) }); // roll 3 is re-fetched as recent
+    const ctx = fakeContext(gapDb(), web, new Date("2027-01-10T15:00:00Z"));
+    await syncRecentVotes(ctx, indexFromFixture(), ctx.now(), 3, GAP_RETRIES_INCREMENTAL);
+    expect(web.requested).toContain(GAP);
+    expect(ctx.fetchFailures).toEqual([GAP]);
+    expect(ctx.summary.skipped_files).toEqual([GAP]);
+    expect(ctx.summary.house_gaps_asked).toBe(1);
+  });
+
+  it("a week on, the gap is given up: the 30-minute run doesn't ask, and the Sunday nightly asks quietly", async () => {
+    const monday = new Date("2027-02-01T15:00:00Z");
+    let web = new FakeWeb({ [GAP]: down });
+    let ctx = fakeContext(gapDb(), web, monday);
+    await syncRecentVotes(ctx, indexFromFixture(), monday, 3, GAP_RETRIES_INCREMENTAL);
+    expect(web.requested).not.toContain(GAP);
+    expect(nightlyGapRetries(monday).old).toBe(0);
+
+    const sunday = new Date("2027-02-07T08:17:00Z");
+    expect(nightlyGapRetries(sunday).old).toBeGreaterThan(0);
+    web = new FakeWeb({ [GAP]: down });
+    ctx = fakeContext(gapDb(), web, sunday);
+    await syncRecentVotes(ctx, indexFromFixture(), sunday, 7, nightlyGapRetries(sunday));
+    expect(web.requested).toContain(GAP);
+    expect(ctx.fetchFailures).toEqual([]);
+    expect(ctx.summary.skipped_files).toBeUndefined();
+    expect(ctx.summary.house_old_gaps_asked).toBe(1);
+
+    // If the Clerk has filled it since, it's stored.
+    const db = gapDb();
+    web = new FakeWeb({ [GAP]: roll(2) });
+    ctx = fakeContext(db, web, sunday);
+    await syncRecentVotes(ctx, indexFromFixture(), sunday, 7, nightlyGapRetries(sunday));
+    expect([...db.votes.values()].some((v) => v.source_url === GAP)).toBe(true);
+  });
+
+  it("a file refused for an ID conflict isn't a gap: later runs don't fetch and refuse it again", async () => {
+    const db = new FakeDb();
+    db.addVote({ id: "h-119-2-1", chamber: "house", congress: 119, session: 2, roll_number: 1, voted_at: new Date("2026-01-06T17:00:00Z"), source_url: houseRollCallUrl(2026, 1) });
+    const pages = {
+      [houseRollCallUrl(2027, 1)]: roll(1), // claims h-119-2-1, stored from the 2026 file
+      [houseRollCallUrl(2027, 2)]: roll(2).replace("25-Mar-2026", "8-Jan-2027"),
+    };
+    const at = new Date("2027-01-10T15:00:00Z");
+    let web = new FakeWeb(pages);
+    let ctx = fakeContext(db, web, at);
+    await syncRecentVotes(ctx, indexFromFixture(), at, 3, GAP_RETRIES_INCREMENTAL);
+    expect(ctx.fetchFailures).toEqual([`${houseRollCallUrl(2027, 1)} (roll call ID h-119-2-1 is already stored from another file)`]);
+    expect(ctx.summary.house_conflicts).toEqual([houseRollCallUrl(2027, 1)]);
+    db.houseConflicts.push(...(ctx.summary.house_conflicts as string[])); // what sync_runs keeps
+
+    web = new FakeWeb(pages);
+    ctx = fakeContext(db, web, new Date("2027-01-10T15:30:00Z"));
+    await syncRecentVotes(ctx, indexFromFixture(), ctx.now(), 3, GAP_RETRIES_INCREMENTAL);
+    expect(web.requested).not.toContain(houseRollCallUrl(2027, 1));
+    expect(ctx.fetchFailures).toEqual([]);
+    expect(ctx.summary.house_gaps_asked).toBeUndefined();
   });
 });

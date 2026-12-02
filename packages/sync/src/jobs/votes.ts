@@ -6,7 +6,7 @@ import { log } from "../log.js";
 import { indexFromData, loadMemberIndex, loadMembers, refreshCurrentMembers } from "../members.js";
 import { currentCongress, sessionYear } from "../normalize.js";
 import { planVoteSync, sessionLabel, type SessionRef, type VotePlan } from "../sessions.js";
-import { HOUSE_CLERK_BASE_URL, houseRollCallUrl } from "../sources/house-clerk.js";
+import { HOUSE_CLERK_BASE_URL } from "../sources/house-clerk.js";
 import { senateVoteMenuUrl } from "../sources/senate.js";
 import { crossCheckHouseSession, type CrossCheckStats } from "../votes/crosscheck.js";
 import {
@@ -124,9 +124,68 @@ export interface RecentVotes {
   senateBlocked: boolean;
 }
 
-/** House roll numbers re-requested per year directory and run: gaps below the highest stored roll. */
-export const HOUSE_GAP_RETRIES_INCREMENTAL = 20;
-export const HOUSE_GAP_RETRIES_NIGHTLY = 1000;
+/**
+ * House gaps: roll numbers below a year directory's highest stored roll that aren't stored (they
+ * were missing or failing when the walk passed them). A gap is "fresh" while the stored vote just
+ * above it is under HOUSE_GAP_FRESH_DAYS old: it's asked for again every run, listed in
+ * skipped_files while it's still missing, and a server error on it makes the run partial. After
+ * that it's given up: only the Sunday nightly run asks for it again, quietly (found: stored; still
+ * missing or failing: not listed, not a failure). So a roll number the Clerk never publishes
+ * stops costing a request every run and stops making runs partial after a week.
+ */
+export const HOUSE_GAP_FRESH_DAYS = 7;
+
+export interface GapRetries {
+  /** Fresh gaps asked for per year directory and run, newest first. */
+  fresh: number;
+  /** Given-up gaps asked for again, quietly, per year directory and run. */
+  old: number;
+}
+export const GAP_RETRIES_INCREMENTAL: GapRetries = { fresh: 20, old: 0 };
+
+/** The nightly run asks for every fresh gap, and on Sundays (UTC) every given-up one too. */
+export function nightlyGapRetries(now: Date): GapRetries {
+  return { fresh: 1000, old: now.getUTCDay() === 0 ? 1000 : 0 };
+}
+
+/** Clerk files refused for claiming a roll call ID stored from another file, as earlier runs recorded them. */
+async function knownHouseConflicts(ctx: JobContext): Promise<Set<string>> {
+  const rows = await ctx.sql<{ url: string }[]>`
+    select distinct jsonb_array_elements_text(summary -> 'house_conflicts') as url from sync_runs
+    where jsonb_typeof(summary -> 'house_conflicts') = 'array'`;
+  return new Set(rows.map((r) => r.url));
+}
+
+/** The House gaps of one year directory, split into fresh and given-up ones (see HOUSE_GAP_FRESH_DAYS). */
+export function houseGaps(
+  stored: { roll_number: number; voted_at: Date }[],
+  refused: Set<number>,
+  now: Date,
+  limits: GapRetries,
+): { fresh: number[]; old: number[] } {
+  const at = new Map<number, Date>();
+  for (const r of stored) at.set(r.roll_number, r.voted_at);
+  const max = Math.max(0, ...at.keys());
+  const freshSince = now.getTime() - HOUSE_GAP_FRESH_DAYS * DAY;
+  const fresh: number[] = [];
+  const old: number[] = [];
+  let above = at.get(max);
+  for (let n = max - 1; n >= 1; n--) {
+    const here = at.get(n);
+    if (here) {
+      above = here;
+      continue;
+    }
+    if (refused.has(n)) continue;
+    if (above && above.getTime() >= freshSince) {
+      if (fresh.length < limits.fresh) fresh.push(n);
+    } else if (old.length < limits.old) {
+      old.push(n);
+    }
+    if (fresh.length >= limits.fresh && old.length >= limits.old) break;
+  }
+  return { fresh, old };
+}
 
 /**
  * New roll calls, plus a re-fetch of the last few days' votes (the window in which the
@@ -135,7 +194,7 @@ export const HOUSE_GAP_RETRIES_NIGHTLY = 1000;
  *
  * - House, per year directory: the walk starts after the highest stored roll number, and gaps
  *   below it (roll numbers that were missing or failing when the walk passed them) are asked for
- *   again, the newest `gapRetries` of them.
+ *   again (see HOUSE_GAP_FRESH_DAYS). Files refused for an ID conflict aren't gaps.
  * - A House year directory or Senate menu that doesn't exist yet means "no votes yet" and is noted
  *   in the run summary. A Senate menu that's missing or unreadable for a session that already has
  *   stored votes is an error.
@@ -147,7 +206,7 @@ export async function syncRecentVotes(
   index: MemberIndex,
   now = ctx.now(),
   recentDays = 3,
-  gapRetries = HOUSE_GAP_RETRIES_INCREMENTAL,
+  gapRetries: GapRetries = GAP_RETRIES_INCREMENTAL,
 ): Promise<RecentVotes> {
   const plan = planVoteSync(now);
   ctx.summary.vote_sessions = plan.sessions.map(sessionLabel);
@@ -168,28 +227,41 @@ export async function syncRecentVotes(
   };
 
   let house = emptyStats();
-  const gapsAsked: string[] = [];
+  let freshAsked = 0;
+  let oldAsked = 0;
+  let conflicts: Set<string> | null = null;
   for (const year of plan.houseYears) {
     await attempt(`House ${year}`, async () => {
       const prefix = `${HOUSE_CLERK_BASE_URL}/${year}/`;
       const stored = await ctx.sql<{ roll_number: number; voted_at: Date }[]>`
         select roll_number, voted_at from votes
         where chamber = 'house' and starts_with(source_url, ${prefix})`;
-      const rolls = new Set(stored.map((r) => r.roll_number));
       const max = stored.reduce((m, r) => Math.max(m, r.roll_number), 0);
+      conflicts ??= await knownHouseConflicts(ctx);
+      const refused = new Set<number>();
+      for (const url of conflicts) {
+        const m = url.startsWith(prefix) ? url.slice(prefix.length).match(/^roll(\d+)\.xml$/) : null;
+        if (m) refused.add(Number(m[1]));
+      }
       const last = stored.reduce<Date | null>((m, r) => (m && m >= r.voted_at ? m : r.voted_at), null);
       const outgoing = plan.sessions.some((s) => s.outgoing && s.year === year);
       const since = refetchSince(now, recentDays, outgoing, last);
       const recent = stored.filter((r) => r.voted_at >= since).map((r) => r.roll_number);
-      const gaps: number[] = [];
-      for (let n = max - 1; n >= 1 && gaps.length < gapRetries; n--) if (!rolls.has(n)) gaps.push(n);
-      gapsAsked.push(...gaps.map((n) => houseRollCallUrl(year, n)));
-      const stats = await ingestHouseYear(ctx, index, year, { startAt: max + 1, alsoRefetch: [...recent, ...gaps] });
+      const gaps = houseGaps(stored, refused, now, gapRetries);
+      freshAsked += gaps.fresh.length;
+      oldAsked += gaps.old.length;
+      const stats = await ingestHouseYear(ctx, index, year, {
+        startAt: max + 1,
+        alsoRefetch: [...recent, ...gaps.fresh],
+        quietRefetch: gaps.old,
+        skip: refused,
+      });
       if (stats.empty) empty.push(`house ${year}`);
       house = addStats(house, stats);
     });
   }
-  if (gapsAsked.length > 0) ctx.summary.house_gaps_asked = gapsAsked.length;
+  if (freshAsked > 0) ctx.summary.house_gaps_asked = freshAsked;
+  if (oldAsked > 0) ctx.summary.house_old_gaps_asked = oldAsked;
 
   let senate = emptyStats();
   for (const s of plan.sessions) {
@@ -332,7 +404,7 @@ export async function retryNewMembersVotes(ctx: JobContext, index: MemberIndex, 
  * error is thrown at the end, so the run still ends failed.
  */
 export async function reconcileVotes(ctx: JobContext, index: MemberIndex, now = ctx.now()): Promise<void> {
-  const recent = await syncRecentVotes(ctx, index, now, 7, HOUSE_GAP_RETRIES_NIGHTLY);
+  const recent = await syncRecentVotes(ctx, index, now, 7, nightlyGapRetries(now));
   const errors = [...recent.errors];
   const step = async <T>(what: string, fn: () => Promise<T>): Promise<T | null> => {
     try {

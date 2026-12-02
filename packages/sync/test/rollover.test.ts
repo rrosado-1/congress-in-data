@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runIncremental } from "../src/jobs/incremental.js";
+import { memberIndex, reconcileVotes } from "../src/jobs/votes.js";
 import { currentCongress } from "../src/normalize.js";
 import { nextSession, planVoteSync, previousSession, sessionLabel } from "../src/sessions.js";
 import { houseRollCallUrl } from "../src/sources/house-clerk.js";
@@ -188,11 +189,11 @@ describe("incremental sync over the rollover", () => {
     expect(w.requested).toContain(senateVoteUrl(119, 2, 114));
     expect(w.requested).not.toContain(senateVoteUrl(119, 2, 110)); // 10 days before the last vote
     // And the 2026 directory is still walked for any later roll. (Only roll 100 of 2026 is stored
-    // here, so 1-99 look like gaps: the newest 20 are asked for again, and listed as skipped.)
-    const gaps = Array.from({ length: 20 }, (_, i) => 80 + i);
-    expect(only(w.requested, "/evs/2026/")).toEqual([...gaps, 100, 101, 102, 103].map((r) => houseRollCallUrl(2026, r)));
-    expect(ctx.summary.house_gaps_asked).toBe(20);
-    expect(ctx.summary.skipped_files).toEqual(gaps.map((r) => houseRollCallUrl(2026, r)));
+    // here, so 1-99 look like gaps, but the vote above them is months old: they're given up, and
+    // the 30-minute run doesn't ask for them.)
+    expect(only(w.requested, "/evs/2026/")).toEqual([100, 101, 102, 103].map((r) => houseRollCallUrl(2026, r)));
+    expect(ctx.summary.house_gaps_asked).toBeUndefined();
+    expect(ctx.summary.skipped_files).toBeUndefined();
     expect(db.written.votes ?? []).toEqual([]); // unchanged files aren't rewritten
   });
 
@@ -315,5 +316,23 @@ describe("incremental sync over the rollover", () => {
     await runIncremental(ctx);
     expect(ctx.fetchFailures).toEqual([1, 2, 3].map((r) => houseRollCallUrl(2027, r)));
     expect(ctx.summary.empty_indexes ?? []).not.toContain("house 2027");
+  });
+
+  it("nightly on Jan 5: a Congress.gov 404 for the 119th's listing changes no stored check and fails the run; the empty 120th costs no request", async () => {
+    const db = seededDb();
+    Object.assign(db.votes.get("h-119-2-100")!, {
+      status: "quarantined",
+      quarantine_reason: "Congress.gov disagrees: Democrat yea 210 vs 211",
+      check: { status: "mismatch", update_date: "2026-03-26" },
+    });
+    const ctx = fakeContext(db, web(), jan2027(5, 3, 17));
+    const asked: string[] = [];
+    ctx.congressGov = {
+      GET: async (path: string) => (asked.push(path), { response: new Response(null, { status: 404 }), error: {} }),
+    } as unknown as typeof ctx.congressGov;
+    await expect(reconcileVotes(ctx, await memberIndex(ctx))).rejects.toThrow(/cross-check of 119-2 skipped, nothing written/);
+    expect(db.votes.get("h-119-2-100")).toMatchObject({ status: "quarantined", quarantine_reason: "Congress.gov disagrees: Democrat yea 210 vs 211" });
+    expect(db.written.cross_checks ?? []).toEqual([]);
+    expect(asked).toEqual(["/house-vote/119/2"]);
   });
 });

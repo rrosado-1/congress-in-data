@@ -3,7 +3,7 @@
  *
  * Votes:
  *  - House: ask the Clerk for the next roll numbers until several in a row are missing; re-fetch the last 3 days
- *    and up to 20 earlier roll numbers that were missing or failing when the walk passed them.
+ *    and up to 20 roll numbers that were missing or failing when the walk passed them in the last week.
  *  - Senate: read the session's vote menu; fetch numbers we don't have, and re-fetch the last 3 days.
  *  - Each vote is validated before commit and written in one transaction; failures are quarantined.
  *  - For 7 days after a session boundary (a new Congress on January 3 of odd years, the second

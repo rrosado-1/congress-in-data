@@ -133,6 +133,12 @@ async function ingestOne(
   if (outcome === "conflict") {
     stats.conflicts += 1;
     ctx.fetchFailures.push(`${url} (roll call ID ${built.id} is already stored from another file)`);
+    // Remembered in sync_runs.summary, so later runs don't take the refused file for a gap and
+    // fetch it (and refuse it) again every run. See knownHouseConflicts in jobs/votes.ts.
+    if (source === "house-clerk") {
+      const list = (ctx.summary.house_conflicts as string[] | undefined) ?? [];
+      if (!list.includes(url)) ctx.summary.house_conflicts = [...list, url];
+    }
     log("error", "two source files claim one roll call ID; kept the stored one", { id: built.id, url });
     return outcome;
   }
@@ -180,7 +186,12 @@ export interface HouseWalkOptions extends IngestOptions {
    * listed as skipped.
    */
   alsoRefetch?: number[];
-  /** Roll numbers already stored that needn't be fetched (the backfill). */
+  /**
+   * Old gaps, asked for once more in case the Clerk has filled them: one that's stored now is
+   * kept, and one that's still missing or failing is neither listed as skipped nor a failure.
+   */
+  quietRefetch?: number[];
+  /** Roll numbers that needn't be fetched: already stored (the backfill), or refused before. */
   skip?: Set<number>;
   /** The walk never ends at or before this roll number (the highest already stored). */
   knownLast?: number;
@@ -205,6 +216,16 @@ export async function ingestHouseYear(ctx: JobContext, index: MemberIndex, year:
   for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) {
     const outcome = await ingest(roll);
     if (outcome === "missing" || outcome === "failed") stats.skipped.push(houseRollCallUrl(year, roll));
+  }
+  for (const roll of [...new Set(options.quietRefetch ?? [])].filter((r) => r < start && !refetch.has(r)).sort((a, b) => a - b)) {
+    const url = houseRollCallUrl(year, roll);
+    const outcome = await ingest(roll);
+    if (outcome === "missing") stats.missing -= 1;
+    if (outcome === "failed") {
+      stats.failed -= 1;
+      const i = ctx.fetchFailures.lastIndexOf(url);
+      if (i >= 0) ctx.fetchFailures.splice(i, 1);
+    }
   }
 
   // The Clerk has answered both ways for a roll number past the end of a session: a 200 error

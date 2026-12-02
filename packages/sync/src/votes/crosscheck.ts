@@ -32,6 +32,9 @@ async function get(ctx: JobContext, path: string, query: Record<string, string |
   return data;
 }
 
+/** Congress.gov answered 404 for a session's /house-vote listing. */
+export class ListingNotFoundError extends Error {}
+
 export interface CongressGovListing {
   rollNumber: number;
   updateDate: string;
@@ -44,8 +47,8 @@ export async function listHouseVotes(ctx: JobContext, congress: number, session:
     try {
       page = await get(ctx, `/house-vote/${congress}/${session}`, { limit: MAX_PAGE_SIZE, offset });
     } catch (error) {
-      // A session Congress.gov doesn't list yet (a new one): nothing to compare against.
-      if (offset === 0 && error instanceof Error && / HTTP 404$/.test(error.message)) return out;
+      // What a 404 means depends on what's stored (see crossCheckHouseSession).
+      if (offset === 0 && error instanceof Error && / HTTP 404$/.test(error.message)) throw new ListingNotFoundError(error.message);
       throw error;
     }
     const items = (page.houseRollCallVotes ?? []) as Json[];
@@ -139,7 +142,26 @@ export async function crossCheckHouseSession(ctx: JobContext, congress: number, 
     order by roll_number`;
   // Nothing stored (a new session before its first vote): nothing to check, and no request spent.
   if (stored.length === 0) return stats;
-  const listing = new Map((await listHouseVotes(ctx, congress, session)).map((l) => [l.rollNumber, l.updateDate]));
+  let listed: CongressGovListing[];
+  try {
+    listed = await listHouseVotes(ctx, congress, session);
+  } catch (error) {
+    if (!(error instanceof ListingNotFoundError)) throw error;
+    // A 404 is "no listing yet" only for a session Congress.gov has never listed a vote of (a new
+    // session: its first votes are stored before Congress.gov catches up). For a session it has
+    // listed before, the 404 is an outage or a changed address: recording every vote as
+    // "not listed" would drop their Congress.gov checks (and publish votes held back because
+    // Congress.gov disagreed). So nothing is written, and the run fails.
+    const everListed = stored.filter((v) => v.check && v.check.status !== "not_listed").length;
+    if (everListed > 0) {
+      throw new Error(
+        `${error.message}, but ${everListed} of this session's stored votes were in its listing before; cross-check of ${congress}-${session} skipped, nothing written`,
+      );
+    }
+    log("info", "Congress.gov doesn't list this session yet; its stored votes are recorded as not listed", { congress, session });
+    listed = [];
+  }
+  const listing = new Map(listed.map((l) => [l.rollNumber, l.updateDate]));
   const now = new Date().toISOString();
 
   for (const vote of stored) {
