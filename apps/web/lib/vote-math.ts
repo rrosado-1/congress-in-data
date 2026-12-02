@@ -101,3 +101,60 @@ export const REQUIRED_TEXT: Record<string, string> = {
 
 /** Senate nomination votes are left out of party statistics unless the reader turns them on. */
 export const COUNT_NOMINATIONS_BY_DEFAULT = false;
+
+/**
+ * Speaker elections. Members name a candidate instead of voting yea or nay, so an election has
+ * no party sides: it's shown as candidate totals with a party breakdown per candidate, and kept
+ * out of every party statistic (its choices live in election_votes, not member_votes).
+ */
+export interface CandidateTotal {
+  candidate: string;
+  total: number;
+}
+
+export interface ElectionChoice {
+  candidate: string;
+  party_at_vote: string;
+  caucus_at_vote: string;
+}
+
+export interface CandidateRow {
+  candidate: string;
+  /** The official total (the Clerk's totals by candidate), or the count of choices when it has none. */
+  total: number;
+  /** "Present" or "Not Voting": listed with the candidates, but not a name. */
+  isAnswer: boolean;
+  groups: { caucus: string; n: number; independents: number }[];
+}
+
+const ANSWERS = ["present", "not voting"];
+
+/** An election's candidates, most votes first, with "Present" and "Not Voting" last. */
+export function candidateRows(choices: ElectionChoice[], official: CandidateTotal[] | null | undefined): CandidateRow[] {
+  const totals = new Map<string, number>();
+  for (const c of official ?? []) totals.set(c.candidate, c.total);
+  for (const c of choices) if (!totals.has(c.candidate)) totals.set(c.candidate, 0);
+  const rows = [...totals].map(([candidate, officialTotal]) => {
+    const mine = choices.filter((c) => c.candidate === candidate);
+    const by = new Map<string, { caucus: string; n: number; independents: number }>();
+    for (const c of mine) {
+      const g = by.get(c.caucus_at_vote) ?? { caucus: c.caucus_at_vote, n: 0, independents: 0 };
+      g.n += 1;
+      if (c.party_at_vote !== c.caucus_at_vote) g.independents += 1;
+      by.set(c.caucus_at_vote, g);
+    }
+    const listed = official?.some((o) => o.candidate === candidate);
+    return {
+      candidate,
+      total: listed ? officialTotal : mine.length,
+      isAnswer: ANSWERS.includes(candidate.toLowerCase()),
+      groups: sortGroups([...by.values()]),
+    };
+  });
+  return rows.sort((a, b) => Number(a.isAnswer) - Number(b.isAnswer) || b.total - a.total || a.candidate.localeCompare(b.candidate));
+}
+
+/** "Democrats 215 · Republicans 1" for a candidate's row. */
+export function breakdownText(row: CandidateRow): string {
+  return row.groups.map((g) => `${groupName(g.caucus)}${g.independents && g.caucus !== "I" ? "*" : ""} ${g.n}`).join(" · ");
+}

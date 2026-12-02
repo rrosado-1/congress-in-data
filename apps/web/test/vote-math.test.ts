@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, brokeWithGroup, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -27,5 +27,46 @@ describe("alignment", () => {
     expect(brokeWithGroup("yea", t("D", 2, 45))).toBe(true);
     expect(brokeWithGroup("nay", t("D", 2, 45))).toBe(false);
     expect(brokeWithGroup("not_voting", t("D", 2, 45))).toBe(false);
+  });
+});
+
+describe("Speaker elections", () => {
+  const choice = (candidate: string, caucus: string, party = caucus) => ({ candidate, caucus_at_vote: caucus, party_at_vote: party });
+  const choices = [
+    ...Array.from({ length: 3 }, () => choice("Johnson (LA)", "R")),
+    choice("Jeffries", "D"),
+    choice("Jeffries", "D"),
+    choice("Jeffries", "D", "I"),
+    choice("Massie", "R"),
+    choice("Present", "R"),
+    choice("Not Voting", "D"),
+  ];
+  const official = [
+    { candidate: "Jeffries", total: 3 },
+    { candidate: "Johnson (LA)", total: 3 },
+    { candidate: "Massie", total: 1 },
+    { candidate: "Present", total: 1 },
+    { candidate: "Not Voting", total: 1 },
+  ];
+
+  it("lists candidates by total, with Present and Not Voting last, and a party breakdown for each", () => {
+    const rows = candidateRows(choices, official);
+    expect(rows.map((r) => [r.candidate, r.total, r.isAnswer])).toEqual([
+      ["Jeffries", 3, false],
+      ["Johnson (LA)", 3, false],
+      ["Massie", 1, false],
+      ["Not Voting", 1, true],
+      ["Present", 1, true],
+    ]);
+    expect(rows[0]!.groups).toEqual([{ caucus: "D", n: 3, independents: 1 }]);
+    expect(breakdownText(rows[0]!)).toBe("Democrats* 3");
+    expect(breakdownText(rows[2]!)).toBe("Republicans 1");
+  });
+
+  it("uses the official total, and still lists a choice the official totals leave out", () => {
+    const rows = candidateRows([...choices, choice("Write-in", "R")], [{ candidate: "Johnson (LA)", total: 4 }]);
+    expect(rows.find((r) => r.candidate === "Johnson (LA)")!.total).toBe(4);
+    expect(rows.find((r) => r.candidate === "Write-in")!.total).toBe(1);
+    expect(candidateRows(choices, null).find((r) => r.candidate === "Jeffries")!.total).toBe(3);
   });
 });

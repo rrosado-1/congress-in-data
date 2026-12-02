@@ -37,6 +37,13 @@ export default function MethodologyPage() {
           party statistics by default, because the Senate holds many of them along party lines; you can switch them on where
           those statistics appear.
         </dd>
+        <dt>Speaker elections</dt>
+        <dd>
+          When the House elects a Speaker, members name a candidate instead of voting yea or nay. These votes show each
+          candidate&apos;s total and how many members of each party named them, and they&apos;re left out of every party
+          statistic, since there are no yea and nay sides. Their checks compare each candidate&apos;s count with the
+          Clerk&apos;s official totals by candidate.
+        </dd>
         <dt>Checks before a vote is shown</dt>
         <dd>
           Every vote&apos;s member positions must add up to the official totals the chamber published, and for the House to
