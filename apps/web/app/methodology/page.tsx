@@ -170,7 +170,7 @@ export default function MethodologyPage() {
           </dd>
           <dt>Updates</dt>
           <dd>
-            Party statistics are worked out again after each sync that stores new or changed votes, and once a night. If that
+            Party statistics are worked out again after each sync that stores new or changed votes, and after each nightly sync. If that
             fails, the previous figures stay up until the next one succeeds.
           </dd>
         </dl>
@@ -185,17 +185,17 @@ export default function MethodologyPage() {
         <dl className="defs">
           <dt>Where it comes from</dt>
           <dd>
-            Each night the site reads Congress.gov&apos;s list of the Congress&apos;s House, Senate and joint committees and their
+            At each nightly sync the site reads Congress.gov&apos;s list of the Congress&apos;s House, Senate and joint committees and their
             subcommittees, by Congress.gov&apos;s committee code (such as HSJU00 for House Judiciary; codes ending in 00 are full committees).
             Names are kept for each Congress, so a committee renamed in a later Congress keeps its old name on that Congress&apos;s pages. Where
             Congress.gov doesn&apos;t list a committee, the name comes from the{" "}
             <a href="https://github.com/unitedstates/congress-legislators">congress-legislators</a> project, which also supplies each
             committee&apos;s website and jurisdiction text. Congress.gov publishes no committee membership; the rosters are congress-legislators&apos;
-            files, read the same night.
+            files, read in the same sync.
           </dd>
           <dt id="committee-history">Rosters over time</dt>
           <dd>
-            The roster file is a snapshot of today&apos;s committees, with no start or end dates. The site compares each night&apos;s snapshot with
+            The roster file is a snapshot of today&apos;s committees, with no start or end dates. The site compares each nightly sync&apos;s snapshot with
             the last one and keeps, for each member on each committee, the first and last day it saw them there. So the dates are when the site
             saw a change, within a day, not when the House or Senate made it, and pages say &ldquo;seen from&rdquo; and &ldquo;until&rdquo;
             rather than joined and left. Nothing is known from before the first snapshot: a member who left a committee earlier in the Congress
@@ -274,7 +274,7 @@ export default function MethodologyPage() {
           </dd>
           <dt>Updates</dt>
           <dd>
-            The feed is rebuilt after each sync that stores new or changed votes or bills, about every 30 minutes, and once a
+            The feed is rebuilt after each sync that stores new or changed votes or bills, which is set to run every 30 minutes, and once a
             night. While the bill load of a new Congress is still running, bill steps and counts of new bills can be incomplete.
           </dd>
         </dl>

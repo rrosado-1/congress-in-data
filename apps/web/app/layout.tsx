@@ -74,7 +74,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               shown as their own group.
             </div>
             <div style={{ marginTop: 6 }}>
-              Votes from the House Clerk and Senate.gov; members from congress-legislators; bills and committees from Congress.gov.
+              Votes from the House Clerk and Senate.gov; members and committee rosters from congress-legislators; bills and
+              committee names from Congress.gov. <Link href="/data#credits">Sources and credits</Link>
             </div>
             <ReportForm />
           </div>

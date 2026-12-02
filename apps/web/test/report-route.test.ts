@@ -98,6 +98,12 @@ describe("POST /api/report", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("treats a key that is only spaces as unset, as /data does", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "   ");
+    expect((await send(report)).status).toBe(503);
+    expect(calls).toHaveLength(0);
+  });
+
   it("refuses an oversized body", async () => {
     expect((await send({ ...report, message: "x".repeat(20_000) })).status).toBe(413);
   });

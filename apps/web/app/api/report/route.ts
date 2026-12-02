@@ -28,9 +28,10 @@ function reply(status: number, message: string) {
 }
 
 export async function POST(request: Request) {
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseSecret = process.env.SUPABASE_SECRET_KEY;
+  // Trimmed, and a blank value counts as unset, as in reportsOpen() (lib/report.ts), so /data and this route agree.
+  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const supabaseSecret = process.env.SUPABASE_SECRET_KEY?.trim();
   if (!turnstileSecret || !supabaseUrl || !supabaseSecret) {
     return reply(503, "Reports aren't switched on yet.");
   }
