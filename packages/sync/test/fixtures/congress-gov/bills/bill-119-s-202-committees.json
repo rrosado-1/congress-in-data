@@ -1,0 +1,24 @@
+{
+  "committees": [
+    {
+      "activities": [
+        {
+          "date": "2025-03-03T20:11:00Z",
+          "name": "Referred to"
+        }
+      ],
+      "chamber": "Senate",
+      "name": "Synthetic Affairs Committee",
+      "systemCode": "sssy00",
+      "type": "Standing",
+      "url": "https://api.congress.gov/v3/committee/senate/sssy00?format=json"
+    }
+  ],
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "202",
+    "billType": "s",
+    "congress": "119"
+  }
+}

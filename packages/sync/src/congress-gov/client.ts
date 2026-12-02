@@ -51,3 +51,13 @@ export function prepareRequest(request: Request, apiKey: string): Request {
   headers.set("Accept", "application/json");
   return new Request(url, { method: request.method, headers, body: request.body, signal: request.signal });
 }
+
+/**
+ * Removes api_key query parameters from a URL, or from every URL in a text (a saved response),
+ * keeping the other parameters. The sync sends the key as a header, but anything saved for people
+ * to read goes through this too.
+ */
+export function stripApiKey(text: string): string {
+  // "?api_key=x&a" -> "?a", "&api_key=x&a" -> "&a", "?a&api_key=x" -> "?a", "?api_key=x" -> "".
+  return text.replace(/([?&])api_key=[^&#"'\s]*(&?)/gi, (_, sep: string, next: string) => (next ? sep : ""));
+}

@@ -1,0 +1,28 @@
+{
+  "bills": [
+    {
+      "congress": 119,
+      "latestAction": {
+        "actionDate": "2025-07-04",
+        "text": "Became Public Law No: 119-901."
+      },
+      "number": "101",
+      "originChamber": "House",
+      "originChamberCode": "H",
+      "title": "Synthetic Widgets Act",
+      "type": "HR",
+      "updateDate": "2025-07-10",
+      "updateDateIncludingText": "2025-07-10T14:05:31Z",
+      "url": "https://api.congress.gov/v3/bill/119/hr/101?format=json"
+    }
+  ],
+  "pagination": {
+    "count": 1
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billType": "hr",
+    "congress": "119"
+  }
+}

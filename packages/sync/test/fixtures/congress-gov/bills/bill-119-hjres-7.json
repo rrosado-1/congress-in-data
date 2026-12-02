@@ -1,0 +1,49 @@
+{
+  "bill": {
+    "actions": {
+      "count": 3,
+      "url": "https://api.congress.gov/v3/bill/119/hjres/7/actions?format=json"
+    },
+    "congress": 119,
+    "introducedDate": "2025-01-20",
+    "latestAction": {
+      "actionDate": "2025-01-20",
+      "text": "Referred to the House Committee on the Judiciary."
+    },
+    "legislationUrl": "https://www.congress.gov/bill/119th-congress/x/7",
+    "number": "7",
+    "originChamber": "House",
+    "originChamberCode": "H",
+    "policyArea": {
+      "name": "Constitutional Rights"
+    },
+    "sponsors": [
+      {
+        "bioguideId": "Q900002",
+        "firstName": "Jordan",
+        "fullName": "Rep. Sample, Jordan [R-ZZ-2]",
+        "lastName": "Sample",
+        "party": "R",
+        "state": "ZZ",
+        "url": "https://api.congress.gov/v3/member/Q900002?format=json",
+        "district": 2,
+        "isByRequest": "N"
+      }
+    ],
+    "title": "Proposing an amendment to the Constitution of the United States relating to placeholders.",
+    "type": "HJRES",
+    "updateDate": "2025-01-21T08:00:00Z",
+    "updateDateIncludingText": "2025-01-21T08:00:00Z",
+    "committees": {
+      "count": 1,
+      "url": "https://api.congress.gov/v3/bill/119/hjres/7/committees?format=json"
+    }
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "7",
+    "billType": "hjres",
+    "congress": "119"
+  }
+}

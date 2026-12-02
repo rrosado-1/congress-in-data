@@ -1,0 +1,57 @@
+{
+  "bills": [
+    {
+      "congress": 119,
+      "latestAction": {
+        "actionDate": "2025-10-02",
+        "text": "Failed of passage in Senate over veto by Yea-Nay Vote. 55 - 44. Record Vote Number: 150."
+      },
+      "number": "202",
+      "originChamber": "Senate",
+      "originChamberCode": "S",
+      "title": "Placeholder Reform Act",
+      "type": "S",
+      "updateDate": "2025-10-03",
+      "updateDateIncludingText": "2025-10-03T09:12:44Z",
+      "url": "https://api.congress.gov/v3/bill/119/s/202?format=json"
+    },
+    {
+      "congress": 118,
+      "latestAction": {
+        "actionDate": "2024-12-20",
+        "text": "Referred to the Subcommittee on Old Things."
+      },
+      "number": "9999",
+      "originChamber": "House",
+      "originChamberCode": "H",
+      "title": "An Older Placeholder Act",
+      "type": "HR",
+      "updateDate": "2025-10-03",
+      "updateDateIncludingText": "2025-10-03T07:00:00Z",
+      "url": "https://api.congress.gov/v3/bill/118/hr/9999?format=json"
+    },
+    {
+      "congress": 119,
+      "latestAction": {
+        "actionDate": "2025-05-14",
+        "text": "On agreeing to the resolution Agreed to by recorded vote: 215 - 210 (Roll no. 44)."
+      },
+      "number": "55",
+      "originChamber": "House",
+      "originChamberCode": "H",
+      "title": "Providing for consideration of the bill (H.R. 101) to make synthetic widgets.",
+      "type": "HRES",
+      "updateDate": "2025-10-03",
+      "updateDateIncludingText": "2025-10-03T06:30:00Z",
+      "url": "https://api.congress.gov/v3/bill/119/hres/55?format=json"
+    }
+  ],
+  "pagination": {
+    "count": 3,
+    "next": "https://api.congress.gov/v3/bill?offset=250&limit=250&fromDateTime=2025-10-03T00:00:00Z&toDateTime=2025-10-03T12:00:00Z&format=json"
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json"
+  }
+}

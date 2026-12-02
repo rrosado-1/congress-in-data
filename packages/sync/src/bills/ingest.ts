@@ -1,0 +1,264 @@
+/**
+ * Reading bills from Congress.gov and storing them: shared by the backfill and the 30-minute sync.
+ *
+ * A bill costs one request for the item, plus one per page (250) of each list the item says isn't
+ * empty: actions (every bill has at least one), cosponsors, committees. Subjects aren't read (see
+ * the plan's Choices: CRS subjects skipped for now). About 3 to 4 requests a bill.
+ */
+import { RunStoppedError } from "../budget.js";
+import { MAX_PAGE_SIZE } from "../congress-gov/client.js";
+import { log } from "../log.js";
+import type { JobContext } from "../jobs/context.js";
+import type { BillApi } from "./api.js";
+import {
+  dedupeCosponsors,
+  hasTime,
+  instantOf,
+  orderActions,
+  parseActionsPage,
+  parseBillItem,
+  parseCommitteesPage,
+  parseCosponsorsPage,
+  type BillCommitteeRow,
+  type Json,
+  type ListedBill,
+  type ParsedAction,
+  type ParsedCosponsor,
+} from "./parse.js";
+import { fetchStates, storeBill, type FetchedBill, type StoredFetchState } from "./store.js";
+
+/** Bills read at once; the API's own gate keeps requests in flight at 4 either way. */
+export const BILL_WORKERS = 4;
+/**
+ * A run that keeps failing on bills (a changed response shape, a database problem) stops instead of
+ * spending its budget on more failures.
+ */
+export const MAX_FAILURES_PER_RUN = 50;
+/** Individual bill:{id} cache tags per run; past this only "bills" is sent. */
+export const MAX_BILL_TAGS = 1_000;
+/**
+ * A bare-date updateDate D says the bill last changed some time on D; a copy read after D was over
+ * (with this margin for time zones) is that version.
+ */
+const DATE_ONLY_MARGIN_MS = (24 + 6) * 3600_000;
+/** Allowance for Congress.gov's clock running behind ours when comparing its timestamps with our read times. */
+export const CLOCK_MARGIN_MS = 5 * 60_000;
+
+export interface BillStats {
+  listed: number;
+  skipped: number;
+  fetched: number;
+  written: number;
+  /** Fetched, but the stored copy was newer (another job got there first). */
+  stale: number;
+  requests: number;
+  /** Bills that couldn't be read or stored, by ID. */
+  failed: string[];
+  /** The same action recorded twice by one source system, stored once. */
+  duplicateActions: number;
+  /** Bills whose actions list came back shorter than the item's count. */
+  shortActions: string[];
+}
+
+export function emptyBillStats(): BillStats {
+  return { listed: 0, skipped: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [] };
+}
+
+export function briefBillStats(s: BillStats): Record<string, unknown> {
+  return {
+    listed: s.listed,
+    skipped: s.skipped,
+    fetched: s.fetched,
+    written: s.written,
+    stale: s.stale,
+    requests: s.requests,
+    requestsPerBill: s.fetched > 0 ? Math.round((s.requests / s.fetched) * 100) / 100 : null,
+    failed: s.failed.length,
+    failedIds: s.failed.slice(0, 20),
+    duplicateActions: s.duplicateActions,
+    shortActions: s.shortActions.slice(0, 20),
+  };
+}
+
+/**
+ * Whether a listed bill must be read again.
+ *  - never read: yes;
+ *  - read since `since` (the start of this backfill pass, or the end of the incremental's window,
+ *    before which every update the listing shows happened): no;
+ *  - the listing's updateDateIncludingText is a timestamp (the documented list example): only if
+ *    our last read started before it, give or take CLOCK_MARGIN_MS. A text-only change also counts
+ *    (one extra read; text isn't stored);
+ *  - else the listing's updateDate is a timestamp: only if it's newer than the stored updateDate;
+ *  - else it's a bare date: only if the stored copy was read before that day was over.
+ */
+export function needsFetch(listed: Pick<ListedBill, "updateDate" | "updateDateIncludingText">, stored: StoredFetchState | undefined, since: Date | null): boolean {
+  if (!stored?.fetchedAt) return true;
+  const fetchedAt = stored.fetchedAt.getTime();
+  if (since && fetchedAt >= since.getTime()) return false;
+  const withText = listed.updateDateIncludingText;
+  if (withText && hasTime(withText)) {
+    const t = instantOf(withText);
+    if (t) return fetchedAt < t.getTime() + CLOCK_MARGIN_MS;
+  }
+  const updated = instantOf(listed.updateDate);
+  if (!updated) return true;
+  if (hasTime(listed.updateDate)) return !stored.apiUpdateDate || updated.getTime() > stored.apiUpdateDate.getTime();
+  return fetchedAt < updated.getTime() + DATE_ONLY_MARGIN_MS;
+}
+
+async function readAll<T>(
+  api: BillApi,
+  path: string,
+  parse: (json: unknown) => { items: T[]; count: number },
+  counter: { requests: number },
+): Promise<{ items: T[]; count: number }> {
+  const items: T[] = [];
+  let count = 0;
+  for (let offset = 0; ; offset += MAX_PAGE_SIZE) {
+    counter.requests += 1;
+    const page = parse(await api.get(path, { limit: MAX_PAGE_SIZE, offset }));
+    items.push(...page.items);
+    count = page.count;
+    if (page.items.length === 0 || offset + MAX_PAGE_SIZE >= count) break;
+  }
+  return { items, count };
+}
+
+export interface FetchBillResult extends FetchedBill {
+  requests: number;
+  duplicateActions: number;
+  /** The actions list held fewer than the item's count. */
+  shortActions: boolean;
+}
+
+/** Reads one bill: the item, then each list the item says isn't empty. */
+export async function fetchBill(api: BillApi, ref: { congress: number; billType: string; number: number }): Promise<FetchBillResult> {
+  const base = `/bill/${ref.congress}/${ref.billType}/${ref.number}`;
+  const counter = { requests: 1 };
+  const bill = parseBillItem(await api.get(base));
+  if (bill.congress !== ref.congress || bill.billType !== ref.billType || bill.number !== ref.number) {
+    throw new Error(`Congress.gov answered ${base} with ${bill.id}`);
+  }
+  // Every bill has at least one action; an item that reports none is read anyway.
+  const actions = await readAll<ParsedAction>(api, `${base}/actions`, (j) => {
+    const p = parseActionsPage(j);
+    return { items: p.actions, count: p.count };
+  }, counter);
+  const ordered = orderActions(actions.items);
+  let cosponsors: ParsedCosponsor[] = [];
+  if (bill.counts.cosponsorsIncludingWithdrawn > 0) {
+    const read = await readAll<ParsedCosponsor>(api, `${base}/cosponsors`, (j) => {
+      const p = parseCosponsorsPage(j);
+      return { items: p.cosponsors, count: p.count };
+    }, counter);
+    cosponsors = dedupeCosponsors(read.items);
+  }
+  let committees: BillCommitteeRow[] = [];
+  if (bill.counts.committees > 0) {
+    const read = await readAll<BillCommitteeRow>(api, `${base}/committees`, (j) => {
+      const p = parseCommitteesPage(j);
+      return { items: p.committees, count: p.count };
+    }, counter);
+    committees = read.items;
+  }
+  return {
+    bill,
+    actions: ordered.rows,
+    cosponsors,
+    committees,
+    requests: counter.requests,
+    duplicateActions: ordered.duplicates,
+    shortActions: actions.items.length < bill.counts.actions,
+  };
+}
+
+const tagCounts = new WeakMap<JobContext, number>();
+
+/** Cache tags for a changed bill: "bills", and bill:{id} for the first MAX_BILL_TAGS of a run. */
+export function addBillTags(ctx: JobContext, ...ids: (string | null | undefined)[]): void {
+  ctx.changedTags.add("bills");
+  for (const id of ids) {
+    if (!id) continue;
+    const n = tagCounts.get(ctx) ?? 0;
+    if (n >= MAX_BILL_TAGS || ctx.changedTags.has(`bill:${id}`)) continue;
+    ctx.changedTags.add(`bill:${id}`);
+    tagCounts.set(ctx, n + 1);
+  }
+}
+
+/** Runs fn over items, `limit` at a time. The first error stops new work; it's thrown once the rest finish. */
+export async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failure: { error: unknown } | null = null;
+  const worker = async () => {
+    while (!failure && next < items.length) {
+      const item = items[next++]!;
+      try {
+        await fn(item);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw (failure as { error: unknown }).error;
+}
+
+export interface ProcessOptions {
+  /** See needsFetch. */
+  since: Date | null;
+  /** Leave out bills of earlier Congresses (the incremental's listing covers every Congress). */
+  minCongress?: number;
+  /** IDs to read whatever the listing says (the backfill's retry of earlier failures). */
+  force?: boolean;
+}
+
+/**
+ * Reads and stores the listed bills that changed. A failure on one bill (an HTTP error after the
+ * retries, a response that doesn't parse, a row the database refuses) is recorded in stats.failed
+ * and the others go on; a clean stop (budget, quota, time) stops the batch and is thrown.
+ */
+export async function processBills(ctx: JobContext, api: BillApi, listed: readonly ListedBill[], stats: BillStats, options: ProcessOptions): Promise<Map<string, string>> {
+  const wanted = listed.filter((b) => b.congress >= (options.minCongress ?? 0));
+  stats.listed += wanted.length;
+  const states = await fetchStates(ctx.sql, wanted.map((b) => b.id));
+  const todo = options.force ? wanted : wanted.filter((b) => needsFetch(b, states.get(b.id), options.since));
+  stats.skipped += wanted.length - todo.length;
+  /** Each processed bill's updateDate as Congress.gov's item gives it (a timestamp): read now, or stored. */
+  const updated = new Map<string, string>();
+  for (const b of wanted) {
+    const at = states.get(b.id)?.apiUpdateDate;
+    if (at) updated.set(b.id, at.toISOString());
+  }
+
+  await eachLimit(todo, BILL_WORKERS, async (ref) => {
+    const fetchedAt = ctx.now();
+    try {
+      const result = await fetchBill(api, ref);
+      stats.fetched += 1;
+      stats.requests += result.requests;
+      stats.duplicateActions += result.duplicateActions;
+      if (result.shortActions) stats.shortActions.push(ref.id);
+      const outcome = await storeBill(ctx.sql, result, fetchedAt);
+      updated.set(ref.id, result.bill.apiUpdateDate);
+      if (outcome === "stale") stats.stale += 1;
+      else {
+        stats.written += 1;
+        addBillTags(ctx, ref.id);
+      }
+    } catch (error) {
+      if (error instanceof RunStoppedError) throw error;
+      stats.failed.push(ref.id);
+      log("warn", "bill failed; going on with the others", { bill: ref.id, error: error instanceof Error ? error.message : String(error) });
+      if (stats.failed.length >= MAX_FAILURES_PER_RUN) {
+        throw new Error(`${stats.failed.length} bills failed in this run (latest ${ref.id}); stopping. See the warnings above.`);
+      }
+    }
+  });
+  return updated;
+}
+
+/** One page of a bill listing. */
+export async function listPage(api: BillApi, path: string, query: Record<string, string | number>): Promise<Json> {
+  return api.get(path, { ...query, limit: MAX_PAGE_SIZE });
+}
