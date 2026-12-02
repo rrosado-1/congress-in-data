@@ -537,7 +537,10 @@ export interface CommitteeActivityRow {
 export interface CommitteeGroup {
   code: string;
   name: string | null;
-  /** A subcommittee's parent code (hsvr00 for hsvr09), from the code itself. */
+  /**
+   * A subcommittee's parent code: the committees table's where it has the code (hlqj00 sits under
+   * hsju00), else from the code itself (hsvr00 for hsvr09).
+   */
   parent: string | null;
   activities: { activity: string; date: string }[];
 }
@@ -554,18 +557,24 @@ function activityRank(activity: string): number {
 
 /**
  * Committee activity grouped by committee, in the order each committee first acted, a
- * subcommittee right after its committee. Names come from the committees table where it has the
- * committee; Congress.gov's codes end in 00 for a full committee.
+ * subcommittee right after its committee. Names (and parents) come from the committees tables where
+ * they have the committee; otherwise Congress.gov's codes end in 00 for a full committee.
  */
-export function groupCommittees(rows: readonly CommitteeActivityRow[], names: ReadonlyMap<string, string> = new Map()): CommitteeGroup[] {
+export function groupCommittees(
+  rows: readonly CommitteeActivityRow[],
+  names: ReadonlyMap<string, string | { name: string; parent: string | null }> = new Map(),
+): CommitteeGroup[] {
   const by = new Map<string, CommitteeGroup>();
   const sorted = [...rows].sort(
     (a, b) => a.activity_date.localeCompare(b.activity_date) || activityRank(a.activity) - activityRank(b.activity) || a.committee_code.localeCompare(b.committee_code),
   );
   for (const r of sorted) {
     const code = r.committee_code.toLowerCase();
-    const parent = /^[a-z]{4}\d\d$/.test(code) && !code.endsWith("00") ? `${code.slice(0, 4)}00` : null;
-    const g = by.get(code) ?? { code, name: names.get(code) ?? null, parent, activities: [] };
+    const known = names.get(code);
+    const fromCode = /^[a-z]{4}\d\d$/.test(code) && !code.endsWith("00") ? `${code.slice(0, 4)}00` : null;
+    const parent = known && typeof known === "object" ? (known.parent && known.parent !== code ? known.parent : null) : fromCode;
+    const name = known === undefined ? null : typeof known === "string" ? known : known.name;
+    const g = by.get(code) ?? { code, name, parent, activities: [] };
     const activity = r.activity.charAt(0).toUpperCase() + r.activity.slice(1).toLowerCase();
     if (!g.activities.some((a) => a.activity === activity && a.date === r.activity_date)) g.activities.push({ activity, date: r.activity_date });
     by.set(code, g);
