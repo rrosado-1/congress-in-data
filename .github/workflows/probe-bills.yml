@@ -39,6 +39,13 @@ jobs:
           PROBE_OUT_DIR: ${{ runner.temp }}/congress-gov-bills
           # Passed through the environment, not pasted into the script, and split on spaces only.
           EXTRA_BILLS: ${{ inputs.bills }}
+      # TEMP: the artifact store isn't reachable from where the fixtures are read, so print them too.
+      - name: Print responses (TEMP)
+        run: |
+          echo "PROBE-BEGIN"
+          tar -C "$RUNNER_TEMP/congress-gov-bills" -czf - . | base64 -w 0
+          echo
+          echo "PROBE-END"
       - uses: actions/upload-artifact@v4
         with:
           name: congress-gov-bills
