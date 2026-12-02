@@ -19,12 +19,17 @@ import {
 } from "@/lib/committee-view";
 import { listCommittees } from "@/lib/committees";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
+import { listDescription } from "@/lib/page-meta";
+import { pageMetadata } from "@/lib/site";
 import { billLoad } from "@/lib/feed";
 import { dayDate, ordinal } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Committees" };
-
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // The bare list is canonical; a filtered, sorted, searched or later page is noindex, follow.
+  return pageMetadata({ title: "Committees", description: listDescription("committees", currentCongress(new Date())), path: "/committees", query: await searchParams });
+}
 
 export default async function CommitteesPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;

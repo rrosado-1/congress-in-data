@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
 import { congressChoices, currentCongress } from "@/lib/congress";
+import { listDescription } from "@/lib/page-meta";
+import { pageMetadata } from "@/lib/site";
 import { chamberName, mediumDate, ordinal, voteTitle } from "@/lib/format";
 import { loadParties, type ChamberStats, type MemberInfo, type VoteInfo } from "@/lib/party-stats";
 import {
@@ -28,9 +30,12 @@ import {
 import { groupColor, POSITION_LABEL } from "@/lib/vote-math";
 import { lastSynced } from "@/lib/votes";
 
-export const metadata: Metadata = { title: "Parties" };
-
 type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  // The bare list is canonical; a filtered, sorted, searched or later page is noindex, follow.
+  return pageMetadata({ title: "Parties", description: listDescription("parties", currentCongress(new Date())), path: "/parties", query: await searchParams });
+}
 
 export default async function PartiesPage({ searchParams }: { searchParams: Search }) {
   const now = new Date();

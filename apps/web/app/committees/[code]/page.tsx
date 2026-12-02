@@ -35,6 +35,9 @@ import { getCommittee, getCommitteeBills, type CommitteeDetail } from "@/lib/com
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { billLoad } from "@/lib/feed";
 import { billLabel, dayDate, ordinal } from "@/lib/format";
+import { JsonLd } from "@/components/JsonLd";
+import { breadcrumbLd, committeeDescription, type CommitteeFacts } from "@/lib/page-meta";
+import { pageMetadata, siteUrl } from "@/lib/site";
 
 type Params = Promise<{ code: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -44,7 +47,33 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   if (!parsed?.canonical) return { title: "Committee" };
   const detail = await getCommittee(parsed.code, pickCongress((await searchParams).congress));
   if (!detail || typeof detail !== "object" || detail.state !== "ok") return { title: "Committee" };
-  return { title: detail.here?.name ?? detail.record?.name ?? "Committee" };
+  const query = await searchParams;
+  const facts = committeeFacts(parsed.code, detail, pickCongress(query.congress));
+  return pageMetadata({
+    title: detail.here?.name ?? detail.record?.name ?? "Committee",
+    description: facts ? committeeDescription(facts) : `${detail.record?.name ?? "This committee"}: members and bills referred to it.`,
+    path: `/committees/${parsed.code}`,
+    query,
+  });
+}
+
+/** What the description says: the name, chamber, kind and Congress, its leaders and running members. */
+function committeeFacts(code: string, d: CommitteeDetail, congress: number): CommitteeFacts | null {
+  const name = d.here?.name ?? d.record?.name;
+  const chamber = d.here?.chamber ?? d.record?.chamber;
+  if (!name || !chamber) return null;
+  const roster = rostersByCode(d.stints, d.members, d.snapshots.latest, d.snapshots.first).get(code) ?? [];
+  const leaders = committeeLeaders(roster);
+  const leader = (l: (typeof leaders)["chair"]) => (l ? { label: l.label, name: l.member.name } : null);
+  return {
+    name,
+    chamber,
+    subcommittee: !(isFullCommittee(code) && !d.parent),
+    congress,
+    chair: d.here ? leader(leaders.chair) : null,
+    ranking: d.here ? leader(leaders.ranking) : null,
+    members: d.here ? roster.filter((m) => m.running).length : 0,
+  };
 }
 
 export default async function CommitteePage({ params, searchParams }: { params: Params; searchParams: Search }) {
@@ -104,6 +133,14 @@ async function Committee({
 
   const head = (
     <>
+      <JsonLd
+        data={breadcrumbLd(siteUrl(), [
+          { name: "Home", path: "/" },
+          { name: "Committees", path: "/committees" },
+          ...(d.parent ? [{ name: d.parent.name, path: `/committees/${d.parent.code}` }] : []),
+          { name, path: `/committees/${code}` },
+        ])}
+      />
       <div className="crumbs">
         <Link href={committeesHref(s.congress, latest)}>Committees</Link>
         {d.parent ? <Link href={committeeHref(d.parent.code, { congress: s.congress }, latest)}>{d.parent.name}</Link> : null}

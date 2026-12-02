@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site";
 import { DataStatus } from "@/components/DataStatus";
 
-export const metadata: Metadata = { title: "Data sources" };
+export const metadata: Metadata = pageMetadata({
+  title: "Data sources",
+  description: "Where the site's data comes from: House and Senate roll calls, members, bills and committees, and when each sync job last ran.",
+  path: "/data",
+});
 
 export default function DataPage() {
   return (
