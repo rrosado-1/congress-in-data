@@ -1,6 +1,6 @@
 /* Design tokens and components from the Congress in Data mockup (Dec 1, 2026).
    Blue and vermilion are only for party data; teal is the site's own chrome. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -9,6 +9,8 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
 a{color:inherit}
 .wrap{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .sample{background:var(--tealbg);color:var(--teal);font-size:13px;font-weight:500;padding-block:7px}
+.stale{background:var(--warnbg);color:var(--warn);font-size:14px;font-weight:500;padding-block:8px;border-bottom:1px solid color-mix(in srgb,var(--warn) 25%,var(--bg))}
+.stale a{font-weight:600}
 header.top{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--rule);z-index:8}
 .bar{display:flex;align-items:center;gap:24px;min-height:58px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font:700 20px/1 var(--font-serif),Georgia,serif;text-decoration:none;white-space:nowrap}
