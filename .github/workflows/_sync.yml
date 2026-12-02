@@ -8,9 +8,12 @@ on:
         required: true
         type: string
       request-budget:
+        # Per-run ceiling on Congress.gov requests; empty uses the job's default
+        # (backfill 21,000, incremental 700, nightly 100). Each job's hourly share comes from
+        # the shared ledger in the database either way.
         required: false
         type: string
-        default: "4500"
+        default: ""
 
 permissions:
   contents: read
@@ -18,7 +21,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 350 # GitHub kills jobs at 6 hours; the backfill saves its cursor and resumes
+    timeout-minutes: 350 # GitHub kills jobs at 6 hours; runs stop on their own at 330 minutes and resume
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -33,3 +36,5 @@ jobs:
           REVALIDATE_URL: ${{ secrets.REVALIDATE_URL }}
           REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
           SYNC_REQUEST_BUDGET: ${{ inputs.request-budget }}
+          # Optional repository variable; the backfill stops at 430 MB when it's unset.
+          SYNC_SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB }}

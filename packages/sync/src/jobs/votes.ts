@@ -25,17 +25,28 @@ export interface VotesSummary {
  * that stopped part way picks up where it left off; quarantined votes are fetched again. The
  * nightly job re-fetches recent votes for corrections.
  */
-export async function syncCongressVotes(ctx: JobContext, congress: number, index: MemberIndex): Promise<VotesSummary> {
+export async function syncCongressVotes(
+  ctx: JobContext,
+  congress: number,
+  index: MemberIndex,
+  options: { beforeBatch?: () => Promise<void> } = {},
+): Promise<VotesSummary> {
+  const beforeBatch = options.beforeBatch ?? (async () => {});
   let house = emptyStats();
   let senate = emptyStats();
   const crossCheck: CrossCheckStats[] = [];
   for (const session of SESSIONS) {
+    await beforeBatch();
     const storedHouse = await storedRolls(ctx, "house", congress, session);
     house = addStats(house, await ingestHouseSession(ctx, index, congress, session, { skip: storedHouse }));
+    await beforeBatch();
     const stored = await storedRolls(ctx, "senate", congress, session);
     senate = addStats(senate, await ingestSenateSession(ctx, index, congress, session, { want: (n) => !stored.has(n) }));
   }
-  for (const session of SESSIONS) crossCheck.push(await crossCheckHouseSession(ctx, congress, session));
+  for (const session of SESSIONS) {
+    await beforeBatch();
+    crossCheck.push(await crossCheckHouseSession(ctx, congress, session));
+  }
   const pruned = await pruneRawPayloads(ctx.sql);
   const summary = { congress, house, senate, crossCheck };
   log("info", "votes synced", {

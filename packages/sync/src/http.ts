@@ -1,6 +1,8 @@
 /**
  * Fetch with retries for transient failures (429 and 5xx), honoring Retry-After.
  */
+import { RunStoppedError } from "./budget.js";
+
 export interface RetryOptions {
   retries?: number;
   baseDelayMs?: number;
@@ -35,7 +37,8 @@ export async function fetchWithRetry(input: Request | string | URL, init: Reques
       await response.body?.cancel();
       await sleep(backoffDelay(attempt, baseDelayMs, maxDelayMs, response.headers.get("retry-after")));
     } catch (error) {
-      if (attempt >= retries) throw error;
+      // A spent request budget isn't a network blip: stop at once instead of backing off.
+      if (error instanceof RunStoppedError || attempt >= retries) throw error;
       await sleep(backoffDelay(attempt, baseDelayMs, maxDelayMs));
     }
   }

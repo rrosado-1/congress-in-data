@@ -1,7 +1,8 @@
-import { RequestBudget } from "../budget.js";
+import { RequestBudget, type LedgerBudgetOptions } from "../budget.js";
 import { createCongressGovClient, type CongressGovClient } from "../congress-gov/client.js";
 import type { Sql } from "../db.js";
 import type { SyncEnv } from "../env.js";
+import { RunGuard } from "../guard.js";
 import { Throttle } from "../http.js";
 
 /** Everything a job needs, created once per run. */
@@ -10,6 +11,8 @@ export interface JobContext {
   sql: Sql;
   budget: RequestBudget;
   congressGov: CongressGovClient;
+  /** Time and database-size limits; long jobs call guard.checkpoint() before each batch. */
+  guard: RunGuard;
   /** ~1 request/second for clerk.house.gov (no key, no published limit). */
   xmlThrottle: Throttle;
   /**
@@ -21,18 +24,30 @@ export interface JobContext {
   changedTags: Set<string>;
   /** Source files that kept failing (e.g. HTTP 500) and were skipped; the run ends as partial. */
   fetchFailures: string[];
+  /** Facts about the run saved in sync_runs.summary, e.g. the database size. */
+  summary: Record<string, unknown>;
 }
 
-export function createJobContext(env: SyncEnv, sql: Sql, requestBudget: number): JobContext {
-  const budget = new RequestBudget(requestBudget);
+export interface JobContextOptions {
+  /** Per-run ceiling on Congress.gov requests. */
+  requestLimit: number;
+  /** The job's share of the shared hourly ledger; omitted for the setup check. */
+  ledger?: LedgerBudgetOptions;
+  guard: RunGuard;
+}
+
+export function createJobContext(env: SyncEnv, sql: Sql, options: JobContextOptions): JobContext {
+  const budget = new RequestBudget(options.requestLimit, options.ledger);
   return {
     env,
     sql,
     budget,
     congressGov: createCongressGovClient({ apiKey: env.congressGovApiKey, budget }),
+    guard: options.guard,
     xmlThrottle: new Throttle(1_000),
     senateThrottle: new Throttle(3_000),
     changedTags: new Set(),
     fetchFailures: [],
+    summary: {},
   };
 }

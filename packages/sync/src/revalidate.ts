@@ -5,6 +5,9 @@
 import { log } from "./log.js";
 import { fetchWithRetry } from "./http.js";
 
+/** The site's "Updated" stamps read sync_runs under this tag; revalidated after every run. */
+export const SYNC_STATUS_TAG = "sync-status";
+
 export async function revalidate(tags: string[], url?: string, secret?: string): Promise<void> {
   if (tags.length === 0) return;
   if (!url || !secret) {

@@ -2,6 +2,7 @@
  * sync_runs drives freshness stamps on the site and resumable backfills.
  */
 import type postgres from "postgres";
+import type { StopReason } from "./budget.js";
 import type { Sql } from "./db.js";
 
 export type JobName = "incremental" | "nightly" | "backfill";
@@ -23,15 +24,18 @@ export async function startRun(sql: Sql, job: JobName, cursor: unknown = null): 
 export async function finishRun(
   sql: Sql,
   run: SyncRun,
-  outcome: { status: RunStatus; requestsUsed: number; cursor?: unknown; error?: string },
+  outcome: { status: RunStatus; requestsUsed: number; cursor?: unknown; error?: string; stopReason?: StopReason; summary?: Record<string, unknown> },
 ): Promise<void> {
+  const summary = outcome.summary && Object.keys(outcome.summary).length > 0 ? sql.json(outcome.summary as postgres.JSONValue) : null;
   await sql`
     update sync_runs set
       finished_at = now(),
       status = ${outcome.status},
       requests_used = ${outcome.requestsUsed},
       cursor = coalesce(${outcome.cursor === undefined ? null : sql.json(outcome.cursor as postgres.JSONValue)}, cursor),
-      error = ${outcome.error ?? null}
+      error = ${outcome.error ?? null},
+      stop_reason = ${outcome.stopReason ?? null},
+      summary = ${summary}
     where id = ${run.id}`;
 }
 
@@ -53,11 +57,13 @@ export async function latestBackfillCursor(sql: Sql): Promise<unknown> {
   return row?.cursor ?? null;
 }
 
-/** Marks runs left 'running' by a killed job (e.g. the 6-hour Actions limit) as failed. */
-export async function failStaleRuns(sql: Sql, olderThanHours = 7): Promise<number> {
-  const rows = await sql`
-    update sync_runs set status = 'failed', finished_at = now(), error = 'abandoned: job did not finish'
+/** Marks runs left 'running' by a killed job (e.g. the 6-hour Actions limit) as failed. Returns their ids. */
+export async function failStaleRuns(sql: Sql, olderThanHours = 7): Promise<number[]> {
+  const rows = await sql<{ id: string }[]>`
+    update sync_runs set status = 'failed', finished_at = now(),
+      error = 'abandoned: still marked running ' || ${olderThanHours}::int || ' hours after it started; the job was killed or lost its connection'
     where status = 'running' and started_at < now() - make_interval(hours => ${olderThanHours})
     returning id`;
-  return rows.length;
+  return rows.map((r) => Number(r.id));
 }
+

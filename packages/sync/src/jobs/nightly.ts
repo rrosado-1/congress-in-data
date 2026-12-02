@@ -6,8 +6,10 @@
  *  - Re-fetch the last 7 days of votes, and retry quarantined votes against the fresh member data.
  *  - Cross-check House votes against Congress.gov /house-vote (totals by party, member positions);
  *    any mismatch quarantines the vote.
+ * Phase 2: records the database size in the run summary, so growth toward the free 500 MB is visible.
  * Later phases: committees, /member?fromDateTime.
  */
+import { databaseSizeBytes, formatMb } from "../guard.js";
 import { failStaleRuns } from "../sync-runs.js";
 import { log } from "../log.js";
 import { indexFromData, loadMembers } from "../members.js";
@@ -16,7 +18,11 @@ import { reconcileVotes } from "./votes.js";
 
 export async function runNightly(ctx: JobContext): Promise<{ cursor?: unknown }> {
   const abandoned = await failStaleRuns(ctx.sql);
-  if (abandoned > 0) log("warn", "marked abandoned runs as failed", { count: abandoned });
+  if (abandoned.length > 0) log("warn", "marked abandoned runs as failed", { ids: abandoned });
+  // Measured first, so it's in the summary even if the run stops on its request budget later.
+  const size = await databaseSizeBytes(ctx.sql);
+  ctx.summary.database_size_bytes = size;
+  log("info", "database size", { bytes: size, size: formatMb(size), limit: formatMb(ctx.guard.sizeLimitBytes) });
   const index = indexFromData(await loadMembers(ctx));
   await reconcileVotes(ctx, index);
   return {};
