@@ -40,6 +40,8 @@ export interface FakeBillRow {
   status_detail: string | null;
   status_seq: number | null;
   status_unmapped: string | null;
+  /** Set on every store (storeBill's updated_at = now()), as the text the recompute reads back. */
+  updated_at: string;
 }
 
 /** Parses the store's quoted text[] literal back to strings. */
@@ -75,6 +77,12 @@ export class FakeBillsDb {
   transactions = 0;
   /** Batched status updates from the recompute. */
   statusBatches = 0;
+  /** Transaction options passed to sql.begin (e.g. "isolation level repeatable read read only"). */
+  beginOptions: (string | null)[] = [];
+  /** Awaited before a query is answered: lets a test run something between two queries. */
+  beforeAnswer: ((text: string) => Promise<void>) | null = null;
+  /** Each store moves the clock, so every store gets its own updated_at. */
+  private storeClock = Date.parse("2026-12-02T00:00:00Z");
 
   sql(): Sql {
     const db = this;
@@ -82,14 +90,19 @@ export class FakeBillsDb {
       if (Array.isArray(first) && "raw" in (first as object)) {
         const text = (first as unknown as string[]).join("?").replace(/\s+/g, " ").trim();
         db.queries.push(text);
-        return Promise.resolve().then(() => db.answer(text, rest));
+        return Promise.resolve().then(async () => {
+          await db.beforeAnswer?.(text);
+          return db.answer(text, rest);
+        });
       }
       return { __rows: first, columns: rest };
     };
     const sql = tag as unknown as Sql;
     const extra = sql as unknown as Record<string, unknown>;
     extra.json = (value: unknown) => value;
-    extra.begin = async (fn: (tx: Sql) => Promise<unknown>) => {
+    extra.begin = async (...args: unknown[]) => {
+      const fn = args[args.length - 1] as (tx: Sql) => Promise<unknown>;
+      db.beginOptions.push(args.length > 1 ? (args[0] as string) : null);
       // Roll back on error, like a transaction.
       const snapshot = db.snapshot();
       db.transactions += 1;
@@ -136,6 +149,7 @@ export class FakeBillsDb {
         origin_chamber: origin, api_update_date: incoming, fetched_at: fetchedAt,
         status_stage: before?.status_stage ?? null, status_date: before?.status_date ?? null, status_detail: before?.status_detail ?? null,
         status_seq: before?.status_seq ?? null, status_unmapped: before?.status_unmapped ?? null,
+        updated_at: new Date((this.storeClock += 1)).toISOString(),
       });
       return [{ id }];
     }
@@ -174,7 +188,7 @@ export class FakeBillsDb {
       if (b) Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq, status_unmapped: unmapped });
       return [];
     }
-    if (q(/^select id, bill_type, number, title, laws, status_stage, status_date::text as status_date, status_detail, status_seq, status_unmapped from bills where id > \? and \(\?::int is null or congress = \?::int\) and \(not \?::boolean or exists \(select 1 from bill_actions a where a.bill_id = bills.id and a.vote_ids is not null\)\) order by id limit \?$/)) {
+    if (q(/^select id, bill_type, number, title, laws, status_stage, status_date::text as status_date, status_detail, status_seq, status_unmapped, updated_at::text as updated_at from bills where id > \? and \(\?::int is null or congress = \?::int\) and \(not \?::boolean or exists \(select 1 from bill_actions a where a.bill_id = bills.id and a.vote_ids is not null\)\) order by id limit \?$/)) {
       const [after, congress, , citingVotes, limit] = values as [string, number | null, number | null, boolean, number];
       const cites = (id: string) => (this.actions.get(id) ?? []).some((a) => a.vote_ids !== null);
       return [...this.bills.values()]
@@ -189,13 +203,17 @@ export class FakeBillsDb {
         .flatMap((id) => [...(this.actions.get(id) ?? [])].sort((a, b) => (a.seq as number) - (b.seq as number)))
         .map((a) => ({ ...a, vote_ids: fromPgTextArray(a.vote_ids as string | null), committee_codes: fromPgTextArray(a.committee_codes as string | null) }));
     }
-    if (q(/^update bills set status_stage = v\.stage, status_date = v\.date::date, status_detail = v\.detail, status_seq = v\.seq::smallint, status_unmapped = v\.unmapped::text\[\] from \(values \?\) as v \(id, stage, date, detail, seq, unmapped\) where bills\.id = v\.id$/)) {
+    if (q(/^update bills set status_stage = v\.stage, status_date = v\.date::date, status_detail = v\.detail, status_seq = v\.seq::smallint, status_unmapped = v\.unmapped::text\[\] from \(values \?\) as v \(id, stage, date, detail, seq, unmapped, updated_at\) where bills\.id = v\.id and bills\.updated_at = v\.updated_at::timestamptz returning bills\.id$/)) {
       this.statusBatches += 1;
-      for (const [id, stage, date, detail, seq, unmapped] of helperRows() as unknown as [string, string, string | null, string, string | null, string | null][]) {
+      const written: Row[] = [];
+      for (const [id, stage, date, detail, seq, unmapped, updatedAt] of helperRows() as unknown as [string, string, string | null, string, string | null, string | null, string][]) {
         const b = this.bills.get(id);
-        if (b) Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq === null ? null : Number(seq), status_unmapped: unmapped });
+        // Only a row not stored again since it was read.
+        if (!b || b.updated_at !== updatedAt) continue;
+        Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq === null ? null : Number(seq), status_unmapped: unmapped });
+        written.push({ id });
       }
-      return [];
+      return written;
     }
     if (q(/^select id, status_stage from bills where id = any\(\?::text\[\]\) order by id$/)) {
       return (values[0] as string[])

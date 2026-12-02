@@ -220,6 +220,48 @@ describe("recomputeBillStatuses", () => {
     expect(db.bills.get("119-hr-900")!.status_stage).toBe("passed_one_chamber");
   });
 
+  it("reads each batch from one read-only snapshot", async () => {
+    const db = await stored();
+    await recomputeBillStatuses(db.sql(), { batchSize: 2 });
+    expect(db.beginOptions.filter((o) => o !== null)).toEqual(Array(3).fill("isolation level repeatable read read only"));
+  });
+
+  it("keeps the newer status when storeBill stores the bill again between the read and the write", async () => {
+    // The reviewer's case: the recompute reads an early copy of H.R. 8552 (3 actions, no status),
+    // a sync stores it again with every action and its law, then the recompute writes.
+    const db = new FakeBillsDb();
+    const full = realBill("hr", 8552);
+    const early: FetchedBill = { ...full, bill: { ...full.bill, laws: [], apiUpdateDate: "2025-01-01T00:00:00Z" }, actions: full.actions.slice(0, 3) };
+    await storeBill(db.sql(), early, T1);
+    Object.assign(db.bills.get("119-hr-8552")!, { status_stage: null, status_date: null, status_detail: null, status_seq: null });
+    let restored = false;
+    db.beforeAnswer = async (text) => {
+      if (restored || !text.startsWith("update bills set status_stage = v.stage")) return;
+      restored = true;
+      expect(await storeBill(db.sql(), full, new Date("2026-12-02T09:00:00Z"))).toBe("written");
+    };
+    const changed: string[] = [];
+    const summary = await recomputeBillStatuses(db.sql(), { onChanged: (id) => changed.push(id) });
+    expect(restored).toBe(true);
+    expect(summary).toMatchObject({ bills: 1, changed: 0, skipped: 1, changedIds: [] });
+    expect(changed).toEqual([]);
+    expect(db.bills.get("119-hr-8552")).toMatchObject({ status_stage: "became_law", status_detail: "ENACTED:SIGNED", status_seq: 19 });
+    expect(fromPgTextArray(db.bills.get("119-hr-8552")!.laws)).toEqual(full.bill.laws);
+  });
+
+  it("goes on past a bill whose status can't be derived, counting it and leaving its status as stored", async () => {
+    const db = await stored();
+    db.votes.set("h-119-1-300", "Failed");
+    Object.assign(db.bills.get("119-s-5")!, { status_stage: "passed_both", status_detail: "PASSED:BILL" });
+    // A stored vote ID that isn't h-/s-congress-session-roll makes this bill's derivation throw.
+    db.actions.get("119-hres-9")![0]!.vote_ids = '{"bogus"}';
+    const before = { ...db.bills.get("119-hres-9")! };
+    const summary = await recomputeBillStatuses(db.sql());
+    expect(summary).toMatchObject({ bills: 5, failed: 1, failedIds: ["119-hres-9"], changed: 2 });
+    expect(db.bills.get("119-hres-9")).toEqual(before);
+    expect(db.bills.get("119-s-5")!.status_stage).toBe("became_law");
+  });
+
   it("can be limited to one Congress", async () => {
     const db = await stored();
     expect((await recomputeBillStatuses(db.sql(), { congress: 118 })).bills).toBe(0);
