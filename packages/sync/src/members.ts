@@ -36,7 +36,7 @@ export async function storeMemberData(sql: Sql, data: MemberData): Promise<void>
         on conflict (bioguide_id) do update set
           lis_id = excluded.lis_id, govtrack_id = excluded.govtrack_id, icpsr_id = excluded.icpsr_id,
           first_name = excluded.first_name, last_name = excluded.last_name, full_name = excluded.full_name,
-          updated_at = now()`;
+          is_stub = false, updated_at = now()`;
     }
     const ids = data.members.map((m) => m.bioguide_id);
     await tx`delete from terms where bioguide_id = any(${ids})`;
