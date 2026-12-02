@@ -12,6 +12,7 @@ import { RequestBudget, RunStoppedError } from "../src/budget.js";
 import type { CommitteeParsers, CommitteeTitle, CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "../src/committees/parse.js";
 import { COMMITTEES_TAG, committeeTags, MAX_COMMITTEE_TAGS, runCommittees } from "../src/committees/run.js";
 import type { JobContext } from "../src/jobs/context.js";
+import { goneChambers } from "../src/committees/store.js";
 import { RunGuard } from "../src/guard.js";
 import { nightlySectionErrors } from "../src/health.js";
 import { Throttle } from "../src/http.js";
@@ -398,6 +399,41 @@ describe("the nightly committees step", () => {
     ]);
   });
 
+  it("ends a committee its chamber's list drops when every list is read, and ends nothing on a night a list fails", async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const web = new FakeSources();
+    sources119(web, ROSTER_119);
+    web.lists.set("119/joint", [cg("zjec00", "Joint Economic Committee", null, "joint")]);
+    await runCommittees(context(db, web, at("2026-12-03")), { parsers: passThrough });
+    const current = async () => (await db.query(`select code from committees where is_current order by code`)).rows.map((r) => (r as { code: string }).code);
+    expect(await current()).toEqual(["zjec00", "zsfi00", "zzju00", "zzju01"]);
+
+    // Dec 4: Congress.gov answers 500 and congress-legislators drops Finance: no list read, nothing ends.
+    web.congressGovStatus = 500;
+    web.legislators = { items: (web.legislators as { items: LegislatorsCommittee[] }).items.filter((l) => l.code !== "zsfi00") };
+    web.roster = { items: ROSTER_119.filter((s) => s.committeeCode !== "zsfi00") };
+    const failed = context(db, web, at("2026-12-04"));
+    await runCommittees(failed, { parsers: passThrough });
+    expect(failed.summary.committees).toMatchObject({ namesFrom: "stored", noLongerCurrent: [] });
+    expect(await current()).toEqual(["zjec00", "zsfi00", "zzju00", "zzju01"]);
+
+    // Dec 5: the Senate list answers 404 though its names are stored: a failure too, nothing ends.
+    web.congressGovStatus = null;
+    web.lists.delete("119/senate");
+    const missing = context(db, web, at("2026-12-05"));
+    await runCommittees(missing, { parsers: passThrough });
+    expect(missing.summary.committees).toMatchObject({ namesFrom: "stored", congressGovError: expect.stringContaining("404"), noLongerCurrent: [] });
+    expect(await current()).toEqual(["zjec00", "zsfi00", "zzju00", "zzju01"]);
+
+    // Dec 6: all three lists are read, and the Senate's no longer has Finance: it ends, and only it.
+    web.lists.set("119/senate", [cg("zsag00", "Agriculture Committee", null, "senate")]);
+    const read = context(db, web, at("2026-12-06"));
+    await runCommittees(read, { parsers: passThrough });
+    expect(read.summary.committees).toMatchObject({ namesFrom: "congress_gov", noLongerCurrent: ["zsfi00"] });
+    expect(await current()).toEqual(["zjec00", "zsag00", "zzju00", "zzju01"]);
+  });
+
   it("records a source file of the wrong shape as the night's error, and writes nothing", async () => {
     const db = await migratedDb();
     const web = new FakeSources();
@@ -471,6 +507,7 @@ describe("the nightly committees step", () => {
     await runCommittees(context(db, web, at("2026-12-31")), { parsers: passThrough });
 
     const outcomes: Record<string, unknown> = {};
+    const currentOn: Record<string, unknown> = {};
     for (let day = Date.parse("2027-01-01T08:17:00Z"); day <= Date.parse("2027-02-15T08:17:00Z"); day += 86_400_000) {
       const date = new Date(day);
       const iso = date.toISOString().slice(0, 10);
@@ -478,6 +515,8 @@ describe("the nightly committees step", () => {
       if (iso === "2027-01-10") {
         web.lists.set("120/house", [cg("zzju00", "Judiciary Committee"), cg("zzju02", "Immigration Subcommittee", "zzju00")]);
       }
+      // Congress.gov lists the 120th's Senate committees from February 10, without Finance.
+      if (iso === "2027-02-10") web.lists.set("120/senate", [cg("zsag00", "Agriculture Committee", null, "senate")]);
       // congress-legislators publishes the 120th's rosters on February 1.
       if (iso === "2027-02-01") {
         web.legislators = { items: [leg("zzju00", "House Committee on the Judiciary"), leg("zzju02", "Immigration", "zzju00"), leg("zzhm00", "House Committee on Homeland Security")] };
@@ -489,6 +528,9 @@ describe("the nightly committees step", () => {
       await runCommittees(ctx, { parsers: passThrough });
       const summary = ctx.summary.committees as { congress: number; roster?: { written: boolean; reason?: string; notServing: number } };
       outcomes[iso] = [summary.congress, summary.roster?.written, summary.roster?.reason ?? null, summary.roster?.notServing];
+      if (["2027-01-09", "2027-01-15", "2027-02-09", "2027-02-10"].includes(iso)) {
+        currentOn[iso] = (await db.query(`select code from committees where is_current order by code`)).rows.map((r) => (r as { code: string }).code);
+      }
     }
 
     expect(outcomes["2027-01-01"]).toEqual([119, true, null, 0]);
@@ -498,6 +540,13 @@ describe("the nightly committees step", () => {
     expect(outcomes["2027-01-31"]).toEqual([120, false, "roster_not_published", 1]);
     expect(outcomes["2027-02-01"]).toEqual([120, true, null, 0]);
     expect(outcomes["2027-02-15"]).toEqual([120, true, null, 0]);
+    // Nothing is listed for the 120th yet on January 9, so nothing ends. Once the House list is read
+    // (January 10), the House subcommittee it no longer has ends; the Senate's committee stays
+    // current until the Senate list is read too (February 10), and only then ends.
+    expect(currentOn["2027-01-09"]).toEqual(["zsfi00", "zzju00", "zzju01"]);
+    expect(currentOn["2027-01-15"]).toEqual(["zsfi00", "zzju00", "zzju02"]);
+    expect(currentOn["2027-02-09"]).toEqual(["zsfi00", "zzhm00", "zzju00", "zzju02"]);
+    expect(currentOn["2027-02-10"]).toEqual(["zsag00", "zzhm00", "zzju00", "zzju02"]);
 
     // The 119th: last seen on January 2, untouched since.
     expect(await stints(db, 119)).toEqual([
@@ -525,12 +574,14 @@ describe("the nightly committees step", () => {
       { congress: 119, code: "zsfi00", name: "Finance Committee", name_source: "congress_gov" },
       { congress: 119, code: "zzju00", name: "Judiciary Committee", name_source: "congress_gov" },
       { congress: 119, code: "zzju01", name: "Courts Subcommittee", name_source: "congress_gov" },
+      { congress: 120, code: "zsag00", name: "Agriculture Committee", name_source: "congress_gov" },
       { congress: 120, code: "zzhm00", name: "House Committee on Homeland Security", name_source: "congress_legislators" },
       { congress: 120, code: "zzju00", name: "Judiciary Committee", name_source: "congress_gov" },
       { congress: 120, code: "zzju02", name: "Immigration Subcommittee", name_source: "congress_gov" },
     ]);
     const { rows: current } = await db.query(`select code, is_current from committees order by code`);
     expect(current).toEqual([
+      { code: "zsag00", is_current: true },
       { code: "zsfi00", is_current: false },
       { code: "zzhm00", is_current: true },
       { code: "zzju00", is_current: true },
@@ -563,6 +614,23 @@ describe("the new-Congress gate in the store", () => {
     await runCommittees(ctx, { parsers: passThrough });
     return ctx.summary.committees as { roster: Record<string, unknown> };
   };
+
+  it("leaves the committees of chambers Congress.gov doesn't list yet current while the roster is held", async () => {
+    // A stale file (Q900001 left with the 119th), and only the House listed for the 120th.
+    const { db, web } = await setUp([seat("zzju00", "Q900001", "majority", 1, "chair"), seat("zsfi00", "Q900005", "majority", 1, "chair")]);
+    web.lists.set("120/house", [cg("zzju00", "Judiciary Committee")]);
+    const s = await night(db, web, "2027-01-12");
+    expect(s.roster).toMatchObject({ written: false, reason: "roster_not_published" });
+    expect(s).toMatchObject({ notListed: ["senate", "joint"], noLongerCurrent: ["zzju01"] });
+    const { rows } = await db.query(`select code, is_current from committees order by code`);
+    // The Senate isn't listed for the 120th yet, so Finance stays current; the House list was read
+    // and no longer has Courts, so it ends.
+    expect(rows).toEqual([
+      { code: "zsfi00", is_current: true },
+      { code: "zzju00", is_current: true },
+      { code: "zzju01", is_current: false },
+    ]);
+  });
 
   it("isn't held by a member who left mid-Congress: they're skipped and counted", async () => {
     // A current 120th file that still lists Q900004, whose term ended January 20.
@@ -605,5 +673,15 @@ describe("committee cache tags", () => {
     const members = Array.from({ length: MAX_COMMITTEE_TAGS }, (_, i) => `Q${String(i).padStart(6, "0")}`);
     const tags = committeeTags({ changedCommittees: [], rosterChangedCommittees: ["zzju00", "zzju01"], rosterChangedMembers: members });
     expect(tags).toEqual([COMMITTEES_TAG, "committee:zzju00", "committee:zzju01", "members"]);
+  });
+});
+
+describe("goneChambers", () => {
+  it("is the chambers Congress.gov listed a committee for tonight, and none on a night its lists failed", () => {
+    expect(goneChambers(null)).toEqual([]);
+    expect(goneChambers([])).toEqual([]);
+    expect(goneChambers([cg("zzju00", "Judiciary"), cg("zzju01", "Courts", "zzju00"), cg("zsfi00", "Finance", null, "senate")])).toEqual(["house", "senate"]);
+    // A subcommittee only nested under its committee doesn't make a list on its own.
+    expect(goneChambers([{ ...cg("zjec01", "Nested", "zjec00", "joint"), listed: false }])).toEqual([]);
   });
 });

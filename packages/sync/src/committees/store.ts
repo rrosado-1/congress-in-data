@@ -18,7 +18,9 @@ export interface CommitteeWriteInput {
   /**
    * Congress.gov's lists; null when they couldn't be read tonight. Then the names stored for the
    * Congress from Congress.gov stand in for them, congress-legislators names only codes not stored
-   * yet, and no committee is marked as no longer current (the night can't tell).
+   * yet, and no committee is marked as no longer current (the night can't tell). When some
+   * chambers' lists were read and others aren't listed yet (January), only committees of the
+   * chambers read can be marked (see goneChambers).
    */
   congressGov: readonly CongressGovCommittee[] | null;
   legislators: readonly LegislatorsCommittee[];
@@ -142,7 +144,20 @@ export async function storedListChambers(sql: Queryable, congress: number): Prom
   return new Set(rows.map((r) => r.chamber));
 }
 
-async function writeCommittees(tx: Queryable, congress: number, records: CommitteeRecord[], markGone: boolean): Promise<{ changed: string[]; noLongerCurrent: string[] }> {
+/**
+ * The chambers in which a committee no source lists tonight is marked as no longer current: those
+ * whose Congress.gov list was read tonight and listed at least one committee. A chamber Congress.gov
+ * doesn't list yet (a new Congress in January) or whose list failed tells nothing about its
+ * committees, so they keep their state until its list is read. So congress-legislators' file
+ * alone never ends a committee, as on a night with no Congress.gov lists at all (the fallback);
+ * this applies that rule chamber by chamber.
+ */
+export function goneChambers(congressGov: readonly CongressGovCommittee[] | null): string[] {
+  if (congressGov === null) return [];
+  return [...new Set(congressGov.filter((c) => c.listed).map((c) => c.chamber))].sort();
+}
+
+async function writeCommittees(tx: Queryable, congress: number, records: CommitteeRecord[], chambers: readonly string[]): Promise<{ changed: string[]; noLongerCurrent: string[] }> {
   if (records.length === 0) return { changed: [], noLongerCurrent: [] };
   const rows = json(
     records.map((r) => ({ code: r.code, chamber: r.chamber, name: r.name, parent_code: r.parentCode, url: r.url, type: r.type, jurisdiction: r.jurisdiction, name_source: r.nameSource })),
@@ -169,12 +184,15 @@ async function writeCommittees(tx: Queryable, congress: number, records: Committ
     where (committee_congresses.chamber, committee_congresses.name, committee_congresses.type, committee_congresses.parent_code, committee_congresses.name_source)
       is distinct from (excluded.chamber, excluded.name, excluded.type, excluded.parent_code, excluded.name_source)
     returning code`;
-  const gone = markGone
-    ? await tx<{ code: string }[]>`
-        update committees set is_current = false, updated_at = now()
-        where is_current and code not in (select jsonb_array_elements_text(${json(records.map((r) => r.code))}::text::jsonb))
-        returning code`
-    : [];
+  const gone =
+    chambers.length > 0
+      ? await tx<{ code: string }[]>`
+          update committees set is_current = false, updated_at = now()
+          where is_current
+            and chamber in (select jsonb_array_elements_text(${json(chambers)}::text::jsonb))
+            and code not in (select jsonb_array_elements_text(${json(records.map((r) => r.code))}::text::jsonb))
+          returning code`
+      : [];
   const noLongerCurrent = gone.map((r) => r.code).sort();
   const changed = [...new Set([...current.map((r) => r.code), ...named.map((r) => r.code), ...noLongerCurrent])].sort();
   return { changed, noLongerCurrent };
@@ -323,7 +341,7 @@ export async function storeCommittees(sql: Sql, input: CommitteeWriteInput): Pro
 
     // congress-legislators names committees only for a Congress whose roster it's trusted for.
     const merged: MergedCommittees = decision.write ? withLegislators : mergeCommittees(congressGov, null);
-    const { changed, noLongerCurrent } = await writeCommittees(tx, congress, merged.records, input.congressGov !== null);
+    const { changed, noLongerCurrent } = await writeCommittees(tx, congress, merged.records, goneChambers(input.congressGov));
 
     let stints: { plan: StintPlan; counts: StintCounts } | undefined;
     if (decision.write) {
