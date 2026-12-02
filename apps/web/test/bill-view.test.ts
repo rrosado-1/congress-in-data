@@ -32,7 +32,7 @@ import {
   type MemberRecord,
 } from "../lib/bill-view";
 import { billLabel, billUrl, dayDate, mediumDate } from "../lib/format";
-import { schemaNotReady } from "../lib/bills";
+import { ACTION_PAGE_SIZE, billActions, schemaNotReady } from "../lib/bills";
 import real from "./fixtures/bills-real.json";
 
 /**
@@ -460,5 +460,47 @@ describe("dates", () => {
   it("shows a vote's time as its Eastern day", () => {
     expect(mediumDate("2025-01-01T03:30:00Z")).toBe("Dec 31, 2024");
     expect(mediumDate("2025-01-22T22:04:55Z")).toBe("Jan 22, 2025");
+  });
+});
+
+describe("reading a bill's actions", () => {
+  // Stands in for supabase-js: answers range(from, to) from `total` rows, as the API would, cut at
+  // ACTION_PAGE_SIZE rows a request.
+  const fakeDb = (total: number, ranges: [number, number][]) =>
+    ({
+      from: () => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          order: () => q,
+          range: async (from: number, to: number) => {
+            ranges.push([from, to]);
+            const n = Math.max(0, Math.min(to, total - 1, from + ACTION_PAGE_SIZE - 1) - from + 1);
+            return { data: Array.from({ length: n }, (_, i) => ({ seq: from + i })), error: null };
+          },
+        };
+        return q;
+      },
+    }) as unknown as Parameters<typeof billActions>[0];
+
+  it("reads past the API's 1,000-row cut, a page at a time", async () => {
+    const ranges: [number, number][] = [];
+    const r = await billActions(fakeDb(2345, ranges), "119-hr-1");
+    expect(r.data).toHaveLength(2345);
+    expect(r.capped).toBe(false);
+    expect(ranges).toEqual([
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+    ]);
+  });
+
+  it("stops after one request for a usual bill, and after an exact page with an empty one", async () => {
+    const one: [number, number][] = [];
+    expect((await billActions(fakeDb(39, one), "119-s-5")).data).toHaveLength(39);
+    expect(one).toHaveLength(1);
+    const exact: [number, number][] = [];
+    expect((await billActions(fakeDb(1000, exact), "119-hr-2")).data).toHaveLength(1000);
+    expect(exact).toHaveLength(2);
   });
 });

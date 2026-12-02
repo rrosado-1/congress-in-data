@@ -124,6 +124,37 @@ export interface BillDetail {
   votes: BillVote[];
   tallies: Map<string, PartyTally[]>;
   talliesAvailable: boolean;
+  /** True when the bill has more than MAX_ACTION_PAGES pages of actions and only those were read. */
+  actionsCapped: boolean;
+}
+
+/** Rows a page of actions asks for: Supabase's API returns at most 1,000 rows a request (its max rows setting). */
+export const ACTION_PAGE_SIZE = 1000;
+/** Pages read at most; no bill comes near 10,000 actions. */
+const MAX_ACTION_PAGES = 10;
+
+/**
+ * A bill's actions, oldest first, read 1,000 at a time until a short page comes back, since a
+ * single request is cut at the API's max rows without saying so.
+ */
+export async function billActions(
+  db: NonNullable<ReturnType<typeof getSupabase>>,
+  id: string,
+): Promise<{ data: ActionRow[] | null; error: PostgrestError | null; capped: boolean }> {
+  const rows: ActionRow[] = [];
+  for (let page = 0; page < MAX_ACTION_PAGES; page++) {
+    const from = page * ACTION_PAGE_SIZE;
+    const { data, error } = await db
+      .from("bill_actions")
+      .select("seq, action_date, source_system, action_code, type, text, vote_ids, committee_codes")
+      .eq("bill_id", id)
+      .order("seq")
+      .range(from, from + ACTION_PAGE_SIZE - 1);
+    if (error) return { data: null, error, capped: false };
+    rows.push(...((data ?? []) as ActionRow[]));
+    if ((data ?? []).length < ACTION_PAGE_SIZE) return { data: rows, error: null, capped: false };
+  }
+  return { data: rows, error: null, capped: true };
 }
 
 /** null: the database isn't connected; "missing": no such bill stored (yet). */
@@ -132,7 +163,7 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
   if (!db) return null;
   const [bill, actions, cosponsors, committees] = await Promise.all([
     db.from("bills").select(BILL_COLUMNS).eq("id", id).maybeSingle(),
-    db.from("bill_actions").select("seq, action_date, source_system, action_code, type, text, vote_ids, committee_codes").eq("bill_id", id).order("seq").limit(5000),
+    billActions(db, id),
     db
       .from("bill_cosponsors")
       .select("bioguide_id, sponsorship_date, is_original, withdrawn_date, member:members(bioguide_id, first_name, last_name, is_stub, terms(chamber, state, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus))")
@@ -146,7 +177,7 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
   for (const [what, r] of [["actions", actions], ["cosponsors", cosponsors], ["committees", committees]] as const) {
     if (r.error) throw new Error(`bill ${id} ${what}: ${r.error.message}`);
   }
-  const actionRows = (actions.data ?? []) as ActionRow[];
+  const actionRows = actions.data ?? [];
   const committeeRows = (committees.data ?? []) as CommitteeActivityRow[];
   const cited = [...new Set(actionRows.flatMap((a) => a.vote_ids ?? []))].filter((v) => /^[hs]-\d{1,3}-\d-\d{1,4}$/.test(v));
   const codes = [...new Set(committeeRows.map((c) => c.committee_code.toLowerCase()))];
@@ -156,6 +187,7 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
     state: "ok",
     bill: bill.data as unknown as BillRow,
     actions: actionRows,
+    actionsCapped: actions.capped,
     cosponsors: (cosponsors.data ?? []) as unknown as CosponsorRow[],
     committees: committeeRows,
     committeeNames: names,
