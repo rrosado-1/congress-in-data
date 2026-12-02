@@ -65,9 +65,9 @@ order by 2;
 -- 5. Every senator, and every House member but the Speaker (delegates and the Resident
 --    Commissioner included), is on at least one committee. Expect one row: the Speaker. On the
 --    roster of Dec 2, 2026 the party leaders (Jeffries, Scalise, Clark) and Pelosi weren't on one
---    either, nor two members sworn in shortly before (Wahab, Tedford): read the rows by hand. Anyone
---    else is a member the roster leaves out, or one it names under an ID members doesn't hold
---    (the nightly summary counts those: committees.unknownMembers).
+--    either, nor two members whose terms began Sep 2 and Nov 30, 2026 (Wahab, Tedford): read
+--    the rows by hand. Anyone else is a member the roster leaves out, or one it names under an ID
+--    members doesn't hold (the nightly summary counts those: committees.unknownMembers).
 with latest as (select congress, max(read_on) as read_on from committee_snapshots group by congress
                 order by congress desc limit 1)
 select t.chamber, t.state, t.district, m.bioguide_id, m.full_name
