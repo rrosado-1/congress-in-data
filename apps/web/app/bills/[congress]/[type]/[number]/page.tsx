@@ -278,62 +278,67 @@ function CosponsorItem({ c }: { c: Cosponsor }) {
 }
 
 function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; tallies: Map<string, PartyTally[]>; showBill?: boolean }) {
+  // The asterisk marks independents counted with the Democrats; shown only when a vote here has any.
+  const star = votes.some((v) => (tallies.get(v.id) ?? []).some((t) => t.caucus === "D" && t.independents > 0)) ? "*" : "";
   return (
-    <div className="scroll">
-      <table className="stack">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th className="l">Vote</th>
-            <th>Result</th>
-            <th>Dem.*</th>
-            <th>Rep.</th>
-          </tr>
-        </thead>
-        <tbody>
-          {votes.map((v) => {
-            const groups = tallies.get(v.id) ?? [];
-            const g = (c: string) => groups.find((x) => x.caucus === c);
-            const others = groups.filter((x) => x.caucus !== "D" && x.caucus !== "R");
-            const yn = (c: string) => {
-              const t = g(c);
-              return t ? `${t.yea}–${t.nay}` : "";
-            };
-            const totals = v.official_totals;
-            const other = showBill && v.linked_bill_id ? billPath(v.linked_bill_id) : null;
-            return (
-              <tr key={v.id}>
-                <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
-                  {mediumDate(v.voted_at)}
-                  <br />
-                  <span className="note">
-                    {chamberName(v.chamber)} {v.roll_number}
-                  </span>
-                </td>
-                <td data-l="" className="l">
-                  <Link href={`/votes/${v.id}`}>{v.question ?? voteTitle(v)}</Link>
-                  {showBill && v.linked_bill_id ? (
-                    <div className="note">
-                      On {other ? <Link href={other}>{billLabel(v.linked_bill_id)}</Link> : billLabel(v.linked_bill_id)}
-                    </div>
-                  ) : null}
-                  {others.length > 0 ? <div className="note">{others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}</div> : null}
-                  {groups.length > 0 ? <TallyBar groups={groups} /> : null}
-                </td>
-                <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
-                  {`${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
-                </td>
-                <td data-l="Dem.* yea–nay" style={{ whiteSpace: "nowrap" }}>
-                  {yn("D")}
-                </td>
-                <td data-l="Rep. yea–nay" style={{ whiteSpace: "nowrap" }}>
-                  {yn("R")}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="scroll">
+        <table className="stack">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th className="l">Vote</th>
+              <th>Result</th>
+              <th>Dem.{star}</th>
+              <th>Rep.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {votes.map((v) => {
+              const groups = tallies.get(v.id) ?? [];
+              const g = (c: string) => groups.find((x) => x.caucus === c);
+              const others = groups.filter((x) => x.caucus !== "D" && x.caucus !== "R");
+              const yn = (c: string) => {
+                const t = g(c);
+                return t ? `${t.yea}–${t.nay}` : "";
+              };
+              const totals = v.official_totals;
+              const other = showBill && v.linked_bill_id ? billPath(v.linked_bill_id) : null;
+              return (
+                <tr key={v.id}>
+                  <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
+                    {mediumDate(v.voted_at)}
+                    <br />
+                    <span className="note">
+                      {chamberName(v.chamber)} {v.roll_number}
+                    </span>
+                  </td>
+                  <td data-l="" className="l">
+                    <Link href={`/votes/${v.id}`}>{v.question ?? voteTitle(v)}</Link>
+                    {showBill && v.linked_bill_id ? (
+                      <div className="note">
+                        On {other ? <Link href={other}>{billLabel(v.linked_bill_id)}</Link> : billLabel(v.linked_bill_id)}
+                      </div>
+                    ) : null}
+                    {others.length > 0 ? <div className="note">{others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}</div> : null}
+                    {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+                  </td>
+                  <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
+                    {`${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
+                  </td>
+                  <td data-l={`Dem.${star} yea–nay`} style={{ whiteSpace: "nowrap" }}>
+                    {yn("D")}
+                  </td>
+                  <td data-l="Rep. yea–nay" style={{ whiteSpace: "nowrap" }}>
+                    {yn("R")}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {star ? <p className="note">* Including independents who caucus with the Democrats.</p> : null}
+    </>
   );
 }

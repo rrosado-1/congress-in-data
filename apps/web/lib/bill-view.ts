@@ -644,7 +644,8 @@ export function billListState(params: Record<string, string | string[] | undefin
     stage: pickOne(one("stage"), isBillStage, "all"),
     chamber: chamber === "house" || chamber === "senate" ? chamber : "all",
     policy: policy.length <= MAX_POLICY ? policy : "",
-    q: (one("q") ?? "").replace(/\s+/g, " ").trim().slice(0, 100),
+    // A search with nothing searchable left ("*", "%") is no search.
+    q: parseBillSearch(one("q")) ? (one("q") ?? "").replace(/\s+/g, " ").trim().slice(0, 100) : "",
     page: Math.max(1, Math.min(1000, Number.parseInt(one("page") ?? "1", 10) || 1)),
   };
 }

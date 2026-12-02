@@ -427,6 +427,9 @@ describe("the bills list", () => {
     expect(billsHref(s, { type: "all", stage: "all", chamber: "all", policy: "", q: "" }, 119)).toBe("/bills");
     expect(billsHref(billListState({}, 119), { congress: 119 }, 120)).toBe("/bills?congress=119");
     expect(isUnfiltered(billListState({ page: "2" }, 119))).toBe(true);
+    // Nothing searchable left: no search, so no "match" count.
+    expect(billListState({ q: " * %% " }, 119).q).toBe("");
+    expect(isUnfiltered(billListState({ q: "*" }, 119))).toBe(true);
     expect(isUnfiltered(s)).toBe(false);
   });
 

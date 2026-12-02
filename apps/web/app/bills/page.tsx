@@ -115,6 +115,10 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
           Bills for the {ordinal(s.congress)} Congress are still loading from Congress.gov. They&apos;ll appear here as the sync reads them;
           meanwhile every roll call is on the <Link href="/votes">votes list</Link>.
         </p>
+      ) : list.bills.length === 0 && s.page > 1 ? (
+        <p className="note" role="status">
+          No more results. <Link href={href({ page: 1 })}>Back to the first page</Link>
+        </p>
       ) : list.bills.length === 0 ? (
         <p className="note" role="status">
           No bills match.{" "}
