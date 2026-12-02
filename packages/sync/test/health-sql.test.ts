@@ -79,6 +79,9 @@ describe("gatherHealth", () => {
     // The backfill failure started 27 hours ago, outside the 24-hour window.
     expect(facts.recentFailures.map((r) => [r.job, r.error])).toEqual([["incremental", "connect ETIMEDOUT"]]);
     expect(facts.stuck.map((r) => [r.job, r.startedAt])).toEqual([["backfill", at(6.5)]]);
+    // The threshold follows the time limit: at 5 minutes the incremental run started 6 minutes ago counts too.
+    const shorter = await gatherHealth(pgliteSql(db), NOW, 5);
+    expect(shorter.stuck.map((r) => r.job)).toEqual(["backfill", "incremental"]);
     expect(facts.nightly).toMatchObject({ job: "nightly", finishedAt: at(1.49), summary: { law_check: { notBecameLaw: 29 } } });
     expect(facts.quarantined).toEqual({ total: 2, exhausted: 1, exhaustedIds: ["h-119-1-314"] });
     expect(facts.databaseSizeBytes).toBeGreaterThan(0);

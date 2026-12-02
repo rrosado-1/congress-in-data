@@ -115,6 +115,18 @@ export function healthReport(jobs: JobStatus[], nowMs: number, hours: number): H
  */
 export type BannerState = { kind: "fresh"; at: string } | { kind: "stale"; at: string } | { kind: "unconfirmed" };
 
+/** While the banner shows, the shortest gap between checks of /api/health. */
+export const RECHECK_MS = 60_000;
+
+/**
+ * Whether the banner should check /api/health again: never in a hidden tab, and at most once a
+ * RECHECK_MS whatever prompts it (the minute timer, the tab coming back into view).
+ */
+export function recheckDue(lastCheckMs: number | null, nowMs: number, hidden: boolean): boolean {
+  if (hidden) return false;
+  return lastCheckMs === null || nowMs - lastCheckMs >= RECHECK_MS;
+}
+
 /**
  * Reads the current last-update time from /api/health, bypassing every cache, and says whether it
  * is stale. The page's own time comes from a cached render, which can be old while the data isn't

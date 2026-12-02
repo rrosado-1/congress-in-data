@@ -13,6 +13,12 @@
  * Like the party statistics, a failure never fails the run: nothing is written, yesterday's data
  * stays, the error is logged and recorded as summary.committees.error, and the next night tries
  * again. Only a clean stop (the run's request budget or time limit) is passed on, as everywhere.
+ *
+ * Congress.gov's lists are the exception: when one fails (any error but a first page's 404 or a
+ * clean stop), the roster is still written, from congress-legislators' files, with the committee
+ * names already stored for the Congress (congress-legislators' names for codes not stored yet).
+ * The error goes in summary.committees.congressGovError, which the health check reports, and
+ * Congress.gov's names wait for the next night.
  * Nothing runs in the 30-minute sync: rosters change rarely.
  */
 import { createHash } from "node:crypto";
@@ -40,7 +46,10 @@ export const MAX_LIST_PAGES = 4;
 const MAX_EXAMPLES = 10;
 
 export interface CommitteeSources {
-  congressGov: CongressGovCommittee[];
+  /** null when a list failed: the store then uses the names it holds (see storeCommittees). */
+  congressGov: CongressGovCommittee[] | null;
+  /** Why, when congressGov is null. */
+  congressGovError: string | null;
   legislators: LegislatorsCommittee[];
   roster: RosterEntry[];
   membershipHash: string;
@@ -138,18 +147,26 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
   const countMismatches: CommitteeSources["countMismatches"] = [];
   const listSkipped: { reason: string; at: string }[] = [];
   let congressGovSkipped = 0;
-  for (const chamber of COMMITTEE_LIST_CHAMBERS) {
-    const list = await readList(api, parsers, congress, chamber);
-    if (list === null) {
-      notListed.push(chamber);
-      continue;
+  let congressGovError: string | null = null;
+  try {
+    for (const chamber of COMMITTEE_LIST_CHAMBERS) {
+      const list = await readList(api, parsers, congress, chamber);
+      if (list === null) {
+        notListed.push(chamber);
+        continue;
+      }
+      const { items, ...stats } = list;
+      congressGov.push(...items);
+      congressGovSkipped += list.skipped;
+      lists[chamber] = stats;
+      if (list.count !== null && list.count !== list.listed) countMismatches.push({ chamber, count: list.count, listed: list.listed });
+      if (list.skipped > 0) listSkipped.push({ reason: `${list.skipped} unreadable`, at: chamber });
     }
-    const { items, ...stats } = list;
-    congressGov.push(...items);
-    congressGovSkipped += list.skipped;
-    lists[chamber] = stats;
-    if (list.count !== null && list.count !== list.listed) countMismatches.push({ chamber, count: list.count, listed: list.listed });
-    if (list.skipped > 0) listSkipped.push({ reason: `${list.skipped} unreadable`, at: chamber });
+  } catch (error) {
+    // The run's budget or time ran out: stop, as everywhere. Any other failure leaves the names to
+    // the next night, and the roster from congress-legislators is still written.
+    if (error instanceof RunStoppedError) throw error;
+    congressGovError = error instanceof Error ? error.message : String(error);
   }
   const examples = [
     ...listSkipped.map((s) => ({ file: "congress_gov", ...s })),
@@ -158,7 +175,8 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
     ...membership.notes.map((s) => ({ file: "membership", ...s })),
   ].slice(0, MAX_EXAMPLES);
   return {
-    congressGov,
+    congressGov: congressGovError === null ? congressGov : null,
+    congressGovError,
     legislators: legislators.items,
     roster: membership.items,
     membershipHash: createHash("sha256").update(membershipText).digest("hex"),
@@ -214,11 +232,15 @@ export async function runCommittees(ctx: JobContext, options: CommitteesRunOptio
       roster: sources.roster,
       membershipHash: sources.membershipHash,
     });
+    if (sources.congressGovError !== null) {
+      log("warn", "Congress.gov's committee list failed; the roster was written with the stored names", { error: sources.congressGovError });
+    }
     const tags = committeeTags(result);
     for (const tag of tags) ctx.changedTags.add(tag);
     const { rosterChangedCommittees, rosterChangedMembers, changedCommittees, ...rest } = result;
     ctx.summary.committees = {
       ...rest,
+      ...(sources.congressGovError !== null ? { congressGovError: sources.congressGovError } : {}),
       changedCommittees: changedCommittees.length,
       changedCommitteeCodes: changedCommittees.slice(0, 20),
       rosterChangedCommittees: rosterChangedCommittees.length,

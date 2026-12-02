@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cell,
   DEFAULT_MAX_UNSTAGED_BILLS,
+  DEFAULT_STUCK_AFTER_MINUTES,
   evaluateHealth,
   healthOptions,
   nightlySectionErrors,
@@ -45,13 +46,14 @@ const healthy = (): HealthFacts => ({
   unstagedBills: 0,
   newReports: 0,
 });
-const OPTIONS: HealthOptions = { incrementalMaxHours: 2, maxUnstagedBills: 100, sizeLimitBytes: 430 * 1024 * 1024 };
+const OPTIONS: HealthOptions = { incrementalMaxHours: 2, maxUnstagedBills: 100, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 };
 const byCheck = (results: CheckResult[]) => Object.fromEntries(results.map((r) => [r.check, r]));
 const problems = (facts: HealthFacts, options = OPTIONS) => evaluateHealth(facts, options).filter((r) => r.status === "problem").map((r) => r.check);
 
 describe("healthOptions", () => {
-  it("defaults: 2 hours, 100 bills, the backfill's 430 MB", () => {
-    expect(healthOptions({})).toEqual({ incrementalMaxHours: 2, maxUnstagedBills: DEFAULT_MAX_UNSTAGED_BILLS, sizeLimitBytes: 430 * 1024 * 1024 });
+  it("defaults: 2 hours, 100 bills, the backfill's 430 MB, the runs' 330 minutes plus 30", () => {
+    expect(healthOptions({})).toEqual({ incrementalMaxHours: 2, maxUnstagedBills: DEFAULT_MAX_UNSTAGED_BILLS, sizeLimitBytes: 430 * 1024 * 1024, stuckAfterMinutes: 360 });
+    expect(DEFAULT_STUCK_AFTER_MINUTES).toBe(360);
     expect(DEFAULT_MAX_UNSTAGED_BILLS).toBe(100);
   });
   it("reads the repository variables, and ignores values that aren't numbers", () => {
@@ -59,10 +61,16 @@ describe("healthOptions", () => {
       incrementalMaxHours: 6,
       maxUnstagedBills: 5000,
       sizeLimitBytes: 400 * 1024 * 1024,
+      stuckAfterMinutes: 360,
     });
     expect(healthOptions({ HEALTH_MAX_UNSTAGED_BILLS: "0" }).maxUnstagedBills).toBe(0);
     expect(healthOptions({ HEALTH_INCREMENTAL_MAX_HOURS: "0", HEALTH_MAX_UNSTAGED_BILLS: "-1" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 100 });
     expect(healthOptions({ HEALTH_MAX_UNSTAGED_BILLS: "lots", HEALTH_INCREMENTAL_MAX_HOURS: "" })).toMatchObject({ incrementalMaxHours: 2, maxUnstagedBills: 100 });
+  });
+  it("puts the stuck-run threshold 30 minutes past the runs' own time limit", () => {
+    expect(healthOptions({ SYNC_TIME_LIMIT_MINUTES: "120" }).stuckAfterMinutes).toBe(150);
+    expect(healthOptions({ SYNC_TIME_LIMIT_MINUTES: "0" }).stuckAfterMinutes).toBe(360);
+    expect(healthOptions({ SYNC_TIME_LIMIT_MINUTES: "soon" }).stuckAfterMinutes).toBe(360);
   });
 });
 
@@ -119,7 +127,13 @@ describe("evaluateHealth", () => {
     expect(byCheck(evaluateHealth(f, OPTIONS))["Incremental sync is recent"]!.detail).toBe("no incremental run has ever succeeded");
   });
 
-  it("fails on a run still running after 6 hours", () => {
+  it("says the threshold it used when nothing is stuck", () => {
+    expect(byCheck(evaluateHealth(healthy(), OPTIONS))["Runs stuck running"]!.detail).toBe("none running over 6 hours");
+    expect(byCheck(evaluateHealth(healthy(), { ...OPTIONS, stuckAfterMinutes: 150 }))["Runs stuck running"]!.detail).toBe("none running over 2.5 hours");
+    expect(byCheck(evaluateHealth(healthy(), { ...OPTIONS, stuckAfterMinutes: 45 }))["Runs stuck running"]!.detail).toBe("none running over 45 minutes");
+  });
+
+  it("fails on a run still running past the threshold", () => {
     const f = healthy();
     f.stuck = [run(7, "backfill", "running", 6.5, null)];
     const r = byCheck(evaluateHealth(f, OPTIONS))["Runs stuck running"]!;
@@ -200,6 +214,15 @@ describe("nightlySectionErrors", () => {
       "law_check: HTTP 429",
       "bill_status: 2 bills failed to recompute",
     ]);
+  });
+  it("reports a Congress.gov failure the committee step worked around, and a roster written past the gate's cutoff", () => {
+    expect(nightlySectionErrors({ committees: { congress: 119, namesFrom: "stored", congressGovError: "HTTP 500 for /committee/119/house\nstack", roster: { written: true } } })).toEqual([
+      "committees: Congress.gov's list failed, stored names kept (HTTP 500 for /committee/119/house)",
+    ]);
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, warning: "gate_cutoff_passed", endedAtChangeover: 3 } } })).toEqual([
+      "committees: the new Congress's first roster was written past the March 1 cutoff with 3 members who left at the changeover left out; check congress-legislators' file",
+    ]);
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: false, reason: "roster_not_published", endedAtChangeover: 3 } } })).toEqual([]);
   });
   it("reports laws stored at another stage than Became law (29 on Dec 2, from the unstaged bills)", () => {
     expect(nightlySectionErrors({ law_check: { listed: 151, notBecameLaw: 29 } })).toEqual(["law_check: 29 laws stored at another stage than Became law"]);

@@ -5,7 +5,7 @@
 import { stageText } from "./bill-view";
 import type { BillListRow } from "./bills";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "./format";
-import { STATE_NAMES } from "./states";
+import { memberHeadline } from "./member-stats";
 import { SITE_DESCRIPTION, SITE_NAME } from "./site";
 import type { MemberSummary, VoteRow } from "./votes";
 
@@ -30,17 +30,16 @@ export function voteDescription(v: Pick<VoteRow, "chamber" | "roll_number" | "vo
   return `${chamberName(v.chamber)} roll call ${v.roll_number}, ${mediumDate(v.voted_at)}: ${what}.${result}`;
 }
 
-/** "Democrat, Senator for Vermont. Roll call votes, party statistics, committee seats and sponsored bills." */
-export function memberDescription(member: Pick<MemberSummary, "full_name" | "terms">, today: string): string {
-  const term = [...member.terms].sort((a, b) => b.start_date.localeCompare(a.start_date))[0];
-  if (!term) return `${member.full_name}: roll call votes and sponsored bills.`;
-  const role = term.chamber === "senate" ? "Senator" : "Representative";
-  const place =
-    `${STATE_NAMES[term.state] ?? term.state}` +
-    (term.chamber === "house" && term.district !== null ? (term.district === 0 ? ", at large" : `, district ${term.district}`) : "");
-  const party = term.party === "Independent" && term.caucus ? `Independent, caucusing with the ${term.caucus}s` : term.party;
-  const ended = term.end_date && term.end_date < today ? ` (term ended ${dayDate(term.end_date)})` : "";
-  return `${member.full_name}: ${party}, ${role} for ${place}${ended}. Roll call votes, party statistics, committee seats and sponsored bills.`;
+/**
+ * "Bernard Sanders: Independent, caucusing with the Democrats, Senator for Vermont. Roll call
+ * votes, …". The party and seat are the page heading's (memberHeadline).
+ */
+export function memberDescription(member: Pick<MemberSummary, "full_name" | "terms" | "party_periods">, today: string): string {
+  const h = memberHeadline(member, today);
+  if (!h) return `${member.full_name}: roll call votes and sponsored bills.`;
+  const party = h.party === "Independent" && h.caucus ? `Independent, caucusing with the ${h.caucus}s` : h.party;
+  const ended = h.endedOn ? ` (term ended ${dayDate(h.endedOn)})` : "";
+  return `${member.full_name}: ${party}, ${h.role} for ${h.place}${ended}. Roll call votes, party statistics, committee seats and sponsored bills.`;
 }
 
 export interface CommitteeFacts {
@@ -50,17 +49,24 @@ export interface CommitteeFacts {
   congress: number;
   chair: { label: string; name: string } | null;
   ranking: { label: string; name: string } | null;
+  /** Members on the roster now; 0 when there's no roster for the Congress. */
   members: number;
+  /** Bills referred to the committee itself; null when the counts aren't available. */
+  referred: number | null;
 }
 
-/** "Judiciary Committee: House committee, 119th Congress. Chair: Jim Jordan; Ranking Member: Jamie Raskin. 45 members." */
+/**
+ * "Judiciary Committee: House committee, 119th Congress. Chair: Jim Jordan; Ranking Member: Jamie
+ * Raskin. 45 members. 512 bills referred to it." Each sentence only when the page has the fact.
+ */
 export function committeeDescription(c: CommitteeFacts): string {
   const kind = `${c.chamber === "joint" ? "Joint" : chamberName(c.chamber)} ${c.subcommittee ? "subcommittee" : "committee"}`;
   const leaders = [c.chair, c.ranking].filter((l): l is { label: string; name: string } => !!l).map((l) => `${l.label}: ${l.name}`);
   return [
     `${c.name}: ${kind}, ${ordinal(c.congress)} Congress.`,
     leaders.length > 0 ? `${leaders.join("; ")}.` : null,
-    c.members > 0 ? `${c.members} ${c.members === 1 ? "member" : "members"}, with bills referred to it.` : "Members and bills referred to it.",
+    c.members > 0 ? `${c.members.toLocaleString("en-US")} ${c.members === 1 ? "member" : "members"}.` : null,
+    c.referred ? `${c.referred.toLocaleString("en-US")} ${c.referred === 1 ? "bill" : "bills"} referred to it.` : null,
   ]
     .filter(Boolean)
     .join(" ");

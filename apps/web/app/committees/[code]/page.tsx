@@ -51,7 +51,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const facts = committeeFacts(parsed.code, detail, pickCongress(query.congress));
   return pageMetadata({
     title: detail.here?.name ?? detail.record?.name ?? "Committee",
-    description: facts ? committeeDescription(facts) : `${detail.record?.name ?? "This committee"}: members and bills referred to it.`,
+    description: facts ? committeeDescription(facts) : `${detail.record?.name ?? `Committee ${parsed.code.toUpperCase()}`}: its members and the bills referred to it.`,
     path: `/committees/${parsed.code}`,
     query,
   });
@@ -73,6 +73,7 @@ function committeeFacts(code: string, d: CommitteeDetail, congress: number): Com
     chair: d.here ? leader(leaders.chair) : null,
     ranking: d.here ? leader(leaders.ranking) : null,
     members: d.here ? roster.filter((m) => m.running).length : 0,
+    referred: d.here && d.counts ? (d.counts.get(code)?.referred ?? 0) : null,
   };
 }
 

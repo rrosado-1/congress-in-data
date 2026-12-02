@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { stampTime } from "@/lib/format";
-import { confirmStale, isStale, type BannerState } from "@/lib/sync-status";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { stampTime } from "@/lib/stamp-time";
+import { confirmStale, isStale, RECHECK_MS, recheckDue, type BannerState } from "@/lib/sync-status";
 
 /** Re-checks once a minute, and when the tab comes back into view. */
 function subscribe(onChange: () => void): () => void {
@@ -25,6 +25,10 @@ function subscribe(onChange: () => void): () => void {
  * notice with no time. A fresh time from the check replaces `at`, so the banner reappears only once
  * that time goes stale as well.
  *
+ * While the time looks stale (the banner shows, or a check is due), the check runs again on the
+ * minute and when the tab comes back into view, at most once a minute and never in a hidden tab,
+ * so the banner clears once syncs resume without a reload.
+ *
  * The server, and the browser's first render while hydrating, always render nothing
  * (getServerSnapshot), so the markup matches; with fresh data no check is made.
  */
@@ -39,18 +43,30 @@ export function StaleBanner({ at, hours }: { at: string | null; hours: number })
     () => false,
   );
 
+  const lastCheck = useRef<number | null>(null);
+
   useEffect(() => {
     if (!looksStale) return;
     let live = true;
-    void confirmStale(fetch, Date.now(), hours).then((state) => {
-      if (!live) return;
-      // A fresh time from the check replaces the page's own, which ends this check until it, too,
-      // goes stale (then the browser checks again).
-      if (state.kind === "fresh") setCheckedAt(state.at);
-      setResult(state);
-    });
+    const check = () => {
+      const now = Date.now();
+      if (!recheckDue(lastCheck.current, now, document.visibilityState === "hidden")) return;
+      lastCheck.current = now;
+      void confirmStale(fetch, now, hours).then((state) => {
+        if (!live) return;
+        // A fresh time from the check replaces the page's own, which ends these checks until it,
+        // too, goes stale (then the browser checks again).
+        if (state.kind === "fresh") setCheckedAt(state.at);
+        setResult(state);
+      });
+    };
+    check();
+    const timer = setInterval(check, RECHECK_MS);
+    document.addEventListener("visibilitychange", check);
     return () => {
       live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
     };
   }, [looksStale, hours]);
 

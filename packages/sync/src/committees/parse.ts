@@ -103,6 +103,15 @@ export function normalizeTitle(raw: string): CommitteeTitle | null {
   return null;
 }
 
+/**
+ * A Congress.gov name with a repeated last word collapsed: the Senate list of Dec 2, 2026 names
+ * ssev10 "Clean Air, Climate, and Nuclear Innovation and Safety Subcommittee Subcommittee", in its
+ * own entry and nested under ssev00. Only the final word, compared ignoring case.
+ */
+export function cleanCommitteeName(name: string): string {
+  return name.replace(/\s+/g, " ").replace(/\b([A-Za-z]+)(?: \1)+$/i, "$1");
+}
+
 /** One page of /committee/{congress}/{chamber}: its listed committees and subcommittees, and those only nested on the page. */
 export function parseCongressGovCommitteeList(doc: unknown): ParsedPage<CongressGovCommittee> {
   if (!isObj(doc) || !Array.isArray(doc.committees)) throw new Error("Congress.gov committee list: no committees array");
@@ -120,8 +129,9 @@ export function parseCongressGovCommitteeList(doc: unknown): ParsedPage<Congress
     if (!code) return skipped.push({ reason: "no systemCode", at });
     const chamber = typeof raw.chamber === "string" ? CONGRESS_GOV_CHAMBERS[raw.chamber] : undefined;
     if (!chamber) return skipped.push({ reason: "unknown chamber", at });
-    const name = text(raw.name);
-    if (!name) return skipped.push({ reason: "no name", at });
+    const rawName = text(raw.name);
+    if (!rawName) return skipped.push({ reason: "no name", at });
+    const name = cleanCommitteeName(rawName);
     let parentCode: string | null = null;
     if (raw.parent !== undefined && raw.parent !== null) {
       parentCode = isObj(raw.parent) ? normalizeCode(raw.parent.systemCode) : null;
@@ -136,7 +146,8 @@ export function parseCongressGovCommitteeList(doc: unknown): ParsedPage<Congress
   const added = new Set<string>();
   for (const { raw, parent, at } of nested) {
     const code = isObj(raw) ? normalizeCode(raw.systemCode) : null;
-    const name = isObj(raw) ? text(raw.name) : null;
+    const rawName = isObj(raw) ? text(raw.name) : null;
+    const name = rawName === null ? null : cleanCommitteeName(rawName);
     if (!code || !name) {
       skipped.push({ reason: "unreadable subcommittee", at });
       continue;

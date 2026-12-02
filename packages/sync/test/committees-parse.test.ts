@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { RequestBudget } from "../src/budget.js";
 import { systemCodeForMembershipKey } from "../src/committees/codes.js";
 import {
+  cleanCommitteeName,
   normalizeTitle,
   parseCongressGovCommitteeList,
   parseLegislatorsCommittees,
@@ -75,6 +76,25 @@ describe("parseCongressGovCommitteeList on the saved pages", () => {
     ].sort());
     // Two Senate appropriations subcommittees are typed Standing, with their parent.
     expect(page.items.find((i) => i.code === "ssap18")).toMatchObject({ type: "Standing", parentCode: "ssap00" });
+  });
+
+  it("collapses the doubled word in ssev10's name, listed and nested", () => {
+    const page = parseCongressGovCommitteeList(load("committee-119-senate.json"));
+    expect(raw("committee-119-senate.json")).toContain("Safety Subcommittee Subcommittee");
+    expect(page.items.find((i) => i.code === "ssev10")?.name).toBe("Clean Air, Climate, and Nuclear Innovation and Safety Subcommittee");
+    expect(page.items.filter((i) => /\b(\w+) \1$/i.test(i.name))).toEqual([]);
+    // Nested only, too.
+    const nested = parseCongressGovCommitteeList({
+      committees: [{ chamber: "Senate", name: "Parent Committee", systemCode: "zzev00", subcommittees: [{ name: "Child Subcommittee  subcommittee", systemCode: "zzev10" }] }],
+    });
+    expect(nested.items.map((i) => i.name)).toEqual(["Parent Committee", "Child Subcommittee"]);
+  });
+
+  it("collapses only a repeated last word", () => {
+    expect(cleanCommitteeName("Courts Subcommittee Subcommittee Subcommittee")).toBe("Courts Subcommittee");
+    expect(cleanCommitteeName("Judiciary Committee")).toBe("Judiciary Committee");
+    expect(cleanCommitteeName("Ways and Means and Means Committee")).toBe("Ways and Means and Means Committee");
+    expect(cleanCommitteeName("Task Force on Force")).toBe("Task Force on Force");
   });
 
   it("reads the joint list: three codes for the Joint Economic Committee", () => {

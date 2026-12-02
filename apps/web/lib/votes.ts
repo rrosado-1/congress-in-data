@@ -1,3 +1,4 @@
+import type { PeriodRow } from "./bill-view";
 import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
 import { sortGroups, type CandidateTotal, type ElectionChoice, type PartyTally, type Position } from "./vote-math";
 
@@ -151,6 +152,8 @@ export interface MemberSummary {
   /** A bill sync's placeholder for a member congress-legislators doesn't list yet. */
   is_stub?: boolean | null;
   terms: { chamber: string; state: string; district: number | null; party: string; caucus: string | null; start_date: string; end_date: string | null }[];
+  /** Dated party periods from congress-legislators (a switch mid-term); empty for most members. */
+  party_periods?: PeriodRow[] | null;
 }
 
 export interface MemberVote {
@@ -165,7 +168,7 @@ export async function getMember(bioguide: string): Promise<{ member: MemberSumma
   if (!db) return undefined;
   const { data: member, error } = await db
     .from("members")
-    .select("bioguide_id, full_name, first_name, last_name, is_stub, terms(chamber, state, district, party, caucus, start_date, end_date)")
+    .select("bioguide_id, full_name, first_name, last_name, is_stub, terms(chamber, state, district, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus)")
     .eq("bioguide_id", bioguide)
     .maybeSingle();
   if (error) throw new Error(`member ${bioguide}: ${error.message}`);

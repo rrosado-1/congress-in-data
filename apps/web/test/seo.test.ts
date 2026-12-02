@@ -192,6 +192,21 @@ describe("memberDescription", () => {
     );
   });
 
+  it("takes the party from a dated party period, as the page heading does, so a switch mid-term shows", () => {
+    const switched = {
+      full_name: "A B",
+      terms: [{ ...term, chamber: "senate", state: "AZ", district: null, start_date: "2019-01-03", end_date: "2025-01-03" }],
+      party_periods: [
+        { start_date: "2019-01-03", end_date: "2022-12-08", party: "Democrat", caucus: null },
+        { start_date: "2022-12-09", end_date: "2025-01-03", party: "Independent", caucus: "Democrat" },
+      ],
+    };
+    expect(memberDescription(switched, "2023-06-01")).toContain("A B: Independent, caucusing with the Democrats, Senator for Arizona.");
+    expect(memberDescription(switched, "2022-06-01")).toContain("A B: Democrat, Senator for Arizona.");
+    // After the term, the party on its last day.
+    expect(memberDescription(switched, "2026-01-01")).toContain("A B: Independent, caucusing with the Democrats, Senator for Arizona (term ended Jan 3, 2025).");
+  });
+
   it("copes with a member with no terms", () => {
     expect(memberDescription({ full_name: "A B", terms: [] }, "2025-06-01")).toBe("A B: roll call votes and sponsored bills.");
   });
@@ -208,14 +223,16 @@ describe("committeeDescription", () => {
         chair: { label: "Chair", name: "Jim Jordan" },
         ranking: { label: "Ranking Member", name: "Jamie Raskin" },
         members: 45,
+        referred: 1234,
       }),
-    ).toBe("Committee on the Judiciary: House committee, 119th Congress. Chair: Jim Jordan; Ranking Member: Jamie Raskin. 45 members, with bills referred to it.");
+    ).toBe("Committee on the Judiciary: House committee, 119th Congress. Chair: Jim Jordan; Ranking Member: Jamie Raskin. 45 members. 1,234 bills referred to it.");
   });
 
-  it("handles a joint subcommittee with no roster", () => {
-    expect(committeeDescription({ name: "X", chamber: "joint", subcommittee: true, congress: 118, chair: null, ranking: null, members: 0 })).toBe(
-      "X: Joint subcommittee, 118th Congress. Members and bills referred to it.",
-    );
+  it("says only what's known: no roster, no counts, no bills", () => {
+    const bare = { name: "X", chamber: "joint" as const, subcommittee: true, congress: 118, chair: null, ranking: null, members: 0, referred: null };
+    expect(committeeDescription(bare)).toBe("X: Joint subcommittee, 118th Congress.");
+    expect(committeeDescription({ ...bare, referred: 0 })).toBe("X: Joint subcommittee, 118th Congress.");
+    expect(committeeDescription({ ...bare, members: 1, referred: 1 })).toBe("X: Joint subcommittee, 118th Congress. 1 member. 1 bill referred to it.");
   });
 });
 

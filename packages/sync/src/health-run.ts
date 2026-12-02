@@ -32,7 +32,7 @@ export async function runHealth(env: NodeJS.ProcessEnv, deps: HealthRunDeps = {}
 
   const sql = (deps.connect ?? connect)(url);
   try {
-    const facts = await sql.begin("read only", (tx) => gatherHealth(tx as unknown as Queryable, now));
+    const facts = await sql.begin("read only", (tx) => gatherHealth(tx as unknown as Queryable, now, options.stuckAfterMinutes));
     const results = evaluateHealth(facts, options);
     const markdown = renderSummary(results, facts.checkedAt);
     write(markdown);

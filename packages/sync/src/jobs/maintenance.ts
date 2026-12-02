@@ -5,6 +5,9 @@
  *  - VACUUM FULL raw_payloads: the table is rewritten often, and its dead rows count toward the
  *    free plan's 500 MB (15 MB on disk for 1.2 MB of content on Dec 2, 2026). It locks the table
  *    while it runs; visitors can't read raw_payloads, and a sync waits for it.
+ *  - VACUUM FULL committee_members: rewrites the table so the fillfactor its migration sets
+ *    (70, room for the nightly last_seen updates to be HOT) applies to the existing pages too. The
+ *    table is small (about 4,000 rows a Congress); the committee pages wait for it, briefly.
  *  - REINDEX INDEX CONCURRENTLY on member_votes' two indexes (member_votes_pkey and
  *    member_votes_member_idx): they bloated during the vote backfill. Concurrently, so the site's
  *    reads of member_votes (vote and member pages) aren't blocked. Each index is named rather than
@@ -27,6 +30,7 @@ export const MEMBER_VOTES_INDEXES = ["member_votes_pkey", "member_votes_member_i
 
 export const MAINTENANCE_STATEMENTS = [
   "vacuum full raw_payloads",
+  "vacuum full committee_members",
   ...MEMBER_VOTES_INDEXES.map((name) => `reindex index concurrently public.${name}`),
 ] as const;
 export const LOCK_TIMEOUT = "30s";

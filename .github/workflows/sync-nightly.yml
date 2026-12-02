@@ -22,11 +22,12 @@ jobs:
       command: nightly
     secrets: inherit
 
-  # After the night's sync, whatever its outcome: the health check (see Sync health). It runs
-  # while syncing is on, so a repository with syncing switched off doesn't turn red every night.
+  # After the night's sync, whether it succeeded or failed: the health check (see Sync health).
+  # Not after a cancelled run (!cancelled() rather than always()), and only while syncing is on,
+  # so a repository with syncing switched off doesn't turn red every night.
   health:
     needs: sync
-    if: always() && vars.SYNC_ENABLED == 'true'
+    if: ${{ !cancelled() && vars.SYNC_ENABLED == 'true' }}
     uses: ./.github/workflows/_health.yml
     secrets:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

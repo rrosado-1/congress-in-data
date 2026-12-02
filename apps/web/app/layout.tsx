@@ -6,7 +6,7 @@ import { ReportForm } from "@/components/ReportForm";
 import { StaleBanner } from "@/components/StaleBanner";
 import { staleAfterHours } from "@/lib/sync-status";
 import { lastSynced } from "@/lib/votes";
-import { indexable, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
+import { indexable, OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -18,8 +18,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
   description: SITE_DESCRIPTION,
-  openGraph: { type: "website", siteName: SITE_NAME, locale: "en_US", title: SITE_NAME, description: SITE_DESCRIPTION },
-  twitter: { card: "summary_large_image" },
+  // The image too: a page whose metadata sets only a title (a "not ready" or fallback state)
+  // inherits these, and Next.js leaves the file-based image off once any Open Graph field is set.
+  openGraph: { type: "website", siteName: SITE_NAME, locale: "en_US", title: SITE_NAME, description: SITE_DESCRIPTION, images: [OG_IMAGE] },
+  twitter: { card: "summary_large_image", images: [OG_IMAGE] },
   // Preview and development deployments stay out of search results; production is unchanged.
   ...(indexable() ? {} : { robots: { index: false, follow: false } }),
 };

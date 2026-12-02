@@ -118,9 +118,10 @@ describe("source probes (sync check)", () => {
 });
 
 describe("maintenance", () => {
-  it("rebuilds member_votes' two indexes by name, never the whole table (and its TOAST index)", () => {
+  it("rewrites raw_payloads and committee_members, and rebuilds member_votes' two indexes by name, never the whole table (and its TOAST index)", () => {
     expect(MAINTENANCE_STATEMENTS).toEqual([
       "vacuum full raw_payloads",
+      "vacuum full committee_members",
       "reindex index concurrently public.member_votes_pkey",
       "reindex index concurrently public.member_votes_member_idx",
     ]);

@@ -12,6 +12,7 @@ import {
   affiliationDay,
   caucusLabel,
   count,
+  memberHeadline,
   memberHref,
   memberStatBlocks,
   missedNote,
@@ -21,7 +22,6 @@ import {
   type StatBlock,
 } from "@/lib/member-stats";
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
-import { STATE_NAMES } from "@/lib/states";
 import { groupName, POSITION_LABEL } from "@/lib/vote-math";
 import { getMember, lastSynced } from "@/lib/votes";
 import { JsonLd } from "@/components/JsonLd";
@@ -66,13 +66,9 @@ export default async function MemberPage({ params, searchParams }: { params: Par
     getMemberBills(bioguide),
     getMemberCommittees(bioguide, congress),
   ]);
-  const term = member.terms[0];
-  const place = term
-    ? `${term.chamber === "senate" ? "Senator" : "Representative"} for ${STATE_NAMES[term.state] ?? term.state}${
-        term.chamber === "house" && term.district !== null ? (term.district === 0 ? ", at large" : `, district ${term.district}`) : ""
-      }`
-    : "";
-  const party = term ? (term.party === "Independent" && term.caucus ? `Independent, caucuses with the ${term.caucus}s*` : term.party) : "";
+  const headline = memberHeadline(member, now.toISOString().slice(0, 10));
+  const place = headline ? `${headline.role} for ${headline.place}` : "";
+  const party = headline ? (headline.party === "Independent" && headline.caucus ? `Independent, caucuses with the ${headline.caucus}s*` : headline.party) : "";
   const marked = stats?.state === "ok" ? stats.marked : new Map();
   const hasNominations = stats?.state === "ok" && stats.unity.some((r) => r.nomination);
 
@@ -93,7 +89,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
       <h1>{member.full_name}</h1>
       <p className="lede">
         {[party, place].filter(Boolean).join(" · ")}
-        {term?.end_date && term.end_date < new Date().toISOString().slice(0, 10) ? ` · Term ended ${shortDate(term.end_date + "T12:00:00Z")}, ${term.end_date.slice(0, 4)}` : null}
+        {headline?.endedOn ? ` · Term ended ${shortDate(headline.endedOn + "T12:00:00Z")}, ${headline.endedOn.slice(0, 4)}` : null}
       </p>
       <p className="note">
         Member ID {member.bioguide_id} ·{" "}
