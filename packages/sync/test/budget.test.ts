@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BudgetExhaustedError, RequestBudget, type RequestLedger } from "../src/budget.js";
-import { RunGuard, guardLimits } from "../src/guard.js";
+import { BudgetExhaustedError, RequestBudget, RunStoppedError, type RequestLedger } from "../src/budget.js";
+import { RunGuard, guardLimits, positiveLimit } from "../src/guard.js";
 import { JOB_QUOTAS, requestLimit } from "../src/ledger.js";
 
 const HOUR = 3_600_000;
@@ -127,16 +127,34 @@ describe("RequestBudget with the shared ledger", () => {
     expect(c.sleeps).toEqual([]);
   });
 
-  it("keeps jobs that run side by side under the total", async () => {
+  // The fake ledger grants atomically, so this checks the caps, not a race. Atomicity under
+  // concurrent clients is tested against Postgres by supabase/tests/api_requests_concurrency.sh.
+  it("holds two jobs on one ledger to their own shares and to the total", async () => {
     const c = clock();
     const ledger = new FakeLedger(c.now);
     const backfill = new RequestBudget(10_000, { ledger, job: "backfill", hourlyCap: 3_500, totalCap: 4_000, whenHourSpent: "stop", now: c.now });
     const incremental = new RequestBudget(10_000, { ledger, job: "incremental", hourlyCap: 1_400, totalCap: 4_000, whenHourSpent: "stop", now: c.now });
-    // Interleave the two, the way concurrent runs would.
     const results = await Promise.all([spend(backfill, 5_000), spend(incremental, 5_000)]);
     expect(results[0]).toBeLessThanOrEqual(3_500);
     expect(results[1]).toBeLessThanOrEqual(1_400);
     expect(results[0] + results[1]).toBe(4_000);
+  });
+
+  it("stops at the deadline even after a wait that ended just short of it", async () => {
+    const c = clock(Date.UTC(2026, 11, 3, 10, 50, 0));
+    const ledger = new FakeLedger(c.now);
+    // The wait ends at 11:00:05; the deadline is a minute later.
+    const deadline = Date.UTC(2026, 11, 3, 11, 1, 5);
+    const budget = new RequestBudget(10_000, { ledger, job: "backfill", hourlyCap: 100, whenHourSpent: "wait", deadline, now: c.now, sleep: c.sleep });
+    expect(await spend(budget, 110)).toBe(110);
+    expect(c.sleeps).toHaveLength(1);
+    expect(c.now()).toBeLessThan(deadline);
+    await budget.take(); // still inside the run's time, from the pool granted after the wait
+    c.advance(60_000);
+    const error = await budget.take().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RunStoppedError);
+    expect(error).toMatchObject({ reason: "time_limit" });
+    expect(budget.requestsUsed).toBe(111);
   });
 
   it("shares one chunk between concurrent callers", async () => {
@@ -205,5 +223,13 @@ describe("RunGuard", () => {
     expect(guardLimits({}, 0)).toEqual({ sizeLimitBytes: 430 * MB, deadline: 330 * 60_000 });
     expect(guardLimits({ SYNC_SIZE_LIMIT_MB: "100", SYNC_TIME_LIMIT_MINUTES: "10" }, 5)).toEqual({ sizeLimitBytes: 100 * MB, deadline: 5 + 600_000 });
     expect(guardLimits({ SYNC_SIZE_LIMIT_MB: "-1" }, 0).sizeLimitBytes).toBe(430 * MB);
+  });
+
+  it("treats anything but a plain positive number as unset, like the workflow's resume check", () => {
+    for (const raw of [undefined, "", " ", "0", "0.0", "-1", "-0.5", "abc", "1e3", "2 50", "430MB", "Infinity", "0x10"]) {
+      expect(positiveLimit(raw, 430)).toBe(430);
+    }
+    expect(positiveLimit("100", 430)).toBe(100);
+    expect(positiveLimit(" 250.5 ", 430)).toBe(250.5);
   });
 });

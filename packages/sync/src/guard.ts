@@ -61,12 +61,21 @@ export class RunGuard {
   }
 }
 
+/**
+ * A limit from the environment: a plain positive decimal ("430", "0.5"), else the default.
+ * The backfill workflow's resume check applies the same rule to SYNC_SIZE_LIMIT_MB in bash,
+ * so both sides agree on the limit (keep them in step).
+ */
+export function positiveLimit(raw: string | undefined, fallback: number): number {
+  const text = (raw ?? "").trim();
+  if (!/^[0-9]+(\.[0-9]+)?$/.test(text)) return fallback;
+  const value = Number(text);
+  return value > 0 ? value : fallback;
+}
+
 /** Reads SYNC_SIZE_LIMIT_MB and SYNC_TIME_LIMIT_MINUTES, falling back to the defaults above. */
 export function guardLimits(source: NodeJS.ProcessEnv, startedAt: number): { sizeLimitBytes: number; deadline: number } {
-  const positive = (name: string, fallback: number) => {
-    const value = Number(source[name]);
-    return Number.isFinite(value) && value > 0 ? value : fallback;
-  };
+  const positive = (name: string, fallback: number) => positiveLimit(source[name], fallback);
   return {
     sizeLimitBytes: Math.round(positive("SYNC_SIZE_LIMIT_MB", DEFAULT_SIZE_LIMIT_MB) * MB),
     deadline: startedAt + positive("SYNC_TIME_LIMIT_MINUTES", DEFAULT_TIME_LIMIT_MINUTES) * 60_000,

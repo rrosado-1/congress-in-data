@@ -67,6 +67,19 @@ begin
   insert into sync_runs (job, started_at, finished_at, status, stop_reason) values ('backfill', now() - interval '1 hour', now() - interval '50 minutes', 'partial', 'hourly_quota');
   if not backfill_pending(1e12::bigint) then raise exception 'hourly_quota stop should be pending'; end if;
 
+  -- ... and neither does one failStaleRuns() has since marked failed as abandoned ...
+  update sync_runs set status = 'failed', finished_at = now(), error = 'abandoned: still marked running 7 hours after it started'
+    where status = 'running';
+  insert into sync_runs (job, started_at, finished_at, status, error)
+    values ('backfill', now() - interval '20 minutes', now(), 'failed', 'abandoned: still marked running 7 hours after it started');
+  if not backfill_pending(1e12::bigint) then raise exception 'a run marked abandoned must not end the resume chain'; end if;
+
+  -- ... but a run that really failed does: it needs a look before anything resumes.
+  insert into sync_runs (job, started_at, finished_at, status, error)
+    values ('backfill', now() - interval '15 minutes', now(), 'failed', 'connection reset');
+  if backfill_pending(1e12::bigint) then raise exception 'a failed backfill: nothing pending'; end if;
+  delete from sync_runs where error = 'connection reset';
+
   -- ... but one running now means nothing to resume.
   insert into sync_runs (job, started_at, status) values ('backfill', now() - interval '10 minutes', 'running');
   if backfill_pending(1e12::bigint) then raise exception 'a running backfill: nothing pending'; end if;
@@ -82,39 +95,32 @@ begin
   if not backfill_pending(1e12::bigint) then raise exception 'size_limit stop under the limit should be pending'; end if;
 end $$;
 
--- Visitors can't call any of it.
+-- Visitors can't call or read any of it. Checked with the privilege functions rather than by
+-- calling as anon: a call can fail inside the function (anon can't touch api_requests) even when
+-- EXECUTE was wrongly granted, which would hide a missing revoke.
+do $$
+declare
+  r text;
+  f text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    foreach f in array array['take_api_requests(text, int, int, int)', 'database_size_bytes()', 'backfill_pending(bigint)'] loop
+      if has_function_privilege(r, f, 'execute') then raise exception '% can execute %', r, f; end if;
+    end loop;
+    if has_table_privilege(r, 'api_requests', 'select, insert, update, delete') then raise exception '% has access to api_requests', r; end if;
+    if has_column_privilege(r, 'sync_runs', 'stop_reason', 'select') then raise exception '% can read sync_runs.stop_reason', r; end if;
+    if has_column_privilege(r, 'sync_runs', 'summary', 'select') then raise exception '% can read sync_runs.summary', r; end if;
+    -- The site's freshness stamps still work.
+    if not has_column_privilege(r, 'sync_runs', 'finished_at', 'select') then raise exception '% lost sync_runs.finished_at', r; end if;
+  end loop;
+end $$;
+
+-- And, as anon, the table itself is out of reach.
 set local role anon;
-do $$
-begin
-  perform take_api_requests('x', 1, 1, 1);
-  raise exception 'anon could call take_api_requests';
-exception when insufficient_privilege then null;
-end $$;
-do $$
-begin
-  perform database_size_bytes();
-  raise exception 'anon could call database_size_bytes';
-exception when insufficient_privilege then null;
-end $$;
-do $$
-begin
-  perform backfill_pending(1);
-  raise exception 'anon could call backfill_pending';
-exception when insufficient_privilege then null;
-end $$;
 do $$
 begin
   perform 1 from api_requests;
   raise exception 'anon could read api_requests';
-exception when insufficient_privilege then null;
-end $$;
-reset role;
-
-set local role authenticated;
-do $$
-begin
-  perform take_api_requests('x', 1, 1, 1);
-  raise exception 'authenticated could call take_api_requests';
 exception when insufficient_privilege then null;
 end $$;
 reset role;

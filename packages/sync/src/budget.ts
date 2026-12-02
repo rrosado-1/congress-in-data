@@ -118,6 +118,11 @@ export class RequestBudget {
     const chunk = Math.max(1, shared.chunk ?? DEFAULT_CHUNK);
 
     for (;;) {
+      // Checked per request, not only before a wait: a wait can end just short of the deadline,
+      // and the next batch checkpoint may be a whole session away.
+      if (shared.deadline !== undefined && now() >= shared.deadline) {
+        throw new RunStoppedError("time_limit", "stopped at the run's time limit; the next run resumes");
+      }
       const hour = Math.floor(now() / HOUR_MS);
       if (hour !== this.poolHour) {
         // A grant counts toward the hour it was made in; don't carry it into the next one.

@@ -4,14 +4,14 @@
  * Exit codes: 0 success, or a clean early stop (request budget, hourly quota, time or size
  * limit: the run ends as 'partial'); 1 failure.
  */
-import { RunStoppedError, type StopReason } from "./budget.js";
 import { connect } from "./db.js";
 import { MissingEnvError, readEnv } from "./env.js";
 import { guardLimits, databaseSizeBytes, RunGuard } from "./guard.js";
 import { HOURLY_TOTAL, JOB_QUOTAS, requestLimit, sqlLedger } from "./ledger.js";
 import { log } from "./log.js";
 import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
-import { finishRun, startRun, type JobName, type RunStatus } from "./sync-runs.js";
+import { runOutcome } from "./outcome.js";
+import { finishRun, startRun, type JobName } from "./sync-runs.js";
 import { runBackfill } from "./jobs/backfill.js";
 import { runCheck } from "./jobs/check.js";
 import { createJobContext, type JobContext } from "./jobs/context.js";
@@ -54,8 +54,13 @@ async function main(argv: string[]): Promise<number> {
       return (await runCheck(ctx)) ? 0 : 1;
     }
     if (command === "maintenance") {
-      await runMaintenance(sql);
-      return 0;
+      try {
+        await runMaintenance(sql);
+        return 0;
+      } catch (caught) {
+        log("error", "maintenance: failed", { error: caught instanceof Error ? caught.message : String(caught) });
+        return 1;
+      }
     }
 
     const job = command as JobName;
@@ -75,23 +80,14 @@ async function main(argv: string[]): Promise<number> {
     const run = await startRun(sql, job);
     log("info", `${job}: started`, { run: run.id, requestLimit: ctx.budget.limit, hourlyCap: quota.hourlyCap });
 
-    let status: RunStatus;
-    let stopReason: StopReason | undefined;
-    let error: string | undefined;
     let cursor: unknown;
+    let thrown: unknown;
     try {
       ({ cursor } = await jobs[job](ctx));
-      const spent = ctx.budget.remaining === 0;
-      status = spent || ctx.fetchFailures.length > 0 ? "partial" : "succeeded";
-      if (spent) stopReason = "request_budget";
-      if (ctx.fetchFailures.length > 0) error = `skipped after repeated errors: ${ctx.fetchFailures.slice(0, 20).join(", ")}`;
     } catch (caught) {
-      error = caught instanceof Error ? caught.message : String(caught);
-      if (caught instanceof RunStoppedError) {
-        status = "partial";
-        stopReason = caught.reason;
-      } else status = "failed";
+      thrown = caught ?? new Error("job threw without an error");
     }
+    const { status, stopReason, error } = runOutcome({ thrown, budgetRemaining: ctx.budget.remaining, fetchFailures: ctx.fetchFailures });
 
     if (guard.lastSizeBytes !== null) ctx.summary.database_size_bytes ??= guard.lastSizeBytes;
     await finishRun(sql, run, { status, requestsUsed: ctx.budget.requestsUsed, cursor, error, stopReason, summary: ctx.summary });

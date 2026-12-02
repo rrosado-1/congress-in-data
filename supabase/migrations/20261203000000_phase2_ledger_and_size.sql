@@ -81,10 +81,13 @@ alter table sync_runs add column if not exists stop_reason text
 alter table sync_runs add column if not exists summary jsonb;
 
 -- True when the hourly "resume backfill" schedule should start a backfill: the latest backfill
--- run (ignoring runs left 'running' for over 7 hours by a killed job) stopped part way on its
--- request budget, the hourly quota or its time limit. A run that stopped at the size limit counts
--- only once the database is back under p_size_limit (say, after the maintenance workflow).
--- A run still going, a finished one, or one that failed or skipped files, isn't pending.
+-- run stopped part way on its request budget, the hourly quota or its time limit. A run that
+-- stopped at the size limit counts only once the database is back under p_size_limit (say, after
+-- the maintenance workflow). A run still going, a finished one, or one that failed or skipped
+-- files, isn't pending.
+-- Runs killed mid-way (the Actions timeout, a manual Cancel) are looked past, whether they're
+-- still marked 'running' 7 hours on or failStaleRuns() has since marked them failed with an
+-- 'abandoned:' error, so a killed run doesn't end the resume chain.
 create or replace function backfill_pending(p_size_limit bigint)
 returns boolean
 language sql
@@ -99,6 +102,7 @@ as $$
     from sync_runs r
     where r.job = 'backfill'
       and not (r.status = 'running' and r.started_at < now() - interval '7 hours')
+      and not (r.status = 'failed' and coalesce(r.error, '') like 'abandoned:%')
     order by r.started_at desc
     limit 1
   ), false)

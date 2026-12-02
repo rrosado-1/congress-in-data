@@ -14,7 +14,16 @@ begin
   end if;
 end $$;
 
--- Visitors' roles can't insert, whatever the trigger would say.
+-- Visitors' roles hold no insert privilege on the table, whatever the trigger would say ...
+do $$
+begin
+  if has_table_privilege('anon', 'data_reports', 'insert') or has_table_privilege('authenticated', 'data_reports', 'insert')
+     or has_any_column_privilege('anon', 'data_reports', 'insert') or has_any_column_privilege('authenticated', 'data_reports', 'insert') then
+    raise exception 'anon or authenticated can insert into data_reports';
+  end if;
+end $$;
+
+-- ... and an insert as either role is refused.
 set local role anon;
 do $$
 begin
