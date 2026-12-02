@@ -6,12 +6,15 @@
  * Checked against live files on Dec 1, 2026:
  * - A roll number that doesn't exist yet returns HTTP 200 with a tiny
  *   `<xml>Error sanitizing file ...</xml>` body, not a 404. parseHouseRollCall returns null for it.
- * - The Speaker election records candidate names instead of Yea/Nay, with totals-by-candidate.
+ * - The Speaker election records candidate names instead of Yea/Nay, with totals-by-candidate
+ *   (including "Present" and "Not Voting" entries) and no totals by party. It's parsed as an
+ *   election: each member's choice is kept as written, and the candidate totals go in
+ *   candidateTotals.
  * - Members who changed party carry the new letter (e.g. party="I").
  */
 import { billId as makeBillId } from "../normalize.js";
 import { easternToUtc, monthNumber, parseClock } from "../time.js";
-import type { ParsedVote, Totals } from "../votes/types.js";
+import type { CandidateTotal, ParsedVote, Totals } from "../votes/types.js";
 import { asArray, attr, int, parseXml, text } from "../xml.js";
 
 export const HOUSE_CLERK_BASE_URL = "https://clerk.house.gov/evs";
@@ -46,6 +49,16 @@ export function houseLegisNumToBillId(congress: number, legisNum: string): strin
   }
 }
 
+/** "Present" and "Not Voting" are listed among an election's candidates; they're not names. */
+export const ELECTION_PRESENT = "Present";
+export const ELECTION_NOT_VOTING = "Not Voting";
+
+/** An election's totals in yea/nay form: nobody votes yea or nay; present and not voting carry over. */
+export function electionTotals(candidates: CandidateTotal[]): Totals {
+  const of = (name: string) => candidates.find((c) => c.candidate.toLowerCase() === name.toLowerCase())?.total ?? 0;
+  return { yea: 0, nay: 0, present: of(ELECTION_PRESENT), not_voting: of(ELECTION_NOT_VOTING) };
+}
+
 function sessionNumber(value: string): number {
   const n = parseInt(value, 10);
   if (!Number.isInteger(n)) throw new Error(`unrecognized session: ${value}`);
@@ -75,10 +88,10 @@ export function parseHouseRollCall(body: string, sourceUrl: string): ParsedVote 
 
   const totalsNode = (meta["vote-totals"] ?? {}) as Node;
   const byCandidate = asArray(totalsNode["totals-by-candidate"] as Node[]);
-  if (byCandidate.length > 0) {
-    problems.push("election vote: members voted for candidates by name, which this site doesn't store as yea or nay yet");
-  }
-  const totals = totalsOf(totalsNode["totals-by-vote"] as Node | undefined);
+  const candidateTotals: CandidateTotal[] | null =
+    byCandidate.length > 0 ? byCandidate.map((c) => ({ candidate: text(c["candidate"]), total: int(c["candidate-total"]) })) : null;
+  if (candidateTotals?.some((c) => !c.candidate)) problems.push("election vote: a candidate total has no name");
+  const totals = candidateTotals ? electionTotals(candidateTotals) : totalsOf(totalsNode["totals-by-vote"] as Node | undefined);
   const totalsByParty: Record<string, Totals> = {};
   for (const p of asArray(totalsNode["totals-by-party"] as Node[])) totalsByParty[text(p["party"])] = totalsOf(p);
 
@@ -116,6 +129,7 @@ export function parseHouseRollCall(body: string, sourceUrl: string): ParsedVote 
     tieBreaker: null,
     totals,
     totalsByParty: Object.keys(totalsByParty).length > 0 ? totalsByParty : null,
+    candidateTotals,
     extra,
     voters,
     sourceUrl,

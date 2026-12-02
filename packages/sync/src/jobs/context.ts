@@ -26,6 +26,12 @@ export interface JobContext {
   fetchFailures: string[];
   /** Facts about the run saved in sync_runs.summary, e.g. the database size. */
   summary: Record<string, unknown>;
+  /** The clock; tests set it to rehearse the rollover to a new Congress. */
+  now: () => Date;
+  /** fetch for the House Clerk, senate.gov and congress-legislators; tests replace it. */
+  fetchImpl: typeof fetch;
+  /** Waits (retry backoff); tests replace it. */
+  sleep: (ms: number) => Promise<void>;
 }
 
 export interface JobContextOptions {
@@ -49,5 +55,8 @@ export function createJobContext(env: SyncEnv, sql: Sql, options: JobContextOpti
     changedTags: new Set(),
     fetchFailures: [],
     summary: {},
+    now: () => new Date(),
+    fetchImpl: (input, init) => fetch(input, init),
+    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
   };
 }

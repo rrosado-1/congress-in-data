@@ -4,7 +4,7 @@ A public site that shows what the US House and Senate do: every roll call, every
 
 A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
 
-**Status:** Phase 2 under way. Phase 1 is live: members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Phase 2's groundwork is in (a shared Congress.gov request ledger, a database size guard, a maintenance workflow and an hourly backfill resume); bills, the 120th Congress rollover and the activity feed come next, then committees and party statistics.
+**Status:** Phase 2 under way. Phase 1 is live: members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Phase 2's groundwork is in (a shared Congress.gov request ledger, a database size guard, a maintenance workflow and an hourly backfill resume), and the sync is ready for the 120th Congress (January 3, 2027): it reads both sessions in the week after the changeover, picks up new members, and shows the Speaker election. Bills and the activity feed come next, then committees and party statistics.
 
 ## Layout
 
@@ -18,9 +18,11 @@ packages/sync/            Sync job (run by GitHub Actions)
   openapi/                Congress.gov OpenAPI spec (committed copy)
   src/congress-gov/       Typed API client; schema.ts is generated, don't edit it
   src/sources/            House Clerk XML, senate.gov XML, congress-legislators
-  src/jobs/               incremental, nightly, backfill, check
+  src/jobs/               incremental, nightly, backfill, check, maintenance
+  src/sessions.ts         Which sessions a run reads (both, in the week after a session starts)
+  test/rollover.test.ts   The January 2027 changeover, rehearsed day by day with a fake clock
 supabase/migrations/      Database schema (SQL, applied in filename order)
-supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger)
+supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger, Speaker elections, backfill resume)
 .github/workflows/        CI, sync schedules, migrations
 ```
 
@@ -141,8 +143,8 @@ CI fails if `schema.ts` doesn't match the committed spec.
 | Sync (incremental) | Every 30 minutes at :07 and :37 | New and corrected roll calls from both chambers; bills changed since the last run |
 | Sync (nightly reconcile) | 3:17 a.m. Eastern | Members and committees from congress-legislators; House votes cross-checked against Congress.gov |
 | Sync (backfill) | By hand; an hourly schedule at :23 resumes one that stopped part way | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Re-running is safe: unchanged House files and Senate votes already published are skipped |
-| Sync maintenance | By hand | Reclaims dead space (`VACUUM FULL raw_payloads`, `REINDEX TABLE CONCURRENTLY member_votes`), marks runs killed mid-way as failed, logs the database size before and after |
-| Sync check | By hand | Confirms secrets and every source |
+| Sync maintenance | By hand | Reclaims dead space (`VACUUM FULL raw_payloads`, then `REINDEX INDEX CONCURRENTLY` on `member_votes_pkey` and `member_votes_member_idx`), marks runs killed mid-way as failed, logs the database size before and after |
+| Sync check | By hand | Confirms secrets and every source, and probes the next session's addresses (report only) |
 | Database migrations | On merge to `main`, or by hand | Applies new files in `supabase/migrations/` |
 | CI | Every PR | Typecheck, tests, site build, generated client up to date, migrations apply on a clean Postgres |
 
@@ -154,13 +156,25 @@ Every run writes a row to `sync_runs`, which drives the site's "Updated" stamps 
 - **Per-run ceiling.** Each job also has a per-run ceiling (backfill 21,000, incremental 700, nightly 100). `SYNC_REQUEST_BUDGET`, or the backfill workflow's input, replaces it.
 - **Time limit.** A run stops itself at 330 minutes (`SYNC_TIME_LIMIT_MINUTES`), before the workflow's 350-minute timeout kills it.
 - **Size guard.** Before each batch the backfill checks `database_size_bytes()` and stops at 430 MB (`SYNC_SIZE_LIMIT_MB`, also settable as a repository variable; anything but a plain positive number means the default), leaving room under the free 500 MB. The nightly job records the size in its `sync_runs.summary`.
-- **Resume.** A run that stops on one of these limits ends as `partial` with the reason in `sync_runs.stop_reason`. Once an hour the backfill workflow asks the database `backfill_pending()` (a single `psql` query, before installing anything) and starts a backfill only if the latest one stopped that way; after a size stop it waits until the database is back under the limit. Runs killed mid-way (the Actions timeout, a manual Cancel) are looked past, so they don't end the chain. A run also stops itself at its time limit between any two requests, not only between batches. With no backfill pending, the scheduled run ends in seconds. Like the other schedules, it only runs while `SYNC_ENABLED` is `true`.
+- **Resume.** A run that stops on one of these limits ends as `partial` with the reason in `sync_runs.stop_reason`. Once an hour the backfill workflow asks the database `backfill_pending()` (a single `psql` query, before installing anything) and starts a backfill only if the latest one stopped that way; after a size stop it waits until the database is back under the limit. Runs killed mid-way (the Actions timeout, a manual Cancel) are looked past, so they don't end the chain, but after three in a row it stops resuming: something is killing every run, and a person should look. Starting a backfill by hand restarts the chain. A run also stops itself at its time limit between any two requests, not only between batches. With no backfill pending, the scheduled run ends in seconds. Like the other schedules, it only runs while `SYNC_ENABLED` is `true`.
 
 ### Maintenance
 
-Run Actions > **Sync maintenance** > **Run workflow** after a big load, or whenever the database grows faster than its data. It rewrites `raw_payloads` (`VACUUM FULL`, which locks that table while it runs; visitors never read it, and a sync waits) and rebuilds `member_votes`' indexes with `REINDEX TABLE CONCURRENTLY`, so vote and member pages keep reading while it works. Each statement gives up after waiting 30 seconds for a lock, and a rebuild that fails part way has its leftover `_ccnew` indexes dropped. It also marks any run still `running` 7 hours after it started as failed, and logs the database size before and after. It uses no Congress.gov requests. Locally: `npm run sync:maintenance` with `packages/sync/.env`.
+Run Actions > **Sync maintenance** > **Run workflow** after a big load, or whenever the database grows faster than its data. It rewrites `raw_payloads` (`VACUUM FULL`, which locks that table while it runs; visitors never read it, and a sync waits) and rebuilds `member_votes`' two indexes by name (`REINDEX INDEX CONCURRENTLY`; reindexing the whole table would also rebuild its TOAST index, which a failed run can't clean up), so vote and member pages keep reading while it works. Each statement gives up after waiting 30 seconds for a lock; the log then says a long-running transaction elsewhere may be holding it (look in `pg_stat_activity`). A rebuild that fails part way has its leftover `_ccnew` indexes dropped. It also marks any run still `running` 7 hours after it started as failed, and logs the database size before and after. It uses no Congress.gov requests. Locally: `npm run sync:maintenance` with `packages/sync/.env`.
 
 The sync connects to Postgres directly (not through Supabase's REST API) so a vote and all its member positions can be replaced in one transaction. The site reads with the anon key, which row-level security limits to published data. Votes that fail validation are kept but quarantined, and hidden from the site.
+
+### The new Congress (January 2027)
+
+A new session starts on January 3 (the 120th Congress in 2027, its second session in 2028). For 7 days after that, the incremental and nightly syncs read both the outgoing and the incoming session in each chamber: the House from both years' `evs/{year}/` folders, the Senate from both sessions' vote menus. Which session a vote belongs to comes from its file, not the clock, so a late vote of the old session still lands in the old session. The site's votes list switches its default to the new Congress at midnight UTC on January 3 and has a Congress selector (`/votes?congress=119`).
+
+- **Empty new folders are normal.** Before a session's first vote, senate.gov answers with a 404 or an HTML page and the Clerk with an "Error sanitizing file" page. Those mean "no votes yet" (the run summary lists them under `empty_indexes`). Server errors and timeouts still count as failures, and so does a Senate menu that's missing or unreadable for a session that already has stored votes. If senate.gov blocks the sync (403 after the backoff), the rest of that run leaves senate.gov alone.
+- **New members.** A vote naming someone not yet in congress-legislators is quarantined, not guessed at. During the 7-day overlap the incremental refreshes the current-members file at most every 3 hours, only while such votes exist, and then retries them, even when another source failed earlier in the run. Nightly retries any quarantined vote once members have changed since it was last tried, up to 30 times per vote (`votes.quarantine_retries`; the overlap week's retries don't count). After that it's reset by hand: `update votes set quarantine_retries = 0 where id = '...'`.
+- **Speaker election.** It's stored as an election: each member's choice in `election_votes` and the Clerk's totals by candidate in `votes.official_totals`. The vote page shows each candidate's total and party breakdown; it's left out of party statistics. The 2025 election (`h-119-1-2`), quarantined until now, is published by the next nightly run.
+- **Skipped roll numbers.** Missing or failing files followed by later ones are listed in the run summary (`skipped_files`) rather than ending the walk, and asked for again. For a week after the vote just above it, a gap is re-requested every run (the newest 20 per year folder; the nightly run asks for all of them) and a server error on it makes the run partial. After that it's given up: only the Sunday nightly run asks for it again, and if it's still missing it isn't listed and doesn't make the run partial. A finished year is read until 10 numbers in a row are missing.
+- **ID conflicts.** A Clerk file that claims a roll call ID already stored from another file is refused, and the run ends partial. The refusal is kept in `sync_runs.summary.house_conflicts`, and later runs skip that file instead of refusing it again every run. After fixing the stored vote by hand, delete those runs' `house_conflicts` entries so the file is read again.
+- **Nightly cross-check** runs per session, so one session's error doesn't stop the others being checked. A session with nothing stored isn't asked for. If Congress.gov answers 404 for a session's listing, that counts as "not listed yet" only when it has never listed any of the session's votes (a new session). Otherwise nothing is written and the run fails, so a Congress.gov outage can't clear stored checks or publish votes held back because Congress.gov disagreed.
+- **Before the changeover**, run Actions > **Sync check** (around December 30): it also probes the next session's Senate menu and the Clerk's next-year roll 1, report only.
 
 ## Things to know
 

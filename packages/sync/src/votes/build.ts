@@ -6,8 +6,13 @@
  * - every position is one we recognize,
  * - nobody appears twice,
  * - the positions add up to the source's own totals (and, for the House, the Clerk's per-party totals),
- * - the parser found no other problem (e.g. a Speaker election's candidate names).
+ * - the parser found no other problem.
  * Otherwise it is stored as quarantined with the reasons, and the site hides it.
+ *
+ * Elections (the Speaker election) are checked the same way, except that each member's choice is
+ * a candidate's name: the counts by candidate must match the Clerk's totals-by-candidate. Their
+ * rows go to election_votes, not member_votes, so they never enter party statistics (yea/nay
+ * tallies, unity, breaking with the party).
  *
  * Party grouping: party_at_vote is the letter printed on the roll call itself. caucus_at_vote is the
  * party the member caucused with on the vote's date, from congress-legislators party/caucus periods:
@@ -17,7 +22,8 @@
 import { partyLetter } from "../sources/congress-legislators.js";
 import { normalizePosition, voteId, type VotePosition } from "../normalize.js";
 import { easternDate } from "../time.js";
-import type { ParsedVote, Totals } from "./types.js";
+import { ELECTION_NOT_VOTING, ELECTION_PRESENT } from "../sources/house-clerk.js";
+import type { CandidateTotal, ParsedVote, Totals } from "./types.js";
 
 export interface PartyPeriod {
   start: string;
@@ -43,10 +49,26 @@ export interface MemberVoteRow {
   state_at_vote: string;
 }
 
+/** One member's choice in an election (votes.kind = 'election'). */
+export interface ElectionVoteRow {
+  vote_id: string;
+  bioguide_id: string;
+  candidate: string;
+  party_at_vote: string;
+  caucus_at_vote: string;
+  state_at_vote: string;
+}
+
+export type VoteKind = "roll_call" | "election";
+
 export interface BuiltVote {
   id: string;
+  kind: VoteKind;
   parsed: ParsedVote;
+  /** member_votes rows; empty for an election. */
   rows: MemberVoteRow[];
+  /** election_votes rows; empty for an ordinary roll call. */
+  electionRows: ElectionVoteRow[];
   counted: Totals;
   status: "published" | "quarantined";
   problems: string[];
@@ -82,16 +104,22 @@ export function fmtTotals(t: Totals): string {
   return `${t.yea}-${t.nay}, ${t.present} present, ${t.not_voting} not voting`;
 }
 
-export function buildVote(parsed: ParsedVote, index: MemberIndex): BuiltVote {
-  const id = voteId(parsed.chamber, parsed.congress, parsed.session, parsed.rollNumber);
-  const problems = [...parsed.problems];
-  const warnings: string[] = [];
-  const date = easternDate(parsed.votedAt);
-  const rows: MemberVoteRow[] = [];
+interface MappedVoter {
+  bioguide: string;
+  raw: string;
+  party: string;
+  caucus: string;
+  state: string;
+}
+
+/**
+ * Maps each voter to a bioguide ID and the party and caucus they count with on the vote's date.
+ * Unknown voters and duplicates become problems; mismatched party letters become warnings.
+ */
+function mapVoters(parsed: ParsedVote, index: MemberIndex, date: string, problems: string[], warnings: string[]): MappedVoter[] {
+  const out: MappedVoter[] = [];
   const seen = new Set<string>();
   const unmatched: string[] = [];
-  const unknownPositions = new Set<string>();
-
   for (const voter of parsed.voters) {
     const bioguide = parsed.chamber === "house" ? voter.sourceId : index.byLis.get(voter.sourceId);
     if (!bioguide || !index.periods.has(bioguide)) {
@@ -103,11 +131,6 @@ export function buildVote(parsed: ParsedVote, index: MemberIndex): BuiltVote {
       continue;
     }
     seen.add(bioguide);
-    const position = normalizePosition(voter.rawPosition);
-    if (!position) {
-      unknownPositions.add(voter.rawPosition);
-      continue;
-    }
     const period = periodOn(index.periods.get(bioguide), date);
     const party = voter.party || (period ? partyLetter(period.party) : "?");
     let caucus = party;
@@ -119,22 +142,101 @@ export function buildVote(parsed: ParsedVote, index: MemberIndex): BuiltVote {
     } else {
       warnings.push(`${bioguide}: no congress-legislators party period covers ${date}; using roll call party ${party}`);
     }
+    out.push({ bioguide, raw: voter.rawPosition, party, caucus, state: voter.state });
+  }
+  // New members aren't in congress-legislators until its volunteers add them; the vote stays
+  // quarantined and is retried after the next member refresh (see jobs/votes.ts).
+  if (unmatched.length > 0) problems.push(`${UNMAPPED_VOTERS} ${unmatched.length} voter(s): ${unmatched.slice(0, 5).join(", ")}`);
+  return out;
+}
+
+/** Start of the quarantine reason for votes with voters congress-legislators doesn't list yet. */
+export const UNMAPPED_VOTERS = "no member record for";
+
+/** "Present" and "Not Voting" in an election, as yea/nay-style totals; everything else is a candidate. */
+function electionCounted(rows: ElectionVoteRow[]): Totals {
+  const t: Totals = { yea: 0, nay: 0, present: 0, not_voting: 0 };
+  for (const r of rows) {
+    const c = r.candidate.toLowerCase();
+    if (c === ELECTION_PRESENT.toLowerCase()) t.present += 1;
+    else if (c === ELECTION_NOT_VOTING.toLowerCase()) t.not_voting += 1;
+  }
+  return t;
+}
+
+/** Differences between members' choices and the official totals by candidate (empty = they agree). */
+export function compareCandidateTotals(choices: string[], official: CandidateTotal[]): string[] {
+  const counted = new Map<string, number>();
+  for (const c of choices) counted.set(c, (counted.get(c) ?? 0) + 1);
+  const diffs: string[] = [];
+  const listed = new Set<string>();
+  for (const { candidate, total } of official) {
+    listed.add(candidate);
+    const mine = counted.get(candidate) ?? 0;
+    if (mine !== total) diffs.push(`${candidate}: ${mine} member choice(s) vs official total ${total}`);
+  }
+  for (const [candidate, n] of counted) if (!listed.has(candidate)) diffs.push(`${candidate}: ${n} member choice(s), not in the official totals`);
+  return diffs;
+}
+
+function buildElection(parsed: ParsedVote, index: MemberIndex, id: string, date: string): BuiltVote {
+  const problems = [...parsed.problems];
+  const warnings: string[] = [];
+  const mapped = mapVoters(parsed, index, date, problems, warnings);
+  const electionRows: ElectionVoteRow[] = [];
+  for (const m of mapped) {
+    const candidate = m.raw.trim();
+    if (!candidate) {
+      problems.push(`${m.bioguide} has no recorded choice`);
+      continue;
+    }
+    electionRows.push({ vote_id: id, bioguide_id: m.bioguide, candidate, party_at_vote: m.party, caucus_at_vote: m.caucus, state_at_vote: m.state });
+  }
+  if (problems.length === 0) {
+    const diffs = compareCandidateTotals(electionRows.map((r) => r.candidate), parsed.candidateTotals ?? []);
+    if (diffs.length > 0) problems.push(`choices don't match the official totals by candidate: ${diffs.slice(0, 5).join("; ")}`);
+  }
+  return {
+    id,
+    kind: "election",
+    parsed,
+    rows: [],
+    electionRows,
+    counted: electionCounted(electionRows),
+    status: problems.length === 0 ? "published" : "quarantined",
+    problems,
+    warnings,
+  };
+}
+
+export function buildVote(parsed: ParsedVote, index: MemberIndex): BuiltVote {
+  const id = voteId(parsed.chamber, parsed.congress, parsed.session, parsed.rollNumber);
+  const date = easternDate(parsed.votedAt);
+  if (parsed.candidateTotals) return buildElection(parsed, index, id, date);
+
+  const problems = [...parsed.problems];
+  const warnings: string[] = [];
+  const rows: MemberVoteRow[] = [];
+  const unknownPositions = new Set<string>();
+
+  for (const m of mapVoters(parsed, index, date, problems, warnings)) {
+    const position = normalizePosition(m.raw);
+    if (!position) {
+      unknownPositions.add(m.raw);
+      continue;
+    }
     rows.push({
       vote_id: id,
-      bioguide_id: bioguide,
+      bioguide_id: m.bioguide,
       position,
-      raw_position: voter.rawPosition,
-      party_at_vote: party,
-      caucus_at_vote: caucus,
-      state_at_vote: voter.state,
+      raw_position: m.raw,
+      party_at_vote: m.party,
+      caucus_at_vote: m.caucus,
+      state_at_vote: m.state,
     });
   }
 
-  if (unmatched.length > 0) problems.push(`no member record for ${unmatched.length} voter(s): ${unmatched.slice(0, 5).join(", ")}`);
-  // Candidate names in an election vote are already reported by the parser.
-  if (unknownPositions.size > 0 && parsed.problems.length === 0) {
-    problems.push(`unrecognized position(s): ${[...unknownPositions].slice(0, 5).join(", ")}`);
-  }
+  if (unknownPositions.size > 0) problems.push(`unrecognized position(s): ${[...unknownPositions].slice(0, 5).join(", ")}`);
 
   const counted = tally(rows);
   if (problems.length === 0 && !sameTotals(counted, parsed.totals)) {
@@ -150,5 +252,5 @@ export function buildVote(parsed: ParsedVote, index: MemberIndex): BuiltVote {
     }
   }
 
-  return { id, parsed, rows, counted, status: problems.length === 0 ? "published" : "quarantined", problems, warnings };
+  return { id, kind: "roll_call", parsed, rows, electionRows: [], counted, status: problems.length === 0 ? "published" : "quarantined", problems, warnings };
 }

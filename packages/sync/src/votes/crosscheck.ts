@@ -5,7 +5,8 @@
  * Shapes checked against live responses on Dec 1, 2026:
  * - list: { houseRollCallVotes: [{ rollCallNumber, updateDate, ... }], pagination: { count, next } }
  * - item: { houseRollCallVote: { votePartyTotal: [{ voteParty, yeaTotal, nayTotal, presentTotal, notVotingTotal }] } }
- *   (the Speaker election has { candidate, total } entries instead)
+ *   (the Speaker election has { candidate, total } entries instead, with no Present or Not Voting
+ *   entries; an election is checked on those totals alone, one request)
  * - members: { houseRollCallVoteMemberVotes: { results: [{ bioguideID, voteCast, voteParty, voteState }] } }
  *   returns every member in one response; limit/offset don't page it.
  * Congress.gov says it carries votes tied to legislation and adds others later, so a vote it
@@ -16,7 +17,7 @@ import { log } from "../log.js";
 import { normalizePosition, voteId, type VotePosition } from "../normalize.js";
 import type { JobContext } from "../jobs/context.js";
 import type { Totals } from "./types.js";
-import { fmtTotals } from "./build.js";
+import { compareCandidateTotals, fmtTotals } from "./build.js";
 import { recordCrossCheck, type CrossCheck } from "./store.js";
 
 type Json = Record<string, unknown>;
@@ -31,6 +32,9 @@ async function get(ctx: JobContext, path: string, query: Record<string, string |
   return data;
 }
 
+/** Congress.gov answered 404 for a session's /house-vote listing. */
+export class ListingNotFoundError extends Error {}
+
 export interface CongressGovListing {
   rollNumber: number;
   updateDate: string;
@@ -39,7 +43,14 @@ export interface CongressGovListing {
 export async function listHouseVotes(ctx: JobContext, congress: number, session: number): Promise<CongressGovListing[]> {
   const out: CongressGovListing[] = [];
   for (let offset = 0; ; offset += MAX_PAGE_SIZE) {
-    const page = await get(ctx, `/house-vote/${congress}/${session}`, { limit: MAX_PAGE_SIZE, offset });
+    let page: Json;
+    try {
+      page = await get(ctx, `/house-vote/${congress}/${session}`, { limit: MAX_PAGE_SIZE, offset });
+    } catch (error) {
+      // What a 404 means depends on what's stored (see crossCheckHouseSession).
+      if (offset === 0 && error instanceof Error && / HTTP 404$/.test(error.message)) throw new ListingNotFoundError(error.message);
+      throw error;
+    }
     const items = (page.houseRollCallVotes ?? []) as Json[];
     for (const v of items) out.push({ rollNumber: Number(v.rollCallNumber), updateDate: String(v.updateDate ?? "") });
     const count = Number((page.pagination as Json | undefined)?.count ?? 0);
@@ -93,6 +104,23 @@ export function compareHouseVote(stored: StoredPosition[], item: Json, members: 
   return diffs;
 }
 
+/**
+ * An election (votes.kind = 'election') against Congress.gov's candidate totals. Congress.gov
+ * leaves out the Present and Not Voting lines, so only named candidates are compared.
+ * Returns a list of differences (empty = match).
+ */
+export function compareHouseElection(choices: string[], item: Json): string[] {
+  const entries = ((item.houseRollCallVote as Json | undefined)?.votePartyTotal ?? []) as Json[];
+  const theirs = entries.filter((e) => "candidate" in e).map((e) => ({ candidate: String(e.candidate), total: Number(e.total ?? 0) }));
+  if (theirs.length === 0) return ["Congress.gov lists no candidate totals"];
+  const named = new Set(theirs.map((t) => t.candidate));
+  const skip = new Set(["present", "not voting"]);
+  return compareCandidateTotals(
+    choices.filter((c) => named.has(c) || !skip.has(c.toLowerCase())),
+    theirs,
+  );
+}
+
 export interface CrossCheckStats {
   checked: number;
   matched: number;
@@ -108,11 +136,32 @@ export interface CrossCheckStats {
  */
 export async function crossCheckHouseSession(ctx: JobContext, congress: number, session: number, options: { recheckAll?: boolean } = {}): Promise<CrossCheckStats> {
   const stats: CrossCheckStats = { checked: 0, matched: 0, mismatched: 0, notListed: 0, skipped: 0, mismatchedIds: [] };
-  const listing = new Map((await listHouseVotes(ctx, congress, session)).map((l) => [l.rollNumber, l.updateDate]));
-  const stored = await ctx.sql<{ id: string; roll_number: number; check: CrossCheck | null; reason: string | null }[]>`
-    select id, roll_number, official_totals -> 'congress_gov' as check, quarantine_reason as reason
+  const stored = await ctx.sql<{ id: string; roll_number: number; check: CrossCheck | null; reason: string | null; kind: string }[]>`
+    select id, roll_number, official_totals -> 'congress_gov' as check, quarantine_reason as reason, kind
     from votes where chamber = 'house' and congress = ${congress} and session = ${session}
     order by roll_number`;
+  // Nothing stored (a new session before its first vote): nothing to check, and no request spent.
+  if (stored.length === 0) return stats;
+  let listed: CongressGovListing[];
+  try {
+    listed = await listHouseVotes(ctx, congress, session);
+  } catch (error) {
+    if (!(error instanceof ListingNotFoundError)) throw error;
+    // A 404 is "no listing yet" only for a session Congress.gov has never listed a vote of (a new
+    // session: its first votes are stored before Congress.gov catches up). For a session it has
+    // listed before, the 404 is an outage or a changed address: recording every vote as
+    // "not listed" would drop their Congress.gov checks (and publish votes held back because
+    // Congress.gov disagreed). So nothing is written, and the run fails.
+    const everListed = stored.filter((v) => v.check && v.check.status !== "not_listed").length;
+    if (everListed > 0) {
+      throw new Error(
+        `${error.message}, but ${everListed} of this session's stored votes were in its listing before; cross-check of ${congress}-${session} skipped, nothing written`,
+      );
+    }
+    log("info", "Congress.gov doesn't list this session yet; its stored votes are recorded as not listed", { congress, session });
+    listed = [];
+  }
+  const listing = new Map(listed.map((l) => [l.rollNumber, l.updateDate]));
   const now = new Date().toISOString();
 
   for (const vote of stored) {
@@ -129,10 +178,16 @@ export async function crossCheckHouseSession(ctx: JobContext, congress: number, 
       continue;
     }
     const item = await get(ctx, `/house-vote/${congress}/${session}/${vote.roll_number}`);
-    const members = await get(ctx, `/house-vote/${congress}/${session}/${vote.roll_number}/members`, { limit: MAX_PAGE_SIZE });
-    const positions = await ctx.sql<StoredPosition[]>`
-      select bioguide_id, position, party_at_vote from member_votes where vote_id = ${vote.id}`;
-    const diffs = compareHouseVote(positions, item, members);
+    let diffs: string[];
+    if (vote.kind === "election") {
+      const choices = await ctx.sql<{ candidate: string }[]>`select candidate from election_votes where vote_id = ${vote.id}`;
+      diffs = compareHouseElection(choices.map((c) => c.candidate), item);
+    } else {
+      const members = await get(ctx, `/house-vote/${congress}/${session}/${vote.roll_number}/members`, { limit: MAX_PAGE_SIZE });
+      const positions = await ctx.sql<StoredPosition[]>`
+        select bioguide_id, position, party_at_vote from member_votes where vote_id = ${vote.id}`;
+      diffs = compareHouseVote(positions, item, members);
+    }
     const check: CrossCheck = diffs.length
       ? { status: "mismatch", checked_at: now, update_date: updateDate, detail: diffs.join("; ").slice(0, 800) }
       : { status: "match", checked_at: now, update_date: updateDate };

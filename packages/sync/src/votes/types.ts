@@ -7,6 +7,12 @@ export interface Totals {
   not_voting: number;
 }
 
+/** One line of an election's totals-by-candidate, e.g. { candidate: "Johnson (LA)", total: 218 }. */
+export interface CandidateTotal {
+  candidate: string;
+  total: number;
+}
+
 /** One voter as the source publishes them, before mapping to a bioguide ID. */
 export interface SourceVoter {
   /** House: bioguide ID (Clerk name-id). Senate: lis_member_id. */
@@ -38,6 +44,12 @@ export interface ParsedVote {
   totals: Totals;
   /** House only: the Clerk's per-party totals, keyed by party name as printed. */
   totalsByParty: Record<string, Totals> | null;
+  /**
+   * Set for an election (the Speaker election): members vote for candidates by name, so
+   * rawPosition is the candidate as written and these are the official totals by candidate.
+   * Null for ordinary roll calls.
+   */
+  candidateTotals: CandidateTotal[] | null;
   /** Free-form source details worth keeping (vote type, raw bill number). */
   extra: Record<string, string>;
   voters: SourceVoter[];

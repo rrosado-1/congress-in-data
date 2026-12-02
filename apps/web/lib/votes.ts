@@ -1,5 +1,5 @@
 import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
-import { sortGroups, type PartyTally, type Position } from "./vote-math";
+import { sortGroups, type CandidateTotal, type ElectionChoice, type PartyTally, type Position } from "./vote-math";
 
 export const PAGE_SIZE = 50;
 
@@ -18,8 +18,17 @@ export interface VoteRow {
   amendment_ref: string | null;
   nomination_ref: string | null;
   tie_breaker: { by_whom?: string; vote?: string } | null;
-  official_totals: { yea: number; nay: number; present: number; not_voting: number } | null;
+  /** For a Speaker election, also the Clerk's totals by candidate ("Present" and "Not Voting" included). */
+  official_totals: { yea: number; nay: number; present: number; not_voting: number; candidates?: CandidateTotal[] } | null;
   source_url: string;
+}
+
+/**
+ * A Speaker election rather than a yea-or-nay roll call. Read from official_totals.candidates,
+ * not votes.kind, so the site works whichever of the site and the migration deploys first.
+ */
+export function isElection(v: Pick<VoteRow, "official_totals">): boolean {
+  return Array.isArray(v.official_totals?.candidates);
 }
 
 const VOTE_COLUMNS =
@@ -36,10 +45,15 @@ export interface VoteList {
   talliesAvailable: boolean;
 }
 
-export async function listVotes(chamber: ChamberFilter, nominations: NominationFilter, page: number): Promise<VoteList | null> {
+export async function listVotes(congress: number, chamber: ChamberFilter, nominations: NominationFilter, page: number): Promise<VoteList | null> {
   const db = getSupabase(["votes"]);
   if (!db) return null;
-  let query = db.from("votes").select(VOTE_COLUMNS, { count: "exact" }).order("voted_at", { ascending: false }).order("roll_number", { ascending: false });
+  let query = db
+    .from("votes")
+    .select(VOTE_COLUMNS, { count: "exact" })
+    .eq("congress", congress)
+    .order("voted_at", { ascending: false })
+    .order("roll_number", { ascending: false });
   if (chamber !== "all") query = query.eq("chamber", chamber);
   if (nominations === "only") query = query.not("nomination_ref", "is", null);
   if (nominations === "hide") query = query.is("nomination_ref", null);
@@ -77,9 +91,18 @@ export interface MemberPosition {
   last_name: string;
 }
 
+export interface CandidateChoice extends ElectionChoice {
+  bioguide_id: string;
+  state_at_vote: string;
+  first_name: string;
+  last_name: string;
+}
+
 export interface VoteDetail {
   vote: VoteRow;
   positions: MemberPosition[];
+  /** A Speaker election's choices (empty for any other vote). */
+  choices: CandidateChoice[];
 }
 
 export async function getVote(id: string): Promise<VoteDetail | null | undefined> {
@@ -88,6 +111,7 @@ export async function getVote(id: string): Promise<VoteDetail | null | undefined
   const { data: vote, error } = await db.from("votes").select(VOTE_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(`vote ${id}: ${error.message}`);
   if (!vote) return null;
+  if (isElection(vote as VoteRow)) return { vote: vote as VoteRow, positions: [], choices: await electionChoices(db, id) };
   const { data, error: mvError } = await db
     .from("member_votes")
     .select("bioguide_id, position, raw_position, party_at_vote, caucus_at_vote, state_at_vote, members(first_name, last_name)")
@@ -100,7 +124,22 @@ export async function getVote(id: string): Promise<VoteDetail | null | undefined
     first_name: members?.first_name ?? "",
     last_name: members?.last_name ?? rest.bioguide_id,
   }));
-  return { vote: vote as VoteRow, positions };
+  return { vote: vote as VoteRow, positions, choices: [] };
+}
+
+async function electionChoices(db: NonNullable<ReturnType<typeof getSupabase>>, id: string): Promise<CandidateChoice[]> {
+  const { data, error } = await db
+    .from("election_votes")
+    .select("bioguide_id, candidate, party_at_vote, caucus_at_vote, state_at_vote, members(first_name, last_name)")
+    .eq("vote_id", id)
+    .limit(500);
+  if (error) throw new Error(`vote ${id} choices: ${error.message}`);
+  type Row = Omit<CandidateChoice, "first_name" | "last_name"> & { members: { first_name: string; last_name: string } | null };
+  return ((data ?? []) as unknown as Row[]).map(({ members, ...rest }) => ({
+    ...rest,
+    first_name: members?.first_name ?? "",
+    last_name: members?.last_name ?? rest.bioguide_id,
+  }));
 }
 
 export interface MemberSummary {

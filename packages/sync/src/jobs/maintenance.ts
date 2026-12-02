@@ -5,9 +5,13 @@
  *  - VACUUM FULL raw_payloads: the table is rewritten often, and its dead rows count toward the
  *    free plan's 500 MB (15 MB on disk for 1.2 MB of content on Dec 2, 2026). It locks the table
  *    while it runs; visitors can't read raw_payloads, and a sync waits for it.
- *  - REINDEX TABLE CONCURRENTLY member_votes: its indexes bloated during the vote backfill.
- *    Concurrently, so the site's reads of member_votes (vote and member pages) aren't blocked.
- *    If it fails part way it leaves invalid "_ccnew" indexes behind; those are dropped.
+ *  - REINDEX INDEX CONCURRENTLY on member_votes' two indexes (member_votes_pkey and
+ *    member_votes_member_idx): they bloated during the vote backfill. Concurrently, so the site's
+ *    reads of member_votes (vote and member pages) aren't blocked. Each index is named rather than
+ *    rebuilding the whole table: REINDEX TABLE also rebuilds the TOAST table's index, and a failure
+ *    part way there leaves an invalid pg_toast "_ccnew" index that can't be dropped without
+ *    superuser rights. If a rebuild here fails part way, its invalid "_ccnew" index on member_votes
+ *    is dropped.
  *  - Marks runs still 'running' 7 hours after they started (killed jobs) as failed.
  *
  * VACUUM and REINDEX CONCURRENTLY can't run inside a transaction, so they go over a reserved
@@ -18,8 +22,33 @@ import { databaseSizeBytes, formatMb } from "../guard.js";
 import { log } from "../log.js";
 import { failStaleRuns } from "../sync-runs.js";
 
-export const MAINTENANCE_STATEMENTS = ["vacuum full raw_payloads", "reindex table concurrently member_votes"] as const;
+/** member_votes' indexes, as named by the init migration (the primary key's default name). */
+export const MEMBER_VOTES_INDEXES = ["member_votes_pkey", "member_votes_member_idx"] as const;
+
+export const MAINTENANCE_STATEMENTS = [
+  "vacuum full raw_payloads",
+  ...MEMBER_VOTES_INDEXES.map((name) => `reindex index concurrently public.${name}`),
+] as const;
 export const LOCK_TIMEOUT = "30s";
+
+/** Postgres's lock_not_available: lock_timeout ran out. */
+const LOCK_NOT_AVAILABLE = "55P03";
+
+/** What to log when a statement fails; a lock timeout gets a hint about where to look. */
+export function describeMaintenanceError(statement: string, error: unknown): { message: string; hint?: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === LOCK_NOT_AVAILABLE || /lock timeout/i.test(message)) {
+    return {
+      message,
+      hint:
+        `"${statement}" waited ${LOCK_TIMEOUT} for a lock and gave up. A long-running transaction elsewhere ` +
+        "(an open SQL editor session, a stuck query, or a sync still writing) may be holding it; " +
+        "check pg_stat_activity for old 'idle in transaction' or active sessions, then run maintenance again.",
+    };
+  }
+  return { message };
+}
 
 interface Sizes {
   database: number;
@@ -71,10 +100,9 @@ export async function runMaintenance(sql: Sql): Promise<{ before: Sizes; after: 
       try {
         await conn.unsafe(statement);
       } catch (error) {
-        if (statement.startsWith("reindex")) {
-          const dropped = await dropLeftoverReindexes(conn).catch(() => [] as string[]);
-          log("error", `maintenance: ${statement} failed`, { error: error instanceof Error ? error.message : String(error), droppedLeftoverIndexes: dropped });
-        }
+        const { message, hint } = describeMaintenanceError(statement, error);
+        const dropped = statement.startsWith("reindex") ? await dropLeftoverReindexes(conn).catch(() => [] as string[]) : [];
+        log("error", `maintenance: ${statement} failed`, { error: message, ...(hint ? { hint } : {}), ...(dropped.length ? { droppedLeftoverIndexes: dropped } : {}) });
         throw error;
       }
       log("info", `maintenance: ${statement}`, { seconds: Math.round((Date.now() - started) / 100) / 10 });

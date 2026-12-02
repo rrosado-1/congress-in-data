@@ -6,7 +6,10 @@ import { Stamp } from "@/components/Stamp";
 import { billLabel, billUrl, chamberName, longDateTime, ordinal, voteTitle } from "@/lib/format";
 import {
   alignment,
+  breakdownText,
   brokeWithGroup,
+  candidateRows,
+  electionWinner,
   groupColor,
   groupLabel,
   groupName,
@@ -17,7 +20,7 @@ import {
   tallyOf,
   type PartyTally,
 } from "@/lib/vote-math";
-import { getVote, lastSynced, type MemberPosition } from "@/lib/votes";
+import { getVote, isElection, lastSynced, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
 
 type Params = Promise<{ id: string }>;
 
@@ -55,6 +58,7 @@ export default async function VotePage({ params }: { params: Params }) {
   const [detail, synced] = await Promise.all([getVote(id), lastSynced()]);
   if (detail === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
   if (detail === null) notFound();
+  if (isElection(detail.vote)) return <ElectionPage vote={detail.vote} choices={detail.choices} synced={synced} />;
 
   const { vote: v, positions } = detail;
   const groups = groupsOf(positions);
@@ -247,6 +251,107 @@ export default async function VotePage({ params }: { params: Params }) {
           <Roster members={roster} />
         </section>
       </div>
+    </>
+  );
+}
+
+/**
+ * A Speaker election: members name a candidate instead of voting yea or nay. Shown as each
+ * candidate's official total with a party breakdown, and the members who named them. Elections
+ * have no party sides, so they're left out of party unity, "broke with their party" and every
+ * party statistic.
+ */
+function ElectionPage({ vote: v, choices, synced }: { vote: VoteRow; choices: CandidateChoice[]; synced: string | null }) {
+  const rows = candidateRows(choices, v.official_totals?.candidates);
+  const winner = electionWinner(rows);
+  const caucuses = sortGroups([...new Set(choices.map((c) => c.caucus_at_vote))].map((caucus) => ({ caucus })));
+  const membersFor = (candidate: string) =>
+    choices.filter((c) => c.candidate === candidate).sort((a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name));
+  return (
+    <>
+      <div className="crumbs">
+        <span>{chamberName(v.chamber)} · Roll call {v.roll_number}</span>
+        <span>
+          {ordinal(v.congress)} Congress, {ordinal(v.session)} session
+        </span>
+        <span>{longDateTime(v.voted_at)}</span>
+      </div>
+      <div className="tags">
+        <span>Speaker election</span>
+      </div>
+      <h1 style={{ maxWidth: "30ch" }}>{voteTitle(v)}</h1>
+      <p className="lede">
+        Members name a candidate instead of voting yea or nay, so this vote isn&apos;t counted in any party statistic.{" "}
+        <Link href="/methodology">Definitions</Link>
+      </p>
+      <div className="result">
+        {v.result ? <div className="word">{v.result}</div> : null}
+        <div className="big">{winner ? `${winner.candidate} ${winner.total}` : "No winner"}</div>
+        <p className="note">
+          {winner
+            ? "A majority of the votes cast for a person by name."
+            : "Nobody had a majority of the votes cast for a person by name on this ballot."}
+        </p>
+      </div>
+      <div className="scroll" style={{ marginTop: 22 }}>
+        <table>
+          <thead>
+            <tr>
+              <th className="l">Candidate</th>
+              <th>Total</th>
+              {caucuses.map((g) => (
+                <th key={g.caucus}>{groupName(g.caucus)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.candidate}>
+                <td className="l">{r.isAnswer ? <i>{r.candidate}</i> : r.candidate}</td>
+                <td>
+                  <b>{r.total}</b>
+                </td>
+                {caucuses.map((g) => (
+                  <td key={g.caucus}>{r.groups.find((x) => x.caucus === g.caucus)?.n ?? 0}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {choices.some((c) => c.party_at_vote !== c.caucus_at_vote) ? (
+        <p className="note">Independents are counted with the party they caucus with.</p>
+      ) : null}
+      <p className="note" style={{ marginTop: 14 }}>
+        Official record: <a href={v.source_url}>House Clerk roll call</a>
+      </p>
+      <p style={{ margin: "6px 0 0" }}>
+        <Stamp what={`${chamberName(v.chamber)} votes`} at={synced} />
+      </p>
+      <section className="sec">
+        <h2>Who named whom</h2>
+        {rows.map((r) => {
+          const ms = membersFor(r.candidate);
+          return (
+            <details key={r.candidate} className="report">
+              <summary>
+                {r.candidate} ({ms.length}){r.groups.length ? ` · ${breakdownText(r)}` : ""}
+              </summary>
+              <p>
+                {ms.map((m, i) => (
+                  <span key={m.bioguide_id}>
+                    {i > 0 ? ", " : null}
+                    <Link href={`/members/${m.bioguide_id}`}>
+                      {m.first_name} {m.last_name}
+                    </Link>{" "}
+                    <span className="note">{memberLabel(m.party_at_vote, m.caucus_at_vote, m.state_at_vote)}</span>
+                  </span>
+                ))}
+              </p>
+            </details>
+          );
+        })}
+      </section>
     </>
   );
 }

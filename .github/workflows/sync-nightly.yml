@@ -2,7 +2,8 @@ name: Sync (nightly reconcile)
 
 on:
   schedule:
-    # 08:17 UTC = 3:17 a.m. Eastern (standard time).
+    # Once a day at 08:17 UTC: 3:17 a.m. Eastern in winter, 4:17 a.m. in summer (cron is always UTC).
+    # GitHub only runs schedules from the default branch, and may start a run a few minutes late.
     - cron: "17 8 * * *"
   workflow_dispatch:
 

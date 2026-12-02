@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
-import { chamberName, shortDate, voteTitle } from "@/lib/format";
-import { groupName } from "@/lib/vote-math";
-import { lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
+import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
+import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
+import { candidateRows, electionWinner, groupName } from "@/lib/vote-math";
+import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 
 export const metadata: Metadata = { title: "Votes" };
 
@@ -16,21 +17,25 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], fallback:
 
 export default async function VotesPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;
+  const now = new Date();
+  const congress = pickCongress(params.congress, now);
+  const latest = currentCongress(now);
   const chamber = pick<ChamberFilter>(params.chamber, ["all", "house", "senate"], "all");
   const nominations = pick<NominationFilter>(params.nominations, ["all", "only", "hide"], "all");
   const page = Math.max(1, Math.min(1000, Number.parseInt(String(params.page ?? "1"), 10) || 1));
 
-  const [list, synced] = await Promise.all([listVotes(chamber, nominations, page), lastSynced()]);
+  const [list, synced] = await Promise.all([listVotes(congress, chamber, nominations, page), lastSynced()]);
   const href = (change: Record<string, string | number>) => {
-    const next = { chamber, nominations, page: 1, ...change } as Record<string, string | number>;
+    const next = { congress, chamber, nominations, page: 1, ...change } as Record<string, string | number>;
     const q = new URLSearchParams();
+    if (Number(next.congress) !== latest) q.set("congress", String(next.congress));
     if (next.chamber !== "all") q.set("chamber", String(next.chamber));
     if (next.nominations !== "all") q.set("nominations", String(next.nominations));
     if (next.page !== 1) q.set("page", String(next.page));
     const s = q.toString();
     return s ? `/votes?${s}` : "/votes";
   };
-  const chip = (label: string, change: Record<string, string>, on: boolean) => (
+  const chip = (label: string, change: Record<string, string | number>, on: boolean) => (
     <Link key={label} className="chip" href={href(change)} data-on={on || undefined} aria-current={on ? "true" : undefined}>
       {label}
     </Link>
@@ -40,8 +45,13 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
     <>
       <Stamp what="Votes" at={synced} />
       <h1>Votes</h1>
-      <p className="lede">Every roll call in the 119th Congress, newest first. Each vote links to its official record.</p>
+      <p className="lede">Every roll call in the {ordinal(congress)} Congress, newest first. Each vote links to its official record.</p>
       <div className="controls" style={{ margin: "18px 0" }}>
+        {congressChoices(now).length > 1 ? (
+          <div className="chips" role="group" aria-label="Congress">
+            {congressChoices(now).map((c) => chip(`${ordinal(c)} Congress`, { congress: c }, c === congress))}
+          </div>
+        ) : null}
         <div className="chips" role="group" aria-label="Chamber">
           {chip("Both", { chamber: "all" }, chamber === "all")}
           {chip("House", { chamber: "house" }, chamber === "house")}
@@ -57,7 +67,15 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
       {!list ? (
         <p className="note">The database isn&apos;t connected yet.</p>
       ) : list.votes.length === 0 ? (
-        <p className="note">No votes match.</p>
+        <p className="note">
+          {chamber === "all" && nominations === "all" && page === 1 ? `No votes in the ${ordinal(congress)} Congress yet.` : "No votes match."}
+          {congress === latest && congressChoices(now).includes(congress - 1) ? (
+            <>
+              {" "}
+              <Link href={href({ congress: congress - 1 })}>See the {ordinal(congress - 1)} Congress</Link>.
+            </>
+          ) : null}
+        </p>
       ) : (
         <>
           <div className="scroll">
@@ -81,6 +99,8 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                     return t ? `${t.yea}–${t.nay}` : "";
                   };
                   const totals = v.official_totals;
+                  const election = isElection(v);
+                  const winner = election ? electionWinner(candidateRows([], totals?.candidates)) : null;
                   return (
                     <tr key={v.id}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
@@ -93,6 +113,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                       <td data-l="" className="l">
                         <Link href={`/votes/${v.id}`}>{voteTitle(v)}</Link>
                         {v.nomination_ref ? <span className="note"> (nomination)</span> : null}
+                        {election ? <span className="note"> (Speaker election)</span> : null}
                         {v.question && voteTitle(v) !== v.question ? <div className="note">{v.question}</div> : null}
                         {others.length > 0 ? (
                           <div className="note">
@@ -102,7 +123,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                         {groups.length > 0 ? <TallyBar groups={groups} /> : null}
                       </td>
                       <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
-                        {v.result} {totals ? `${totals.yea}–${totals.nay}` : ""}
+                        {election ? (winner ? `${winner.candidate} ${winner.total}` : "No winner") : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
                       </td>
                       <td data-l="Dem.* yea–nay" style={{ whiteSpace: "nowrap" }}>
                         {yn("D")}
