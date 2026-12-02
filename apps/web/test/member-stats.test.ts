@@ -80,6 +80,8 @@ describe("the nomination switch", () => {
     expect(nominationsParam(true)).toBe("on");
     expect(memberHref("S000033", false)).toBe("/members/S000033");
     expect(memberHref("S000033", true)).toBe("/members/S000033?nominations=on");
+    expect(memberHref("S000033", false, 120)).toBe("/members/S000033?congress=120");
+    expect(memberHref("S000033", true, 120)).toBe("/members/S000033?nominations=on&congress=120");
   });
 });
 

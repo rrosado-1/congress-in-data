@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Stamp } from "@/components/Stamp";
+import { committeeHref, memberSeats, noSeatsReason, seatText, type Seat } from "@/lib/committee-view";
+import { getMemberCommittees, type MemberCommittees } from "@/lib/committees";
+import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { affiliationOn, billPath, parseBillId, shortTitle, stageText } from "@/lib/bill-view";
 import { easternToday } from "@/lib/feed-view";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, shortDate, voteTitle } from "@/lib/format";
@@ -37,14 +40,22 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function MemberPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { bioguide } = await params;
   if (!BIOGUIDE.test(bioguide)) notFound();
-  const includeNominations = pickNominations((await searchParams).nominations);
+  const query = await searchParams;
+  const includeNominations = pickNominations(query.nominations);
+  const now = new Date();
+  const latest = currentCongress(now);
+  const choices = congressChoices(now);
+  const congress = pickCongress(query.congress, now);
+  // The address keeps the Congress only when it isn't the current one.
+  const shownCongress = congress === latest ? null : congress;
   const [data, synced] = await Promise.all([getMember(bioguide), lastSynced()]);
   if (data === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
   if (data === null) notFound();
   const { member, votes } = data;
-  const [stats, bills] = await Promise.all([
+  const [stats, bills, committees] = await Promise.all([
     getMemberStats(bioguide, votes.map((v) => v.vote.id), includeNominations),
     getMemberBills(bioguide),
+    getMemberCommittees(bioguide, congress),
   ]);
   const term = member.terms[0];
   const place = term
@@ -69,7 +80,16 @@ export default async function MemberPage({ params, searchParams }: { params: Par
         <a href={`https://bioguide.congress.gov/search/bio/${member.bioguide_id}`}>Biographical Directory</a>
       </p>
 
-      <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} />
+      <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} congress={shownCongress} />
+
+      <CommitteesSection
+        data={committees}
+        member={member}
+        congress={congress}
+        choices={choices}
+        latest={latest}
+        href={(c) => `${memberHref(bioguide, includeNominations, c === latest ? null : c)}#committees`}
+      />
 
       <BillsSection bills={bills} />
 
@@ -139,11 +159,14 @@ function Statistics({
   bioguide,
   includeNominations,
   member,
+  congress,
 }: {
   stats: MemberStats | { state: "not_ready" } | null;
   bioguide: string;
   includeNominations: boolean;
   member: NonNullable<Awaited<ReturnType<typeof getMember>>>["member"];
+  /** The committees section's Congress when it isn't the current one, kept in the switch's links. */
+  congress: number | null;
 }) {
   if (!stats) return null;
   if (stats.state === "not_ready") {
@@ -166,10 +189,10 @@ function Statistics({
       {switchShown ? (
         <>
           <div className="chips" role="group" aria-label="Senate nomination votes" style={{ marginTop: 10 }}>
-            <Link className="chip" href={memberHref(bioguide, false)} data-on={!includeNominations || undefined} aria-current={!includeNominations ? "true" : undefined}>
+            <Link className="chip" href={memberHref(bioguide, false, congress)} data-on={!includeNominations || undefined} aria-current={!includeNominations ? "true" : undefined}>
               Leave out nomination votes
             </Link>
-            <Link className="chip" href={memberHref(bioguide, true)} data-on={includeNominations || undefined} aria-current={includeNominations ? "true" : undefined}>
+            <Link className="chip" href={memberHref(bioguide, true, congress)} data-on={includeNominations || undefined} aria-current={includeNominations ? "true" : undefined}>
               Count nomination votes
             </Link>
           </div>
@@ -352,5 +375,179 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
         </>
       ) : null}
     </section>
+  );
+}
+
+type Member = NonNullable<Awaited<ReturnType<typeof getMember>>>["member"];
+
+const NOT_READY = "Committees appear after the next nightly sync.";
+
+function CommitteesSection({
+  data,
+  member,
+  congress,
+  choices,
+  latest,
+  href,
+}: {
+  data: MemberCommittees | null;
+  member: Member;
+  congress: number;
+  choices: number[];
+  latest: number;
+  /** The member page for another Congress's committees. */
+  href: (congress: number) => string;
+}) {
+  if (!data) return null;
+  const chips =
+    choices.length > 1 ? (
+      <div className="chips" role="group" aria-label="Congress" style={{ marginTop: 10 }}>
+        {choices.map((c) => (
+          <Link key={c} className="chip" href={href(c)} data-on={c === congress || undefined} aria-current={c === congress ? "true" : undefined}>
+            {ordinal(c)} Congress
+          </Link>
+        ))}
+      </div>
+    ) : null;
+  const wrap = (body: React.ReactNode) => (
+    <section className="sec" id="committees" aria-labelledby="h-committees">
+      <h2 id="h-committees">Committees</h2>
+      {chips}
+      {body}
+    </section>
+  );
+  if (data.state === "not_ready" || data.committees.length === 0) {
+    return wrap(
+      <p className="note" role="status">
+        {NOT_READY}
+      </p>,
+    );
+  }
+  const { snapshots } = data;
+  if (!snapshots.latest) {
+    return wrap(
+      <p className="note" role="status">
+        Rosters for the {ordinal(congress)} Congress aren&apos;t published yet; committee seats appear here once they are.
+        {congress > 119 ? (
+          <>
+            {" "}
+            The <Link href={href(congress - 1)}>{ordinal(congress - 1)} Congress&apos;s committees</Link> are still here.
+          </>
+        ) : null}
+      </p>,
+    );
+  }
+  const seats = memberSeats(data.stints, data.committees, snapshots.latest, snapshots.first);
+  const link = (code: string, name: string, listed: boolean) => (listed ? <Link href={committeeHref(code, { congress }, latest)}>{name}</Link> : <>{name}</>);
+  const chamberOn = (day: string) => {
+    const t = member.terms.find((t) => t.start_date <= day && (t.end_date === null || day <= t.end_date)) ?? member.terms[0];
+    return t?.chamber === "senate" ? "senate" : t?.chamber === "house" ? "house" : null;
+  };
+  const text = (s: Seat) => seatText(s, chamberOn(s.lastSeen));
+  const all = [...seats.current.flatMap((g) => (g.seat ? [g.seat, ...g.subcommittees] : g.subcommittees)), ...seats.former];
+  const exOfficio = all.some((s) => s.title === "ex_officio");
+  const asOf = dayDate(snapshots.latest);
+
+  const source = (
+    <p className="note" style={{ marginTop: 14 }}>
+      Rosters as of {asOf}, from the <a href="https://github.com/unitedstates/congress-legislators">congress-legislators</a> project.{" "}
+      {snapshots.first ? <>Assignments recorded from {dayDate(snapshots.first)}; dates are when the site saw a change. </> : null}
+      <Link href="/methodology#committee-history">How rosters are kept</Link>
+    </p>
+  );
+
+  if (all.length === 0) {
+    const why = noSeatsReason(member.terms, congress, snapshots.first);
+    const house = why.kind !== "not_in_congress" && why.chamber === "house";
+    return wrap(
+      <>
+        <p>
+          {why.kind === "not_in_congress"
+            ? `${member.full_name} wasn't a member of the ${ordinal(congress)} Congress, so has no committee seats in it.`
+            : why.kind === "left_before_records"
+              ? `No committee seats on record for the ${ordinal(congress)} Congress.`
+              : `No committee seats in the ${ordinal(congress)} Congress: ${member.last_name} isn't on any committee's roster as of ${asOf}.`}
+        </p>
+        {why.kind === "left_before_records" ? (
+          <p className="note">
+            They left the {why.chamber === "senate" ? "Senate" : "House"} on {dayDate(why.ended)}, before the site began recording assignments on{" "}
+            {dayDate(snapshots.first!)}, so their seats this Congress aren&apos;t known.
+          </p>
+        ) : why.kind === "new_member" ? (
+          <p className="note">
+            They took office on {dayDate(why.started)}, during the Congress; a new member appears here once a committee&apos;s roster lists them.
+          </p>
+        ) : why.kind === "none" && house ? (
+          <p className="note">The Speaker of the House, and some of the House&apos;s party leaders, usually sit on no committee.</p>
+        ) : null}
+        {why.kind !== "not_in_congress" ? source : null}
+      </>,
+    );
+  }
+
+  return wrap(
+    <>
+      {seats.current.length > 0 ? (
+        <ul className="clist">
+          {seats.current.map((g) => (
+            <li key={g.code}>
+              <div>
+                <b>{link(g.code, g.name, g.listed)}</b>
+                {g.chamber === "joint" ? <span className="pp"> · Joint committee</span> : null}
+              </div>
+              <div className="note">
+                {g.seat ? (
+                  <>
+                    {text(g.seat)}
+                    {g.seat.since ? ` · seen from ${dayDate(g.seat.since)}` : ""}
+                  </>
+                ) : (
+                  `Not on the full committee itself, only on ${g.subcommittees.length === 1 ? "its subcommittee" : "subcommittees"} below`
+                )}
+              </div>
+              {g.subcommittees.length > 0 ? (
+                <ul className="clist" style={{ marginLeft: 16 }}>
+                  {g.subcommittees.map((s) => (
+                    <li key={s.code}>
+                      {link(s.code, s.name, s.listed)}
+                      <div className="note">
+                        {text(s)}
+                        {s.since ? ` · seen from ${dayDate(s.since)}` : ""}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No committee seats as of {asOf}.</p>
+      )}
+      {seats.former.length > 0 ? (
+        <div style={{ marginTop: 22 }}>
+          <h3>Seen earlier this Congress</h3>
+          <ul className="clist">
+            {seats.former.map((s) => (
+              <li key={`${s.code}-${s.firstSeen}`}>
+                {link(s.code, s.name, s.listed)}
+                {s.parent ? <span className="note"> · subcommittee of {s.parent.name}</span> : null}
+                <div className="note">
+                  {text(s)} · {s.firstSeen === s.lastSeen ? `seen on ${dayDate(s.firstSeen)}` : `seen from ${dayDate(s.firstSeen)} until ${dayDate(s.lastSeen)}`}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {exOfficio ? (
+        <p className="note" style={{ marginTop: 14 }}>
+          Ex officio: a seat held because of another post, such as a committee&apos;s chair or ranking member sitting on its subcommittees, or a party
+          leader on an Intelligence committee. The committee pages list these seats last and leave them out of the party split.
+        </p>
+      ) : null}
+      {data.capped ? <p className="note">Only part of the rosters could be read; some seats may be missing.</p> : null}
+      {source}
+    </>,
   );
 }

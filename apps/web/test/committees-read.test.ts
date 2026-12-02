@@ -66,6 +66,23 @@ describe("committee page reads", () => {
     await listCommittees(119);
     const stints = requests.filter((r) => r.includes("/committee_members?"));
     expect(stints.length).toBeGreaterThan(0);
-    for (const r of stints) expect(r).toContain(`last_seen=eq.${SNAPSHOT_DAY}`);
+    for (const r of stints) expect(r).toContain(`first_seen=lte.${SNAPSHOT_DAY}`);
+  });
+
+  it("puts the snapshot day and the member in the member page's stints request", async () => {
+    const { getMemberCommittees } = await import("../lib/committees");
+    const d = await getMemberCommittees("J000289", 119);
+    expect(d?.state).toBe("ok");
+    const stints = requests.filter((r) => r.includes("/committee_members?"));
+    expect(stints.length).toBeGreaterThan(0);
+    for (const r of stints) {
+      expect(r).toContain(`first_seen=lte.${SNAPSHOT_DAY}`);
+      expect(r).toContain("bioguide_id=eq.J000289");
+    }
+    if (d?.state === "ok") {
+      expect(d.snapshots.latest).toBe(SNAPSHOT_DAY);
+      expect(d.stints).toHaveLength(1);
+      expect(d.committees.map((c) => c.code)).toEqual(["hsju00"]);
+    }
   });
 });

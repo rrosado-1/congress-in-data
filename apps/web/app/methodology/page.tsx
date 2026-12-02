@@ -209,6 +209,14 @@ export default function MethodologyPage() {
             counts members by party the same way the vote pages do: an independent who caucuses with a party counts with it and is marked
             I*, and an independent with no caucus is a group of their own.
           </dd>
+          <dt id="committee-members">On member pages</dt>
+          <dd>
+            Each member&apos;s page lists the committees they sit on in the chosen Congress, each with their subcommittees beneath, and their
+            title, side and rank (on a joint committee, their rank among their own chamber&apos;s members). An ex officio seat shows no rank.
+            Seats the site saw end during the Congress are listed apart, with their dates. Some members are on no roster: in the House, the
+            Speaker and some party leaders usually sit on no committee, and a member who takes office during the Congress appears once a
+            roster lists them.
+          </dd>
           <dt id="committee-counts">Bill counts</dt>
           <dd>
             Counts are of distinct bills and resolutions of the Congress shown, from the committee activity Congress.gov lists on each bill.

@@ -509,8 +509,15 @@ export function memberStatBlocks(
     });
 }
 
-/** The member page's address with the nomination choice. */
-export function memberHref(bioguide: string, includeNominations: boolean): string {
+/**
+ * The member page's address with the nomination choice and, for the committees section, a Congress
+ * other than the current one (null leaves it out).
+ */
+export function memberHref(bioguide: string, includeNominations: boolean, congress: number | null = null): string {
+  const q = new URLSearchParams();
   const n = nominationsParam(includeNominations);
-  return n ? `/members/${bioguide}?nominations=${n}` : `/members/${bioguide}`;
+  if (n) q.set("nominations", n);
+  if (congress !== null) q.set("congress", String(congress));
+  const s = q.toString();
+  return `/members/${bioguide}${s ? `?${s}` : ""}`;
 }
