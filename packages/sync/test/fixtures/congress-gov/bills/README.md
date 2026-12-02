@@ -4,7 +4,7 @@ Two folders: `real/` holds responses Congress.gov actually sent, `synthetic/` ho
 
 ## real/
 
-Saved by the **Probe Congress.gov bills** workflow on Dec 2, 2026 (`index.json` lists each request; the API key was sent as a header and isn't in any file). The files are byte for byte as received: don't edit them. To refresh, run the workflow again and replace the folder.
+Saved by the **Probe Congress.gov bills** workflow (since renamed **Probe Congress.gov bills and committees**; choose `bills`) on Dec 2, 2026 (`index.json` lists each request; the API key was sent as a header and isn't in any file). The files are byte for byte as received: don't edit them. To refresh, run the workflow again and replace the folder.
 
 | File | Endpoint | Shows |
 | --- | --- | --- |
