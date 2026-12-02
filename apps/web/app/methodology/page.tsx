@@ -213,8 +213,8 @@ export default function MethodologyPage() {
           <dd>
             Each member&apos;s page lists the committees they sit on in the chosen Congress, each with their subcommittees beneath, and their
             title, side and rank (on a joint committee, their rank among their own chamber&apos;s members). An ex officio seat shows no rank.
-            Seats the site saw end during the Congress are listed apart, with their dates. Some members are on no roster: in the House, the
-            Speaker and some party leaders usually sit on no committee, and a member who takes office during the Congress appears once a
+            Seats the site saw end during the Congress are listed apart, with their dates. Seats come only from the congress-legislators
+            rosters, so a seat they don&apos;t list isn&apos;t shown, and a member who takes office during the Congress appears once a
             roster lists them.
           </dd>
           <dt id="committee-counts">Bill counts</dt>

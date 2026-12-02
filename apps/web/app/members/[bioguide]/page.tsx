@@ -458,12 +458,11 @@ function CommitteesSection({
 
   if (all.length === 0) {
     const why = noSeatsReason(member.terms, congress, snapshots.first);
-    const house = why.kind !== "not_in_congress" && why.chamber === "house";
     return wrap(
       <>
         <p>
           {why.kind === "not_in_congress"
-            ? `${member.full_name} wasn't a member of the ${ordinal(congress)} Congress, so has no committee seats in it.`
+            ? `The site's member records hold no ${ordinal(congress)} Congress term for ${member.full_name}, so no committee seats are shown.`
             : why.kind === "left_before_records"
               ? `No committee seats on record for the ${ordinal(congress)} Congress.`
               : `No committee seats in the ${ordinal(congress)} Congress: ${member.last_name} isn't on any committee's roster as of ${asOf}.`}
@@ -477,8 +476,11 @@ function CommitteesSection({
           <p className="note">
             They took office on {dayDate(why.started)}, during the Congress; a new member appears here once a committee&apos;s roster lists them.
           </p>
-        ) : why.kind === "none" && house ? (
-          <p className="note">The Speaker of the House, and some of the House&apos;s party leaders, usually sit on no committee.</p>
+        ) : why.kind === "none" ? (
+          <p className="note">
+            This reflects the congress-legislators rosters only, the site&apos;s one source for committee seats; a seat they don&apos;t list
+            isn&apos;t shown.
+          </p>
         ) : null}
         {why.kind !== "not_in_congress" ? source : null}
       </>,
