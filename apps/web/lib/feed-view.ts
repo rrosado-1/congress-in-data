@@ -54,8 +54,13 @@ export function addDays(day: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** A YYYY-MM-DD string that names a day on the calendar (not 2026-02-30 or 2026-13-01). */
 function isRealDay(value: string): boolean {
-  return DAY.test(value) && addDays(value, 0) === value;
+  if (!DAY.test(value)) return false;
+  // An out-of-range month or day (2026-13-01, 2026-12-32) gives an invalid Date, and
+  // toISOString would throw on it, so check before formatting.
+  const d = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
 export interface FeedWindow {

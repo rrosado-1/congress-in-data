@@ -54,7 +54,7 @@ describe("the feed's days", () => {
   });
 
   it("falls back to the latest week for days that aren't real, in the future or before the 119th", () => {
-    for (const until of ["2026-02-30", "2027-01-01", "2026-03-05", "2024-12-31", "yesterday", "2026-1-1"]) {
+    for (const until of ["2026-02-30", "2025-02-29", "2026-13-01", "2026-12-32", "2026-00-10", "2026-02-00", "2027-01-01", "2026-03-05", "2024-12-31", "yesterday", "2026-1-1"]) {
       expect(feedWindow({ until }, NOW).until, until).toBe("2026-03-05");
     }
     expect(feedWindow({ chamber: "both" }, NOW).chamber).toBe("all");
