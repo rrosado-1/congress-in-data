@@ -13,6 +13,7 @@ apps/web/                 Next.js App Router site (deployed to Vercel)
   app/                    Routes: /, /votes, /bills, /members, /parties, /committees, ...
   app/api/revalidate/     Secret-protected endpoint the sync job calls after a run
   app/api/report/         "Report a problem" form: Turnstile check, then a server-side insert
+  app/api/health/         Data freshness as JSON: 200 while the incremental sync is recent, 503 otherwise
   lib/supabase.ts         Read-only Supabase client (publishable/anon key + row-level security)
   lib/bills.ts            Bill reads for /bills and the bill pages; lib/bill-view.ts holds the pure helpers they use
 packages/sync/            Sync job (run by GitHub Actions)
@@ -253,5 +254,6 @@ The parsers (`src/committees/parse.ts`) were written against the probe's files o
 ## Things to know
 
 - **Scheduled workflows pause after 60 days without repository activity** in a public repo. GitHub emails a warning first; any commit or re-enabling the workflow restarts them.
+- **Checking the sync from outside.** `/api/health` returns each sync job's latest and latest successful run (public columns only) and answers 503 when no incremental run has succeeded within `STALE_AFTER_HOURS` (an optional Vercel variable, default 6). The same threshold puts a "may be out of date" notice on every page, decided in the visitor's browser so it also shows on cached pages, and `/data#status` lists the runs.
 - **Supabase free projects pause after a week of low activity.** Syncs every 30 minutes should count as activity.
 - **Vercel Hobby is for non-commercial use.** No ads, paid features or donations while on it.

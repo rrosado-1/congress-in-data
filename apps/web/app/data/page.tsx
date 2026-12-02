@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DataStatus } from "@/components/DataStatus";
 
 export const metadata: Metadata = { title: "Data sources" };
 
@@ -29,8 +30,9 @@ export default function DataPage() {
         <dt>Bills, committees</dt>
         <dd>From the Congress.gov API, run by the Library of Congress. Coming in a later update.</dd>
         <dt>How fresh it is</dt>
-        <dd>Once automatic syncing is on, new votes are checked every 30 minutes and the last week is rechecked nightly. Each page shows when its data was last updated.</dd>
+        <dd>Once automatic syncing is on, new votes are checked every 30 minutes and the last week is rechecked nightly. Each page shows when its data was last updated, and <a href="#status">Data status</a> below shows each sync job&apos;s latest run.</dd>
       </dl>
+      <DataStatus />
     </>
   );
 }

@@ -3,6 +3,10 @@ import { Inter, Libre_Caslon_Text } from "next/font/google";
 import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { ReportForm } from "@/components/ReportForm";
+import { StaleBanner } from "@/components/StaleBanner";
+import { stampTime } from "@/lib/format";
+import { staleAfterHours } from "@/lib/sync-status";
+import { lastSynced } from "@/lib/votes";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -33,7 +37,9 @@ function Mark() {
   );
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The same time as the pages' "updated" stamps, cached under the sync-status tag.
+  const synced = await lastSynced();
   return (
     <html lang="en" className={`${inter.variable} ${caslon.variable}`}>
       <body>
@@ -46,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Nav />
           </div>
         </header>
+        {synced && <StaleBanner at={synced} when={stampTime(synced)} hours={staleAfterHours()} />}
         <main className="wrap">{children}</main>
         <footer>
           <div className="wrap">
