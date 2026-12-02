@@ -1,0 +1,921 @@
+{
+ "119-s-5": {
+  "title": "Laken Riley Act",
+  "actions": [
+   {
+    "seq": 0,
+    "action_date": "2025-01-06",
+    "source_system": 9,
+    "action_code": "10000",
+    "type": "IntroReferral",
+    "text": "Introduced in Senate",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 1,
+    "action_date": "2025-01-06",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Calendars",
+    "text": "Introduced in the Senate. Read the first time. Placed on Senate Legislative Calendar under Read the First Time.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 2,
+    "action_date": "2025-01-07",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Calendars",
+    "text": "Read the second time. Placed on Senate Legislative Calendar under General Orders. Calendar No. 1.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 3,
+    "action_date": "2025-01-08",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Motion to proceed to consideration of measure made in Senate. (CR S46)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 4,
+    "action_date": "2025-01-08",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Cloture motion on the motion to proceed to the measure presented in Senate. (CR S46)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 5,
+    "action_date": "2025-01-09",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Motion to proceed to measure considered in Senate. (CR S70)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 6,
+    "action_date": "2025-01-09",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Cloture on the motion to proceed to the measure invoked in Senate by Yea-Nay Vote. 84 - 9. Record Vote Number: 1. (CR S73)",
+    "vote_ids": [
+     "s-119-1-1"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 7,
+    "action_date": "2025-01-13",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Motion to proceed to measure considered in Senate. (CR S83)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 8,
+    "action_date": "2025-01-13",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Motion to proceed to consideration of measure agreed to in Senate by Yea-Nay Vote. 82 - 10. Record Vote Number: 2. (CR S87)",
+    "vote_ids": [
+     "s-119-1-2"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 9,
+    "action_date": "2025-01-13",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Measure laid before Senate by motion.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 10,
+    "action_date": "2025-01-14",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Considered by Senate. (consideration: CR S130)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 11,
+    "action_date": "2025-01-15",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Considered by Senate. (consideration: CR S161-182)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 12,
+    "action_date": "2025-01-15",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Cloture motion on the measure presented in Senate. (CR S182)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 13,
+    "action_date": "2025-01-16",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Considered by Senate. (consideration: CR S198-218)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 14,
+    "action_date": "2025-01-17",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Considered by Senate. (consideration: CR S237-241)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 15,
+    "action_date": "2025-01-17",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Cloture on the measure invoked in Senate by Yea-Nay Vote. 61 - 35. Record Vote Number: 5. (CR S240)",
+    "vote_ids": [
+     "s-119-1-5"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 16,
+    "action_date": "2025-01-20",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Considered by Senate. (consideration: CR S246-251)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 17,
+    "action_date": "2025-01-20",
+    "source_system": 9,
+    "action_code": "17000",
+    "type": "Floor",
+    "text": "Passed/agreed to in Senate: Passed Senate with an amendment by Yea-Nay Vote. 64 - 35. Record Vote Number: 7.",
+    "vote_ids": [
+     "s-119-1-7"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 18,
+    "action_date": "2025-01-20",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Passed Senate with an amendment by Yea-Nay Vote. 64 - 35. Record Vote Number: 7. (text: CR S250-251)",
+    "vote_ids": [
+     "s-119-1-7"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 19,
+    "action_date": "2025-01-21",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Message on Senate action sent to the House.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 20,
+    "action_date": "2025-01-21",
+    "source_system": 2,
+    "action_code": "H14000",
+    "type": "Floor",
+    "text": "Received in the House.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 21,
+    "action_date": "2025-01-21",
+    "source_system": 2,
+    "action_code": "H15000",
+    "type": "Floor",
+    "text": "Held at the desk.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 22,
+    "action_date": "2025-01-21",
+    "source_system": 2,
+    "action_code": "H1L210",
+    "type": "Floor",
+    "text": "Rules Committee Resolution H. Res. 53 Reported to House. Rule provides for consideration of H.R. 471 and S. 5. The resolution provides for consideration of H.R. 471 under a structured rule with one hour of general debate and one motion to recommit. Also, the resolution provides for consideration of S. 5 under a closed rule with one hour of general debate and one motion to commit.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 23,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H1L220",
+    "type": "Floor",
+    "text": "Rule H. Res. 53 passed House.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 24,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H30000",
+    "type": "Floor",
+    "text": "Considered under the provisions of rule H. Res. 53. (consideration: CR H277-284)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 25,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H8D000",
+    "type": "Floor",
+    "text": "Rule provides for consideration of H.R. 471 and S. 5. The resolution provides for consideration of H.R. 471 under a structured rule with one hour of general debate and one motion to recommit. Also, the resolution provides for consideration of S. 5 under a closed rule with one hour of general debate and one motion to commit.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 26,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H8D000",
+    "type": "Floor",
+    "text": "DEBATE - The House proceeded with one hour of debate on S. 5.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 27,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H35000",
+    "type": "Floor",
+    "text": "The previous question was ordered pursuant to the rule.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 28,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H8D000",
+    "type": "Floor",
+    "text": "POSTPONED PROCEEDINGS - At the conclusion of the debate on S. 5, the Chair put the question on passage of the bill and by voice vote announced that the ayes had prevailed. Mr. Raskin demanded the yeas and nays and the Chair postponed further proceedings until a time to be announced.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 29,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H30000",
+    "type": "Floor",
+    "text": "Considered as unfinished business. (consideration: CR H285-286)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 30,
+    "action_date": "2025-01-22",
+    "source_system": 9,
+    "action_code": "8000",
+    "type": "Floor",
+    "text": "Passed/agreed to in House: On passage Passed by the Yeas and Nays: 263 - 156 (Roll no. 23). (text: CR H277-278)",
+    "vote_ids": [
+     "h-119-1-23"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 31,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H37100",
+    "type": "Floor",
+    "text": "On passage Passed by the Yeas and Nays: 263 - 156 (Roll no. 23). (text: CR H277-278)",
+    "vote_ids": [
+     "h-119-1-23"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 32,
+    "action_date": "2025-01-22",
+    "source_system": 2,
+    "action_code": "H38310",
+    "type": "Floor",
+    "text": "Motion to reconsider laid on the table Agreed to without objection.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 33,
+    "action_date": "2025-01-23",
+    "source_system": 9,
+    "action_code": "28000",
+    "type": "President",
+    "text": "Presented to President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 34,
+    "action_date": "2025-01-23",
+    "source_system": 2,
+    "action_code": "E20000",
+    "type": "Floor",
+    "text": "Presented to President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 35,
+    "action_date": "2025-01-29",
+    "source_system": 9,
+    "action_code": "36000",
+    "type": "BecameLaw",
+    "text": "Signed by President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 36,
+    "action_date": "2025-01-29",
+    "source_system": 9,
+    "action_code": "E30000",
+    "type": "President",
+    "text": "Signed by President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 37,
+    "action_date": "2025-01-29",
+    "source_system": 9,
+    "action_code": "36000",
+    "type": "BecameLaw",
+    "text": "Became Public Law No: 119-1.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 38,
+    "action_date": "2025-01-29",
+    "source_system": 9,
+    "action_code": "E40000",
+    "type": "President",
+    "text": "Became Public Law No: 119-1.",
+    "vote_ids": null,
+    "committee_codes": null
+   }
+  ],
+  "status": {
+   "stage": "became_law",
+   "date": "2025-01-29",
+   "seq": 35,
+   "detail": "ENACTED:SIGNED"
+  },
+  "committees": []
+ },
+ "119-hr-8552": {
+  "title": "Veterans’ Compensation Cost-of-Living Adjustment Act of 2026",
+  "actions": [
+   {
+    "seq": 0,
+    "action_date": "2026-04-28",
+    "source_system": 9,
+    "action_code": "1000",
+    "type": "IntroReferral",
+    "text": "Introduced in House",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 1,
+    "action_date": "2026-04-28",
+    "source_system": 9,
+    "action_code": "Intro-H",
+    "type": "IntroReferral",
+    "text": "Introduced in House",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 2,
+    "action_date": "2026-04-28",
+    "source_system": 2,
+    "action_code": "H11100",
+    "type": "IntroReferral",
+    "text": "Referred to the House Committee on Veterans' Affairs.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsvr00"
+    ]
+   },
+   {
+    "seq": 3,
+    "action_date": "2026-06-22",
+    "source_system": 1,
+    "action_code": "H11000",
+    "type": "Committee",
+    "text": "Referred to the Subcommittee on Disability Assistance and Memorial Affairs.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsvr09"
+    ]
+   },
+   {
+    "seq": 4,
+    "action_date": "2026-06-25",
+    "source_system": 1,
+    "action_code": "H21000",
+    "type": "Committee",
+    "text": "Subcommittee Hearings Held",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsvr09"
+    ]
+   },
+   {
+    "seq": 5,
+    "action_date": "2026-06-30",
+    "source_system": 1,
+    "action_code": "H22000",
+    "type": "Committee",
+    "text": "Subcommittee Consideration and Mark-up Session Held",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsvr09"
+    ]
+   },
+   {
+    "seq": 6,
+    "action_date": "2026-06-30",
+    "source_system": 1,
+    "action_code": "H23000",
+    "type": "Committee",
+    "text": "Forwarded by Subcommittee to Full Committee by Voice Vote.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsvr09"
+    ]
+   },
+   {
+    "seq": 7,
+    "action_date": "2026-11-09",
+    "source_system": 2,
+    "action_code": "H30300",
+    "type": "Floor",
+    "text": "Mr. Hamadeh (AZ) moved to suspend the rules and pass the bill.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 8,
+    "action_date": "2026-11-09",
+    "source_system": 2,
+    "action_code": "H30000",
+    "type": "Floor",
+    "text": "Considered under suspension of the rules. (consideration: CR H6105-6107)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 9,
+    "action_date": "2026-11-09",
+    "source_system": 2,
+    "action_code": "H8D000",
+    "type": "Floor",
+    "text": "DEBATE - The House proceeded with forty minutes of debate on H.R. 8552.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 10,
+    "action_date": "2026-11-09",
+    "source_system": 9,
+    "action_code": "8000",
+    "type": "Floor",
+    "text": "Passed/agreed to in House: On motion to suspend the rules and pass the bill Agreed to by voice vote. (text: CR H6105-6106)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 11,
+    "action_date": "2026-11-09",
+    "source_system": 2,
+    "action_code": "H37300",
+    "type": "Floor",
+    "text": "On motion to suspend the rules and pass the bill Agreed to by voice vote. (text: CR H6105-6106)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 12,
+    "action_date": "2026-11-09",
+    "source_system": 2,
+    "action_code": "H38310",
+    "type": "Floor",
+    "text": "Motion to reconsider laid on the table Agreed to without objection.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 13,
+    "action_date": "2026-11-10",
+    "source_system": 0,
+    "action_code": null,
+    "type": "IntroReferral",
+    "text": "Received in the Senate, read twice.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 14,
+    "action_date": "2026-11-11",
+    "source_system": 9,
+    "action_code": "17000",
+    "type": "Floor",
+    "text": "Passed/agreed to in Senate: Passed Senate without amendment by Voice Vote.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 15,
+    "action_date": "2026-11-11",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Passed Senate without amendment by Voice Vote. (consideration: CR S5572)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 16,
+    "action_date": "2026-11-12",
+    "source_system": 0,
+    "action_code": null,
+    "type": "Floor",
+    "text": "Message on Senate action sent to the House.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 17,
+    "action_date": "2026-11-17",
+    "source_system": 9,
+    "action_code": "28000",
+    "type": "President",
+    "text": "Presented to President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 18,
+    "action_date": "2026-11-17",
+    "source_system": 2,
+    "action_code": "E20000",
+    "type": "Floor",
+    "text": "Presented to President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 19,
+    "action_date": "2026-11-23",
+    "source_system": 9,
+    "action_code": "36000",
+    "type": "BecameLaw",
+    "text": "Signed by President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 20,
+    "action_date": "2026-11-23",
+    "source_system": 9,
+    "action_code": "E30000",
+    "type": "President",
+    "text": "Signed by President.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 21,
+    "action_date": "2026-11-23",
+    "source_system": 9,
+    "action_code": "36000",
+    "type": "BecameLaw",
+    "text": "Became Public Law No: 119-149.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 22,
+    "action_date": "2026-11-23",
+    "source_system": 9,
+    "action_code": "E40000",
+    "type": "President",
+    "text": "Became Public Law No: 119-149.",
+    "vote_ids": null,
+    "committee_codes": null
+   }
+  ],
+  "status": {
+   "stage": "became_law",
+   "date": "2026-11-23",
+   "seq": 19,
+   "detail": "ENACTED:SIGNED"
+  },
+  "committees": [
+   {
+    "committee_code": "hsvr00",
+    "activity": "Referred to",
+    "activity_date": "2026-04-28"
+   },
+   {
+    "committee_code": "hsvr09",
+    "activity": "Reported by",
+    "activity_date": "2026-06-30"
+   },
+   {
+    "committee_code": "hsvr09",
+    "activity": "Markup by",
+    "activity_date": "2026-06-30"
+   },
+   {
+    "committee_code": "hsvr09",
+    "activity": "Hearings by (subcommittee)",
+    "activity_date": "2026-06-25"
+   },
+   {
+    "committee_code": "hsvr09",
+    "activity": "Referred to",
+    "activity_date": "2026-06-22"
+   }
+  ]
+ },
+ "119-hjres-1": {
+  "title": "Proposing an amendment to the Constitution of the United States to require that the Supreme Court of the United States be composed of nine justices.",
+  "actions": [
+   {
+    "seq": 0,
+    "action_date": "2025-01-03",
+    "source_system": 9,
+    "action_code": "1000",
+    "type": "IntroReferral",
+    "text": "Introduced in House",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 1,
+    "action_date": "2025-01-03",
+    "source_system": 9,
+    "action_code": "Intro-H",
+    "type": "IntroReferral",
+    "text": "Introduced in House",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 2,
+    "action_date": "2025-01-03",
+    "source_system": 2,
+    "action_code": "H11100",
+    "type": "IntroReferral",
+    "text": "Referred to the House Committee on the Judiciary.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsju00"
+    ]
+   },
+   {
+    "seq": 3,
+    "action_date": "2026-06-03",
+    "source_system": 1,
+    "action_code": "H15001",
+    "type": "Committee",
+    "text": "Committee Consideration and Mark-up Session Held",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsju00"
+    ]
+   },
+   {
+    "seq": 4,
+    "action_date": "2026-06-03",
+    "source_system": 1,
+    "action_code": "H19000",
+    "type": "Committee",
+    "text": "Ordered to be Reported by the Yeas and Nays: 15 - 8.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsju00"
+    ]
+   },
+   {
+    "seq": 5,
+    "action_date": "2026-07-06",
+    "source_system": 9,
+    "action_code": "5000",
+    "type": "Committee",
+    "text": "Reported by the Committee on Judiciary. H. Rept. 119-732.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsju00"
+    ]
+   },
+   {
+    "seq": 6,
+    "action_date": "2026-07-06",
+    "source_system": 2,
+    "action_code": "H12200",
+    "type": "Committee",
+    "text": "Reported by the Committee on Judiciary. H. Rept. 119-732.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsju00"
+    ]
+   },
+   {
+    "seq": 7,
+    "action_date": "2026-07-06",
+    "source_system": 2,
+    "action_code": "H12420",
+    "type": "Calendars",
+    "text": "Placed on the House Calendar, Calendar No. 84.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 8,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H30300",
+    "type": "Floor",
+    "text": "Mr. Biggs (AZ) moved to suspend the rules and pass the resolution.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 9,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H30000",
+    "type": "Floor",
+    "text": "Considered under suspension of the rules. (consideration: CR H5443-5451; text: CR H5443)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 10,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H8D000",
+    "type": "Floor",
+    "text": "DEBATE - The House proceeded with one hour of debate on H.J. Res. 1.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 11,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H37220",
+    "type": "Floor",
+    "text": "At the conclusion of debate, the Yeas and Nays were demanded and ordered. Pursuant to the provisions of clause 8, rule XX, the Chair announced that further proceedings on the motion would be postponed.",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 12,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H30000",
+    "type": "Floor",
+    "text": "Considered as unfinished business. (consideration: CR H5459-5460)",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 13,
+    "action_date": "2026-09-02",
+    "source_system": 9,
+    "action_code": "9000",
+    "type": "Floor",
+    "text": "Failed of passage/not agreed to in House On motion to suspend the rules and pass Failed by the Yeas and Nays: (2/3 required): 212 - 206 (Roll no. 293).",
+    "vote_ids": [
+     "h-119-2-293"
+    ],
+    "committee_codes": null
+   },
+   {
+    "seq": 14,
+    "action_date": "2026-09-02",
+    "source_system": 2,
+    "action_code": "H37300",
+    "type": "Floor",
+    "text": "On motion to suspend the rules and pass Failed by the Yeas and Nays: (2/3 required): 212 - 206 (Roll no. 293).",
+    "vote_ids": [
+     "h-119-2-293"
+    ],
+    "committee_codes": null
+   }
+  ],
+  "status": {
+   "stage": "failed",
+   "date": "2026-09-02",
+   "seq": 13,
+   "detail": "PROV_KILL:SUSPENSIONFAILED"
+  },
+  "committees": [
+   {
+    "committee_code": "hsju00",
+    "activity": "Reported by",
+    "activity_date": "2026-07-06"
+   },
+   {
+    "committee_code": "hsju00",
+    "activity": "Markup by",
+    "activity_date": "2026-06-03"
+   },
+   {
+    "committee_code": "hsju00",
+    "activity": "Referred to",
+    "activity_date": "2025-01-03"
+   }
+  ]
+ },
+ "119-hres-9": {
+  "title": "Reaffirming that the United States is not a party to the Rome Statute and does not recognize the jurisdiction of the International Criminal Court.",
+  "actions": [
+   {
+    "seq": 0,
+    "action_date": "2025-01-03",
+    "source_system": 9,
+    "action_code": "1025",
+    "type": "IntroReferral",
+    "text": "Submitted in House",
+    "vote_ids": null,
+    "committee_codes": null
+   },
+   {
+    "seq": 1,
+    "action_date": "2025-01-03",
+    "source_system": 2,
+    "action_code": "H11100",
+    "type": "IntroReferral",
+    "text": "Referred to the House Committee on Foreign Affairs.",
+    "vote_ids": null,
+    "committee_codes": [
+     "hsfa00"
+    ]
+   }
+  ],
+  "status": {
+   "stage": "referred",
+   "date": "2025-01-03",
+   "seq": 1,
+   "detail": "REFERRED"
+  }
+ }
+}
