@@ -45,9 +45,19 @@
 --                         they may vote in; their rate is over those roll calls
 --       only_when_voting  the Speaker, whom the House record lists only when the Speaker votes, so
 --                         the record shows no missed votes; the site shows no missed-vote rate
---     Both are found from the record itself (roll calls in the member's chamber between their first
---     and last listed one that don't list them), not from a list of names, so a new Speaker or
---     delegate in the 120th Congress is handled without a change here.
+--     Neither is a list of names. A delegate is anyone holding a House seat for DC, Puerto Rico,
+--     Guam, the Virgin Islands, American Samoa or the Northern Mariana Islands (terms.state), the
+--     six seats the law gives a delegate or the Resident Commissioner; member_votes.state_at_vote
+--     can't tell, since the Clerk's files give these members no state ('XX'). A delegate who hasn't
+--     missed a vote yet, as at the start of a Congress, is still a delegate. The Speaker is found
+--     from the record: a member of a state's seat whom the record leaves off some roll calls between
+--     their first and last listed one (unlisted_roll_calls > 0), and who is never listed as Not
+--     Voting. A member left off some roll calls who is also listed as Not Voting on others (a member
+--     who was Speaker for part of the Congress, or a vote file that left a sitting member out) is
+--     some_roll_calls, with a rate over the roll calls that list them. So a new Speaker or delegate
+--     in the 120th Congress needs no change here.
+--     Roll calls are put in order by time, then session and roll number (vote_party_sides.roll_order),
+--     not by time alone: votes.voted_at is to the minute, and two roll calls can share a minute.
 --   Nominations. Every row carries nomination (votes.nomination_ref is not null) so the site can
 --     leave nomination votes out of party statistics by default and add them back on request;
 --     member_unity and the summaries are split by it.
@@ -113,7 +123,10 @@ select
     when s.d_side is null or s.r_side is null then 'neither'
     when s.d_side = s.r_side then 'bipartisan'
     else 'party_unity'
-  end as alignment
+  end as alignment,
+  -- The roll call's place in its chamber and Congress, 1 for the first: by time, then session and
+  -- roll number, since voted_at is to the minute and two roll calls can share one.
+  row_number() over (partition by s.congress, s.chamber order by s.voted_at, s.session, s.roll_number)::int as roll_order
 from sides s
 with data;
 
@@ -182,7 +195,8 @@ create index if not exists party_defections_recent_idx on party_defections (cong
 
 -- ---------------------------------------------------------------------------
 -- member_missed_votes. span_roll_calls counts the chamber's roll calls from the member's first listed
--- one to their last; unlisted_roll_calls the ones among them that don't list the member.
+-- one to their last (by roll_order); unlisted_roll_calls the ones among them that don't list the
+-- member; delegate_seat whether they held one of the six delegate seats in that span (see the top).
 -- ---------------------------------------------------------------------------
 
 create materialized view if not exists member_missed_votes as
@@ -200,26 +214,34 @@ with listed as (
     count(*) filter (where s.nomination and mv.position = 'not_voting')::int as nomination_not_voting,
     min(s.voted_at)                                                       as first_voted_at,
     max(s.voted_at)                                                       as last_voted_at,
-    bool_or(mv.party_at_vote <> mv.caucus_at_vote)                        as independent
+    bool_or(mv.party_at_vote <> mv.caucus_at_vote)                        as independent,
+    max(s.roll_order) - min(s.roll_order) + 1                             as span_roll_calls
   from member_votes mv
   join vote_party_sides s on s.vote_id = mv.vote_id
   group by s.congress, s.chamber, mv.bioguide_id
+),
+seats as (
+  select
+    l.*,
+    l.span_roll_calls - l.roll_calls as unlisted_roll_calls,
+    l.chamber = 'house' and exists (
+      select 1 from terms t
+      where t.bioguide_id = l.bioguide_id and t.chamber = 'house'
+        and t.state in ('DC', 'PR', 'GU', 'VI', 'AS', 'MP')
+        and t.start_date <= (l.last_voted_at at time zone 'America/New_York')::date
+        and (t.end_date is null or t.end_date >= (l.first_voted_at at time zone 'America/New_York')::date)
+    ) as delegate_seat
+  from listed l
 )
 select
-  l.*,
-  span.n                as span_roll_calls,
-  span.n - l.roll_calls as unlisted_roll_calls,
+  s.*,
   case
-    when span.n <= l.roll_calls then 'every_roll_call'
-    when l.not_voting > 0 then 'some_roll_calls'
-    else 'only_when_voting'
+    when s.delegate_seat then 'some_roll_calls'
+    when s.unlisted_roll_calls = 0 then 'every_roll_call'
+    when s.not_voting = 0 then 'only_when_voting'
+    else 'some_roll_calls'
   end as coverage
-from listed l
-cross join lateral (
-  select count(*)::int as n
-  from vote_party_sides s
-  where s.congress = l.congress and s.chamber = l.chamber and s.voted_at between l.first_voted_at and l.last_voted_at
-) span
+from seats s
 with data;
 
 create unique index if not exists member_missed_votes_key_idx on member_missed_votes (congress, chamber, bioguide_id);

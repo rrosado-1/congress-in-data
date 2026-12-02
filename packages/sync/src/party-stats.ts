@@ -17,8 +17,9 @@ export const PARTY_STATS_TAG = "party-stats";
 export const PARTY_STATS_VIEWS = ["vote_party_sides", "member_unity", "party_defections", "member_missed_votes"] as const;
 
 /**
- * Whether a run's cache tags say stored votes changed. Bills don't feed the statistics; members
- * don't either (a member's party for a vote is stored on the vote's own rows).
+ * Whether a run's cache tags say stored votes changed. Bills don't feed the statistics. Members
+ * barely do: a member's party for a vote is stored on the vote's own rows, and only whether they
+ * hold a delegate seat comes from terms, which the nightly run (always refreshed) keeps current.
  */
 export function partyStatsAffected(tags: Iterable<string>): boolean {
   for (const tag of tags) {
