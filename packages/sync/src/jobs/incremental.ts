@@ -11,10 +11,19 @@
  *    new session's missing indexes count as "no votes yet", and quarantined votes of those sessions
  *    are retried, with a refresh of current members at most every 3 hours when a voter is unknown
  *    (see sessions.ts and jobs/votes.ts).
- * Phase 2 (bills): /bill?fromDateTime={last success - 1h}, then item, actions, cosponsors (+ subjects).
+ *
+ * Bills (Phase 2): bills that failed on earlier runs, then every bill of the 119th Congress (and
+ * the 120th from January 3, 2027) updated since the watermark, from
+ * /bill/{congress}?fromDateTime={watermark - 1h}&toDateTime={now}, then each changed bill's item,
+ * actions, cosponsors and committees, within the run's 700 requests and 15 minutes (see
+ * bills/incremental.ts); then votes are linked to the bills whose actions cite them. Bills run
+ * after the votes, so a busy day of new bills never holds up a roll call.
  */
 import { RunStoppedError } from "../budget.js";
+import { readIncrementalCursor, syncRecentBills } from "../bills/incremental.js";
+import { linkVotesToBills } from "../bills/link.js";
 import { log } from "../log.js";
+import { latestCursor } from "../sync-runs.js";
 import type { JobContext } from "./context.js";
 import { memberIndex, retryNewMembersVotes, syncRecentVotes, type RetryStats } from "./votes.js";
 import { brief } from "../votes/ingest.js";
@@ -38,6 +47,28 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
     senate: brief(senate),
     ...(retried ? { retriedQuarantined: { ...brief(retried), considered: retried.considered, gaveUp: retried.gaveUp } } : {}),
   });
+
+  // Bills. A clean stop (the run's 700 requests, the hourly quota) is thrown after the votes'
+  // errors, so a failed vote source still fails the run.
+  let stopped: RunStoppedError | null = null;
+  try {
+    const saved = readIncrementalCursor(await latestCursor(ctx.sql, "incremental"));
+    await syncRecentBills(ctx, saved, { save: async (bills) => void (await ctx.saveCursor?.({ bills })) });
+  } catch (error) {
+    if (error instanceof RunStoppedError) stopped = error;
+    else {
+      log("error", "incremental: bills failed", { error: error instanceof Error ? error.message : String(error) });
+      errors.push(error);
+    }
+  }
+  try {
+    await linkVotesToBills(ctx);
+  } catch (error) {
+    log("error", "linking votes to bills failed", { error: error instanceof Error ? error.message : String(error) });
+    errors.push(error);
+  }
+
   if (errors.length > 0) throw errors[0];
+  if (stopped) throw stopped;
   return {};
 }

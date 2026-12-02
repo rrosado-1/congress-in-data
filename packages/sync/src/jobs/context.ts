@@ -28,10 +28,15 @@ export interface JobContext {
   summary: Record<string, unknown>;
   /** The clock; tests set it to rehearse the rollover to a new Congress. */
   now: () => Date;
-  /** fetch for the House Clerk, senate.gov and congress-legislators; tests replace it. */
+  /** fetch for the House Clerk, senate.gov, congress-legislators and the bill sync; tests replace it. */
   fetchImpl: typeof fetch;
   /** Waits (retry backoff); tests replace it. */
   sleep: (ms: number) => Promise<void>;
+  /**
+   * Saves this run's cursor (sync_runs.cursor) part way, so a run that stops early or is killed
+   * resumes from it. Set by the CLI once the run is recorded; absent in the setup check.
+   */
+  saveCursor?: (cursor: unknown) => Promise<void>;
 }
 
 export interface JobContextOptions {

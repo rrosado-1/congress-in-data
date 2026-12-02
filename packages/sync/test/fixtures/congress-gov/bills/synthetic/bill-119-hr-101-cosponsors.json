@@ -1,0 +1,64 @@
+{
+  "cosponsors": [
+    {
+      "bioguideId": "Q900002",
+      "firstName": "Jordan",
+      "fullName": "Rep. Sample, Jordan [R-ZZ-2]",
+      "lastName": "Sample",
+      "party": "R",
+      "state": "ZZ",
+      "url": "https://api.congress.gov/v3/member/Q900002?format=json",
+      "district": 2,
+      "isOriginalCosponsor": true,
+      "sponsorshipDate": "2025-01-15"
+    },
+    {
+      "bioguideId": "Q900003",
+      "firstName": "Casey",
+      "fullName": "Rep. Placeholder, Casey [R-ZY-0]",
+      "lastName": "Placeholder",
+      "party": "R",
+      "state": "ZY",
+      "url": "https://api.congress.gov/v3/member/Q900003?format=json",
+      "district": 0,
+      "isOriginalCosponsor": true,
+      "sponsorshipDate": "2025-01-15"
+    },
+    {
+      "bioguideId": "Q900099",
+      "firstName": "Quinn",
+      "fullName": "Rep. Newcomer, Quinn [R-ZW-4]",
+      "lastName": "Newcomer",
+      "party": "R",
+      "state": "ZW",
+      "url": "https://api.congress.gov/v3/member/Q900099?format=json",
+      "district": 4,
+      "isOriginalCosponsor": false,
+      "sponsorshipDate": "2025-02-20"
+    },
+    {
+      "bioguideId": "Q900003",
+      "firstName": "Casey",
+      "fullName": "Rep. Placeholder, Casey [R-ZY-0]",
+      "lastName": "Placeholder",
+      "party": "R",
+      "state": "ZY",
+      "url": "https://api.congress.gov/v3/member/Q900003?format=json",
+      "district": 0,
+      "isOriginalCosponsor": false,
+      "sponsorshipDate": "2025-01-10",
+      "sponsorshipWithdrawnDate": "2025-01-12"
+    }
+  ],
+  "pagination": {
+    "count": 3,
+    "countIncludingWithdrawnCosponsors": 4
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "101",
+    "billType": "hr",
+    "congress": "119"
+  }
+}

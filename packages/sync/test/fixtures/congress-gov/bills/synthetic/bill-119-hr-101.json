@@ -1,0 +1,61 @@
+{
+  "bill": {
+    "actions": {
+      "count": 19,
+      "url": "https://api.congress.gov/v3/bill/119/hr/101/actions?format=json"
+    },
+    "congress": 119,
+    "introducedDate": "2025-01-15",
+    "latestAction": {
+      "actionDate": "2025-07-04",
+      "text": "Became Public Law No: 119-901."
+    },
+    "legislationUrl": "https://www.congress.gov/bill/119th-congress/x/101",
+    "number": "101",
+    "originChamber": "House",
+    "originChamberCode": "H",
+    "policyArea": {
+      "name": "Commerce"
+    },
+    "sponsors": [
+      {
+        "bioguideId": "Q900001",
+        "firstName": "Avery",
+        "fullName": "Rep. Example, Avery J. [D-ZZ-1]",
+        "lastName": "Example",
+        "party": "D",
+        "state": "ZZ",
+        "url": "https://api.congress.gov/v3/member/Q900001?format=json",
+        "middleName": "J.",
+        "district": 1,
+        "isByRequest": "N"
+      }
+    ],
+    "title": "Synthetic Widgets Act",
+    "type": "HR",
+    "updateDate": "2025-07-10T14:05:31Z",
+    "updateDateIncludingText": "2025-07-10T14:05:31Z",
+    "cosponsors": {
+      "count": 3,
+      "countIncludingWithdrawnCosponsors": 4,
+      "url": "https://api.congress.gov/v3/bill/119/hr/101/cosponsors?format=json"
+    },
+    "committees": {
+      "count": 2,
+      "url": "https://api.congress.gov/v3/bill/119/hr/101/committees?format=json"
+    },
+    "laws": [
+      {
+        "number": "119-901",
+        "type": "Public Law"
+      }
+    ]
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "101",
+    "billType": "hr",
+    "congress": "119"
+  }
+}

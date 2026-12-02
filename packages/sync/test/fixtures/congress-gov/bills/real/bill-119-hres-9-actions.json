@@ -1,0 +1,52 @@
+{
+    "actions": [
+        {
+            "actionCode": "H11100",
+            "actionDate": "2025-01-03",
+            "committees": [
+                {
+                    "name": "Foreign Affairs Committee",
+                    "systemCode": "hsfa00",
+                    "url": "https://api.congress.gov/v3/committee/house/hsfa00?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Referred to the House Committee on Foreign Affairs.",
+            "type": "IntroReferral"
+        },
+        {
+            "actionCode": "1025",
+            "actionDate": "2025-01-03",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Submitted in House",
+            "type": "IntroReferral"
+        },
+        {
+            "actionCode": "1025",
+            "actionDate": "2025-01-03",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Submitted in House",
+            "type": "IntroReferral"
+        }
+    ],
+    "pagination": {
+        "count": 3
+    },
+    "request": {
+        "billNumber": "9",
+        "billType": "hres",
+        "billUrl": "https://api.congress.gov/v3/bill/119/hres/9?format=json",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

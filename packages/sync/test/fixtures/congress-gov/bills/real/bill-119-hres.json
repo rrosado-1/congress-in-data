@@ -1,0 +1,30 @@
+{
+    "bills": [
+        {
+            "congress": 119,
+            "introducedDate": "2025-01-03",
+            "latestAction": {
+                "actionDate": "2025-01-03",
+                "text": "Referred to the House Committee on Foreign Affairs."
+            },
+            "number": "9",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Reaffirming that the United States is not a party to the Rome Statute and does not recognize the jurisdiction of the International Criminal Court.",
+            "type": "HRES",
+            "updateDate": "2026-09-28",
+            "updateDateIncludingText": "2026-09-28",
+            "url": "https://api.congress.gov/v3/bill/119/hres/9?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 1677,
+        "next": "https://api.congress.gov/v3/bill/119/hres?offset=1&limit=1&format=json"
+    },
+    "request": {
+        "billType": "hres",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

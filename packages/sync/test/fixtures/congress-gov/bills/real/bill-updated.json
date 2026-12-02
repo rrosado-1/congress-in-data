@@ -1,0 +1,92 @@
+{
+    "bills": [
+        {
+            "congress": 117,
+            "introducedDate": "2021-05-14",
+            "latestAction": {
+                "actionDate": "2021-07-01",
+                "text": "Referred to the Subcommittee on Nutrition, Oversight, and Department Operations."
+            },
+            "number": "3246",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Connecting Youth to Jobs Act",
+            "type": "HR",
+            "updateDate": "2026-12-01",
+            "updateDateIncludingText": "2026-12-01",
+            "url": "https://api.congress.gov/v3/bill/117/hr/3246?format=json"
+        },
+        {
+            "congress": 117,
+            "introducedDate": "2021-07-20",
+            "latestAction": {
+                "actionDate": "2021-07-20",
+                "text": "Read twice and referred to the Committee on Health, Education, Labor, and Pensions."
+            },
+            "number": "2390",
+            "originChamber": "Senate",
+            "originChamberCode": "S",
+            "title": "Support Through Loss Act",
+            "type": "S",
+            "updateDate": "2026-12-01",
+            "updateDateIncludingText": "2026-12-01",
+            "url": "https://api.congress.gov/v3/bill/117/s/2390?format=json"
+        },
+        {
+            "congress": 117,
+            "introducedDate": "2021-07-20",
+            "latestAction": {
+                "actionDate": "2021-07-20",
+                "text": "Referred to the Committee on Education and Labor, and in addition to the Committees on House Administration, Oversight and Reform, and the Judiciary, for a period to be subsequently determined by the Speaker, in each case for consideration of such provisions as fall within the jurisdiction of the committee concerned."
+            },
+            "number": "4576",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Support Through Loss Act",
+            "type": "HR",
+            "updateDate": "2026-12-01",
+            "updateDateIncludingText": "2026-12-01",
+            "url": "https://api.congress.gov/v3/bill/117/hr/4576?format=json"
+        },
+        {
+            "congress": 117,
+            "introducedDate": "2021-07-28",
+            "latestAction": {
+                "actionDate": "2021-07-28",
+                "text": "Read twice and referred to the Committee on the Judiciary."
+            },
+            "number": "2498",
+            "originChamber": "Senate",
+            "originChamberCode": "S",
+            "title": "Protecting Miranda Rights for Kids Act",
+            "type": "S",
+            "updateDate": "2026-12-01",
+            "updateDateIncludingText": "2026-12-01",
+            "url": "https://api.congress.gov/v3/bill/117/s/2498?format=json"
+        },
+        {
+            "congress": 117,
+            "introducedDate": "2021-04-26",
+            "latestAction": {
+                "actionDate": "2021-10-19",
+                "text": "Referred to the Subcommittee on Crime, Terrorism, and Homeland Security."
+            },
+            "number": "2834",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Protecting Miranda Rights for Kids Act",
+            "type": "HR",
+            "updateDate": "2026-12-01",
+            "updateDateIncludingText": "2026-12-01",
+            "url": "https://api.congress.gov/v3/bill/117/hr/2834?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 256,
+        "next": "https://api.congress.gov/v3/bill?fromDateTime=2026-12-01T06:47:24Z&toDateTime=2026-12-02T06:47:24Z&offset=5&limit=5&format=json"
+    },
+    "request": {
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

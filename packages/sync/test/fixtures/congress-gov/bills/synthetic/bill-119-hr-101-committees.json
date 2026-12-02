@@ -1,0 +1,45 @@
+{
+  "committees": [
+    {
+      "activities": [
+        {
+          "date": "2025-04-02T14:30:00Z",
+          "name": "Reported by"
+        },
+        {
+          "date": "2025-03-20T15:00:00Z",
+          "name": "Markup by"
+        },
+        {
+          "date": "2025-01-15T15:00:12Z",
+          "name": "Referred to"
+        }
+      ],
+      "chamber": "House",
+      "name": "Energy and Commerce Committee",
+      "systemCode": "hsif00",
+      "type": "Standing",
+      "url": "https://api.congress.gov/v3/committee/house/hsif00?format=json",
+      "subcommittees": [
+        {
+          "activities": [
+            {
+              "date": "2025-02-12T02:15:00Z",
+              "name": "Referred to"
+            }
+          ],
+          "name": "Synthetic Widgets Subcommittee",
+          "systemCode": "hsif14",
+          "url": "https://api.congress.gov/v3/committee/house/hsif14?format=json"
+        }
+      ]
+    }
+  ],
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "101",
+    "billType": "hr",
+    "congress": "119"
+  }
+}

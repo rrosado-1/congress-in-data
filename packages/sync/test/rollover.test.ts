@@ -243,6 +243,29 @@ describe("incremental sync over the rollover", () => {
     expect(db.votes.get("h-120-1-2")!.retries).toBe(0);
   });
 
+  it("a new member the bill sync stored as a stub stays unknown to the votes until the member refresh fills the real row", async () => {
+    const db = seededDb();
+    // A bill they cosponsored was read first: members has a stub row for them (no party periods).
+    db.members.set(NEW_MEMBER, { bioguide_id: NEW_MEMBER, lis_id: null, is_stub: true });
+    const run = async (at: Date, w: FakeWeb) => {
+      const ctx = fakeContext(db, w, at);
+      await runIncremental(ctx);
+      if (ctx.summary.members_refreshed !== undefined) db.incrementalMemberRefreshes.push(at);
+      return ctx;
+    };
+
+    let ctx = await run(jan2027(3, 15), web({ speakerElection: true }));
+    expect(db.votes.get("h-120-1-2")).toMatchObject({ status: "quarantined" });
+    expect(db.votes.get("h-120-1-2")!.quarantine_reason).toMatch(/no member record for 1 voter/);
+    expect(db.votes.get("h-120-1-1")).toMatchObject({ status: "quarantined" });
+
+    ctx = await run(jan2027(3, 18, 10), web({ speakerElection: true, legislatorsListNewMember: true }));
+    expect(ctx.summary.members_refreshed).toBe(1);
+    expect(db.members.get(NEW_MEMBER)!.is_stub).toBe(false);
+    expect(db.votes.get("h-120-1-2")).toMatchObject({ status: "published", quarantine_reason: null });
+    expect(db.votes.get("h-120-1-1")).toMatchObject({ status: "published" });
+  });
+
   it("recovers a House roll that failed while a later one loaded: listed as skipped, then asked for again", async () => {
     const db = seededDb();
     const down = { status: 503, body: "busy" };

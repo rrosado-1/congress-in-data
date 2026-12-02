@@ -1,0 +1,174 @@
+{
+  "actions": [
+    {
+      "actionDate": "2025-10-02",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Failed of passage in Senate over veto by Yea-Nay Vote. 55 - 44. Record Vote Number: 150.",
+      "type": "Veto",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-10-02T16:00:00Z",
+          "rollNumber": 150,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00150.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-10-02",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Failed of passage/not agreed to in Senate: Failed of passage in Senate over veto by Yea-Nay Vote. 55 - 44. Record Vote Number: 150.",
+      "type": "Veto",
+      "actionCode": "18000",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-10-02T16:00:00Z",
+          "rollNumber": 150,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00150.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-09-20",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Vetoed by President.",
+      "type": "Veto",
+      "actionCode": "31000"
+    },
+    {
+      "actionDate": "2025-09-10",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Presented to President.",
+      "type": "Floor"
+    },
+    {
+      "actionDate": "2025-09-09",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "On passage Passed by the Yeas and Nays: 220 - 210 (Roll no. 300).",
+      "type": "Floor",
+      "actionCode": "H37100",
+      "actionTime": "17:01:00",
+      "recordedVotes": [
+        {
+          "chamber": "House",
+          "congress": 119,
+          "date": "2025-09-09T21:01:00Z",
+          "rollNumber": 300,
+          "sessionNumber": 1,
+          "url": "https://clerk.house.gov/evs/2025/roll300.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-09-09",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Passed/agreed to in House: On passage Passed by the Yeas and Nays: 220 - 210 (Roll no. 300).",
+      "type": "Floor",
+      "actionCode": "8000",
+      "recordedVotes": [
+        {
+          "chamber": "House",
+          "congress": 119,
+          "date": "2025-09-09T21:01:00Z",
+          "rollNumber": 300,
+          "sessionNumber": 1,
+          "url": "https://clerk.house.gov/evs/2025/roll300.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-08-01",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Passed Senate without amendment by Yea-Nay Vote. 51 - 49. Record Vote Number: 120.",
+      "type": "Floor",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-08-01T15:00:00Z",
+          "rollNumber": 120,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00120.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-08-01",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Passed/agreed to in Senate: Passed Senate without amendment by Yea-Nay Vote. 51 - 49. Record Vote Number: 120.",
+      "type": "Floor",
+      "actionCode": "17000",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-08-01T15:00:00Z",
+          "rollNumber": 120,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00120.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-03-03",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Read twice and referred to the Committee on Synthetic Affairs.",
+      "type": "IntroReferral",
+      "committees": [
+        {
+          "name": "Synthetic Affairs Committee",
+          "systemCode": "sssy00",
+          "url": "https://api.congress.gov/v3/committee/senate/sssy00?format=json"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-03-03",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Introduced in Senate",
+      "type": "IntroReferral",
+      "actionCode": "10000"
+    }
+  ],
+  "pagination": {
+    "count": 10
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "202",
+    "billType": "s",
+    "congress": "119"
+  }
+}

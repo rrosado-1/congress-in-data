@@ -1,0 +1,120 @@
+{
+  "savedAt": "2026-12-02T06:47:24.253Z",
+  "requests": 19,
+  "responses": [
+    {
+      "file": "bill-119-hr.json",
+      "url": "https://api.congress.gov/v3/bill/119/hr?limit=5&format=json",
+      "status": 200,
+      "bytes": 3498
+    },
+    {
+      "file": "bill-updated.json",
+      "url": "https://api.congress.gov/v3/bill?fromDateTime=2026-12-01T06%3A47%3A24Z&toDateTime=2026-12-02T06%3A47%3A24Z&limit=5&format=json",
+      "status": 200,
+      "bytes": 3761
+    },
+    {
+      "file": "law-119.json",
+      "url": "https://api.congress.gov/v3/law/119?limit=5&format=json",
+      "status": 200,
+      "bytes": 4157
+    },
+    {
+      "file": "bill-119-hr-8552.json",
+      "url": "https://api.congress.gov/v3/bill/119/hr/8552?format=json",
+      "status": 200,
+      "bytes": 3387
+    },
+    {
+      "file": "bill-119-hr-8552-actions.json",
+      "url": "https://api.congress.gov/v3/bill/119/hr/8552/actions?limit=250&format=json",
+      "status": 200,
+      "bytes": 9186
+    },
+    {
+      "file": "bill-119-hr-8552-cosponsors.json",
+      "url": "https://api.congress.gov/v3/bill/119/hr/8552/cosponsors?limit=250&format=json",
+      "status": 200,
+      "bytes": 2550
+    },
+    {
+      "file": "bill-119-hr-8552-committees.json",
+      "url": "https://api.congress.gov/v3/bill/119/hr/8552/committees?limit=250&format=json",
+      "status": 200,
+      "bytes": 1785
+    },
+    {
+      "file": "bill-119-s.json",
+      "url": "https://api.congress.gov/v3/bill/119/s?limit=1&format=json",
+      "status": 200,
+      "bytes": 877
+    },
+    {
+      "file": "bill-119-s-5.json",
+      "url": "https://api.congress.gov/v3/bill/119/s/5?format=json",
+      "status": 200,
+      "bytes": 2530
+    },
+    {
+      "file": "bill-119-s-5-actions.json",
+      "url": "https://api.congress.gov/v3/bill/119/s/5/actions?limit=250&format=json",
+      "status": 200,
+      "bytes": 15786
+    },
+    {
+      "file": "bill-119-s-5-cosponsors.json",
+      "url": "https://api.congress.gov/v3/bill/119/s/5/cosponsors?limit=250&format=json",
+      "status": 200,
+      "bytes": 21613
+    },
+    {
+      "file": "bill-119-s-5-committees.json",
+      "url": "https://api.congress.gov/v3/bill/119/s/5/committees?limit=250&format=json",
+      "status": 200,
+      "bytes": 316
+    },
+    {
+      "file": "bill-119-hjres.json",
+      "url": "https://api.congress.gov/v3/bill/119/hjres?limit=1&format=json",
+      "status": 200,
+      "bytes": 1148
+    },
+    {
+      "file": "bill-119-hjres-1.json",
+      "url": "https://api.congress.gov/v3/bill/119/hjres/1?format=json",
+      "status": 200,
+      "bytes": 4037
+    },
+    {
+      "file": "bill-119-hjres-1-actions.json",
+      "url": "https://api.congress.gov/v3/bill/119/hjres/1/actions?limit=250&format=json",
+      "status": 200,
+      "bytes": 7882
+    },
+    {
+      "file": "bill-119-hjres-1-committees.json",
+      "url": "https://api.congress.gov/v3/bill/119/hjres/1/committees?limit=250&format=json",
+      "status": 200,
+      "bytes": 1009
+    },
+    {
+      "file": "bill-119-hres.json",
+      "url": "https://api.congress.gov/v3/bill/119/hres?limit=1&format=json",
+      "status": 200,
+      "bytes": 1042
+    },
+    {
+      "file": "bill-119-hres-9.json",
+      "url": "https://api.congress.gov/v3/bill/119/hres/9?format=json",
+      "status": 200,
+      "bytes": 2270
+    },
+    {
+      "file": "bill-119-hres-9-actions.json",
+      "url": "https://api.congress.gov/v3/bill/119/hres/9/actions?limit=250&format=json",
+      "status": 200,
+      "bytes": 1503
+    }
+  ]
+}

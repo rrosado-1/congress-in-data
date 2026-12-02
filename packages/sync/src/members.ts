@@ -36,7 +36,7 @@ export async function storeMemberData(sql: Sql, data: MemberData): Promise<void>
         on conflict (bioguide_id) do update set
           lis_id = excluded.lis_id, govtrack_id = excluded.govtrack_id, icpsr_id = excluded.icpsr_id,
           first_name = excluded.first_name, last_name = excluded.last_name, full_name = excluded.full_name,
-          updated_at = now()`;
+          is_stub = false, updated_at = now()`;
     }
     const ids = data.members.map((m) => m.bioguide_id);
     await tx`delete from terms where bioguide_id = any(${ids})`;
@@ -91,9 +91,13 @@ export function indexFromData(data: MemberData): MemberIndex {
   return { periods, byLis };
 }
 
-/** Builds the index from what's already in the database (no network). */
+/**
+ * Builds the index from what's already in the database (no network). Stub members (a bill's
+ * sponsor or cosponsor congress-legislators doesn't list yet, members.is_stub) are left out: a vote
+ * naming one stays quarantined until the member refresh fills the real row, like any unknown voter.
+ */
 export async function loadMemberIndex(sql: Sql): Promise<MemberIndex> {
-  const members = await sql<{ bioguide_id: string; lis_id: string | null }[]>`select bioguide_id, lis_id from members`;
+  const members = await sql<{ bioguide_id: string; lis_id: string | null }[]>`select bioguide_id, lis_id from members where not is_stub`;
   const periods = await sql<{ bioguide_id: string; start_date: string; end_date: string | null; party: string; caucus: string | null }[]>`
     select bioguide_id, start_date::text as start_date, end_date::text as end_date, party, caucus from party_periods`;
   return indexFromData({

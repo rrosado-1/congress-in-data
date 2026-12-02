@@ -1,0 +1,118 @@
+{
+    "bills": [
+        {
+            "congress": 119,
+            "latestAction": {
+                "actionDate": "2026-11-23",
+                "text": "Became Public Law No: 119-149."
+            },
+            "laws": [
+                {
+                    "number": "119-149",
+                    "type": "Public Law"
+                }
+            ],
+            "number": "8552",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Veterans’ Compensation Cost-of-Living Adjustment Act of 2026",
+            "type": "HR",
+            "updateDate": "2026-11-25",
+            "updateDateIncludingText": "2026-11-25",
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552?format=json"
+        },
+        {
+            "congress": 119,
+            "latestAction": {
+                "actionDate": "2026-11-23",
+                "text": "Became Public Law No: 119-148."
+            },
+            "laws": [
+                {
+                    "number": "119-148",
+                    "type": "Public Law"
+                }
+            ],
+            "number": "4930",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "To expand the sharing of information with respect to suspected violations of intellectual property rights in trade.",
+            "type": "HR",
+            "updateDate": "2026-11-25",
+            "updateDateIncludingText": "2026-11-25",
+            "url": "https://api.congress.gov/v3/bill/119/hr/4930?format=json"
+        },
+        {
+            "congress": 119,
+            "latestAction": {
+                "actionDate": "2026-11-23",
+                "text": "Became Public Law No: 119-147."
+            },
+            "laws": [
+                {
+                    "number": "119-147",
+                    "type": "Public Law"
+                }
+            ],
+            "number": "1550",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Strengthening America’s Turning Point Act",
+            "type": "HR",
+            "updateDate": "2026-11-30",
+            "updateDateIncludingText": "2026-11-30",
+            "url": "https://api.congress.gov/v3/bill/119/hr/1550?format=json"
+        },
+        {
+            "congress": 119,
+            "latestAction": {
+                "actionDate": "2026-11-20",
+                "text": "Became Public Law No: 119-146."
+            },
+            "laws": [
+                {
+                    "number": "119-146",
+                    "type": "Public Law"
+                }
+            ],
+            "number": "10159",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "To authorize the Secretary of the Army to convey to the State of North Carolina a certain parcel of real property located at Fort Bragg, North Carolina, on which the State shall construct a veterans’ State home, and for other purposes.",
+            "type": "HR",
+            "updateDate": "2026-11-24",
+            "updateDateIncludingText": "2026-11-24",
+            "url": "https://api.congress.gov/v3/bill/119/hr/10159?format=json"
+        },
+        {
+            "congress": 119,
+            "latestAction": {
+                "actionDate": "2026-11-20",
+                "text": "Became Public Law No: 119-145."
+            },
+            "laws": [
+                {
+                    "number": "119-145",
+                    "type": "Public Law"
+                }
+            ],
+            "number": "8352",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Criminal History Access Act of 2026",
+            "type": "HR",
+            "updateDate": "2026-11-24",
+            "updateDateIncludingText": "2026-11-24",
+            "url": "https://api.congress.gov/v3/bill/119/hr/8352?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 151,
+        "next": "https://api.congress.gov/v3/law/119?offset=5&limit=5&format=json"
+    },
+    "request": {
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

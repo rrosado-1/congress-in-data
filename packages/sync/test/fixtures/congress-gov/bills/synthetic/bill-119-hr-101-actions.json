@@ -1,0 +1,268 @@
+{
+  "actions": [
+    {
+      "actionDate": "2025-07-04",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Became Public Law No: 119-901.",
+      "type": "BecameLaw",
+      "actionCode": "36000"
+    },
+    {
+      "actionDate": "2025-07-04",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Signed by President.",
+      "type": "President",
+      "actionCode": "E40000"
+    },
+    {
+      "actionDate": "2025-07-01",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Presented to President.",
+      "type": "Floor",
+      "actionCode": "28000"
+    },
+    {
+      "actionDate": "2025-07-01",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Presented to President.",
+      "type": "Floor",
+      "actionCode": "E20000",
+      "actionTime": "11:02:00"
+    },
+    {
+      "actionDate": "2025-06-26",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Passed Senate without amendment by Yea-Nay Vote. 71 - 27. Record Vote Number: 88.",
+      "type": "Floor",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-06-26T18:31:12Z",
+          "rollNumber": 88,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00088.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-06-26",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Passed/agreed to in Senate: Passed Senate without amendment by Yea-Nay Vote. 71 - 27. Record Vote Number: 88.",
+      "type": "Floor",
+      "actionCode": "17000",
+      "recordedVotes": [
+        {
+          "chamber": "Senate",
+          "congress": 119,
+          "date": "2025-06-26T18:31:12Z",
+          "rollNumber": 88,
+          "sessionNumber": 1,
+          "url": "https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00088.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-05-15",
+      "sourceSystem": {
+        "name": "Senate"
+      },
+      "text": "Received in the Senate.",
+      "type": "IntroReferral"
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Motion to reconsider laid on the table Agreed to without objection.",
+      "type": "Floor",
+      "actionCode": "H38310",
+      "actionTime": "15:44:10"
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "On passage Passed by recorded vote: 230 - 199 (Roll no. 45).",
+      "type": "Floor",
+      "actionCode": "H37100",
+      "actionTime": "15:44:02",
+      "recordedVotes": [
+        {
+          "chamber": "House",
+          "congress": 119,
+          "date": "2025-05-14T19:44:02Z",
+          "rollNumber": 45,
+          "sessionNumber": 1,
+          "url": "https://clerk.house.gov/evs/2025/roll045.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Passed/agreed to in House: On passage Passed by recorded vote: 230 - 199 (Roll no. 45).",
+      "type": "Floor",
+      "actionCode": "8000",
+      "recordedVotes": [
+        {
+          "chamber": "House",
+          "congress": 119,
+          "date": "2025-05-14T19:44:02Z",
+          "rollNumber": 45,
+          "sessionNumber": 1,
+          "url": "https://clerk.house.gov/evs/2025/roll045.xml"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Considered under the provisions of rule H. Res. 55.",
+      "type": "Floor",
+      "actionCode": "H30000",
+      "actionTime": "13:12:00"
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Considered under the provisions of rule H. Res. 55.",
+      "type": "Floor",
+      "actionCode": "H30000",
+      "actionTime": "13:12:00"
+    },
+    {
+      "actionDate": "2025-05-14",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Rule H. Res. 55 passed House.",
+      "type": "Floor",
+      "actionCode": "H1L220",
+      "actionTime": "13:10:00"
+    },
+    {
+      "actionDate": "2025-04-02",
+      "sourceSystem": {
+        "code": 1,
+        "name": "House committee actions"
+      },
+      "text": "Reported by the Committee on Energy and Commerce. H. Rept. 119-950.",
+      "type": "Committee",
+      "actionCode": "H12200",
+      "committees": [
+        {
+          "name": "Energy and Commerce Committee",
+          "systemCode": "hsif00",
+          "url": "https://api.congress.gov/v3/committee/house/hsif00?format=json"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-04-02",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Placed on the Union Calendar, Calendar No. 61.",
+      "type": "Calendars",
+      "actionCode": "H12410"
+    },
+    {
+      "actionDate": "2025-02-11",
+      "sourceSystem": {
+        "code": 1,
+        "name": "House committee actions"
+      },
+      "text": "Referred to the Subcommittee on Synthetic Widgets.",
+      "type": "Committee",
+      "actionCode": "H12100",
+      "committees": [
+        {
+          "name": "Synthetic Widgets Subcommittee",
+          "systemCode": "hsif14",
+          "url": "https://api.congress.gov/v3/committee/house/hsif14?format=json"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-01-15",
+      "sourceSystem": {
+        "code": 2,
+        "name": "House floor actions"
+      },
+      "text": "Referred to the House Committee on Energy and Commerce.",
+      "type": "IntroReferral",
+      "actionCode": "H11100",
+      "actionTime": "10:00:00",
+      "committees": [
+        {
+          "name": "Energy and Commerce Committee",
+          "systemCode": "hsif00",
+          "url": "https://api.congress.gov/v3/committee/house/hsif00?format=json"
+        }
+      ]
+    },
+    {
+      "actionDate": "2025-01-15",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Introduced in House",
+      "type": "IntroReferral",
+      "actionCode": "Intro-H"
+    },
+    {
+      "actionDate": "2025-01-15",
+      "sourceSystem": {
+        "code": 9,
+        "name": "Library of Congress"
+      },
+      "text": "Introduced in House",
+      "type": "IntroReferral",
+      "actionCode": "1000"
+    }
+  ],
+  "pagination": {
+    "count": 19
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "101",
+    "billType": "hr",
+    "congress": "119"
+  }
+}

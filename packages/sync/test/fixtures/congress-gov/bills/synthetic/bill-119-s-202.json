@@ -1,0 +1,53 @@
+{
+  "bill": {
+    "actions": {
+      "count": 10,
+      "url": "https://api.congress.gov/v3/bill/119/s/202/actions?format=json"
+    },
+    "congress": 119,
+    "introducedDate": "2025-03-03",
+    "latestAction": {
+      "actionDate": "2025-10-02",
+      "text": "Failed of passage in Senate over veto by Yea-Nay Vote. 55 - 44. Record Vote Number: 150."
+    },
+    "legislationUrl": "https://www.congress.gov/bill/119th-congress/x/202",
+    "number": "202",
+    "originChamber": "Senate",
+    "originChamberCode": "S",
+    "policyArea": {
+      "name": "Government Operations and Politics"
+    },
+    "sponsors": [
+      {
+        "bioguideId": "Q900004",
+        "firstName": "Riley",
+        "fullName": "Sen. Testcase, Riley [D-ZY]",
+        "lastName": "Testcase",
+        "party": "D",
+        "state": "ZY",
+        "url": "https://api.congress.gov/v3/member/Q900004?format=json",
+        "isByRequest": "N"
+      }
+    ],
+    "title": "Placeholder Reform Act",
+    "type": "S",
+    "updateDate": "2025-10-03T09:12:44Z",
+    "updateDateIncludingText": "2025-10-03T09:12:44Z",
+    "cosponsors": {
+      "count": 0,
+      "countIncludingWithdrawnCosponsors": 0,
+      "url": "https://api.congress.gov/v3/bill/119/s/202/cosponsors?format=json"
+    },
+    "committees": {
+      "count": 1,
+      "url": "https://api.congress.gov/v3/bill/119/s/202/committees?format=json"
+    }
+  },
+  "request": {
+    "contentType": "application/json",
+    "format": "json",
+    "billNumber": "202",
+    "billType": "s",
+    "congress": "119"
+  }
+}

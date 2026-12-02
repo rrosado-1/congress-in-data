@@ -1,0 +1,81 @@
+{
+    "bill": {
+        "actions": {
+            "count": 23,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/actions?format=json"
+        },
+        "committees": {
+            "count": 1,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/committees?format=json"
+        },
+        "congress": 119,
+        "constitutionalAuthorityStatementText": "<pre>\n[Congressional Record Volume 172, Number 74 (Tuesday, April 28, 2026)]\n[House]\nFrom the Congressional Record Online through the Government Publishing Office [<a href=\"https://www.gpo.gov\">www.gpo.gov</a>]\nBy Mr. LUTTRELL:\nH.R. 8552.\nCongress has the power to enact this legislation pursuant\nto the following:\nUnder Article 1, Section 8 of the Constitution, Congress\nhas the power ``To make all Laws which shall be necessary and\nproper for carrying into Execution the foregoing Powers, and\nall other Powers vested by this Constitution in the\nGovernment of the United States, or in any Department or\nOfficer thereof.''\n[Page H3133]\n</pre>",
+        "cosponsors": {
+            "count": 5,
+            "countIncludingWithdrawnCosponsors": 5,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/cosponsors?format=json"
+        },
+        "introducedDate": "2026-04-28",
+        "latestAction": {
+            "actionDate": "2026-11-23",
+            "text": "Became Public Law No: 119-149."
+        },
+        "laws": [
+            {
+                "number": "119-149",
+                "type": "Public Law"
+            }
+        ],
+        "legislationUrl": "https://www.congress.gov/bill/119th-congress/house-bill/8552",
+        "number": "8552",
+        "originChamber": "House",
+        "originChamberCode": "H",
+        "policyArea": {
+            "name": "Armed Forces and National Security"
+        },
+        "relatedBills": {
+            "count": 13,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/relatedbills?format=json"
+        },
+        "sponsors": [
+            {
+                "bioguideId": "L000603",
+                "district": 8,
+                "firstName": "Morgan",
+                "fullName": "Rep. Luttrell, Morgan [R-TX-8]",
+                "isByRequest": "N",
+                "lastName": "Luttrell",
+                "party": "R",
+                "state": "TX",
+                "url": "https://api.congress.gov/v3/member/L000603?format=json"
+            }
+        ],
+        "subjects": {
+            "count": 6,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/subjects?format=json"
+        },
+        "summaries": {
+            "count": 1,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/summaries?format=json"
+        },
+        "textVersions": {
+            "count": 5,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/text?format=json"
+        },
+        "title": "Veterans’ Compensation Cost-of-Living Adjustment Act of 2026",
+        "titles": {
+            "count": 6,
+            "url": "https://api.congress.gov/v3/bill/119/hr/8552/titles?format=json"
+        },
+        "type": "HR",
+        "updateDate": "2026-11-25T14:39:26Z",
+        "updateDateIncludingText": "2026-11-25T14:39:26Z"
+    },
+    "request": {
+        "billNumber": "8552",
+        "billType": "hr",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}
