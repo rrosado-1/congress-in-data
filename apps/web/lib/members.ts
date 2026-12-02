@@ -131,7 +131,7 @@ function statsResult<T>(r: { data: T[]; error: PostgrestError | null }, what: st
 }
 
 /** Members by ID with all their terms, 100 IDs a request (an ID list goes in the address). */
-async function membersById(db: Db, ids: string[]): Promise<MemberWithTerms[]> {
+export async function membersById(db: Db, ids: string[]): Promise<MemberWithTerms[]> {
   const out: MemberWithTerms[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await db.from("members").select(MEMBER_COLUMNS).in("bioguide_id", ids.slice(i, i + 100));

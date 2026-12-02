@@ -9,6 +9,11 @@
  * last_seen is the latest day a roster was written for its Congress (committee_snapshots), so a
  * night whose read failed changes nothing: the next good night carries on from the last one.
  *
+ * A second run on the same day (a rerun of the nightly job) replaces the earlier run's view of the
+ * day: stints it started and no longer sees are removed, stints it extended and no longer sees go
+ * back to the day before, and stints it ended (last seen the day before) that the roster lists
+ * again carry on, so a member one run missed isn't split into two stints a day apart.
+ *
  * A new Congress (January 3 of an odd year): the file keeps listing the old Congress's rosters
  * until congress-legislators publishes new ones, weeks in. The last roster written before January 3
  * closes the old Congress's stints (nothing is written for it after that). From January 3, a
@@ -35,6 +40,11 @@ export interface StintPlan {
   extend: (RosterRow & { firstSeen: string })[];
   /** New stints, first and last seen today. */
   insert: RosterRow[];
+  /**
+   * On a second run the same day, stints an earlier run today ended (last seen the day before)
+   * that the roster lists again: extended too (they're in `extend`), listed here for the counts.
+   */
+  resumed: (RosterRow & { firstSeen: string })[];
   /** A second run on the same day that no longer sees a stint seen earlier: last_seen back to the day before. */
   revert: { committeeCode: string; bioguideId: string; firstSeen: string; lastSeen: string }[];
   /** A second run on the same day that no longer sees a stint that started today: removed. */
@@ -73,12 +83,18 @@ export interface PlanInput {
   openDay: string | null;
   /** The Congress's latest snapshot day before today; null if none. */
   previousDay: string | null;
+  /**
+   * On a second run the same day (openDay = today): stints with last_seen = previousDay, which an
+   * earlier run today ended. One the roster lists again carries on rather than a new stint starting
+   * today. Ignored on a first run.
+   */
+  endedToday?: readonly StoredStint[];
 }
 
-export function planStints({ running, roster, today, openDay, previousDay }: PlanInput): StintPlan {
+export function planStints({ running, roster, today, openDay, previousDay, endedToday = [] }: PlanInput): StintPlan {
   if (openDay !== null && openDay > today) throw new Error(`a roster was written for ${openDay}, after today (${today}); is the clock wrong?`);
   const rerun = openDay === today;
-  const plan: StintPlan = { extend: [], insert: [], revert: [], remove: [], ended: [], changed: [], changedCommittees: new Set(), changedMembers: new Set() };
+  const plan: StintPlan = { extend: [], insert: [], resumed: [], revert: [], remove: [], ended: [], changed: [], changedCommittees: new Set(), changedMembers: new Set() };
   const mark = (r: { committeeCode: string; bioguideId: string }) => {
     plan.changedCommittees.add(r.committeeCode);
     plan.changedMembers.add(r.bioguideId);
@@ -89,9 +105,22 @@ export function planStints({ running, roster, today, openDay, previousDay }: Pla
     if (open.has(key(s))) throw new Error(`two running stints for ${key(s)}`);
     open.set(key(s), s);
   }
+  // A stint an earlier run today ended: the roster of the day before listed it, the earlier run's
+  // didn't. If this run's roster lists it again, it never left as far as today's last word goes.
+  const resumable = new Map<string, StoredStint>();
+  if (rerun) {
+    for (const s of endedToday) {
+      if (previousDay === null || s.lastSeen !== previousDay) throw new Error(`stint ${key(s)} from ${s.firstSeen} wasn't last seen on the previous roster (last seen ${s.lastSeen}, previous roster ${previousDay})`);
+      // Already split (by a run before this rule): the running stint carries on, this one stays ended.
+      if (open.has(key(s))) continue;
+      if (resumable.has(key(s))) throw new Error(`two stints for ${key(s)} last seen ${s.lastSeen}`);
+      resumable.set(key(s), s);
+    }
+  }
 
   for (const r of roster) {
-    const stint = open.get(key(r));
+    const resumed = open.has(key(r)) ? undefined : resumable.get(key(r));
+    const stint = open.get(key(r)) ?? resumed;
     if (!stint) {
       plan.insert.push(r);
       mark(r);
@@ -99,6 +128,10 @@ export function planStints({ running, roster, today, openDay, previousDay }: Pla
     }
     open.delete(key(r));
     plan.extend.push({ ...r, firstSeen: stint.firstSeen });
+    if (resumed) {
+      plan.resumed.push({ ...r, firstSeen: stint.firstSeen });
+      mark(r);
+    }
     if (stint.side !== r.side || stint.rank !== r.rank || stint.title !== r.title) {
       plan.changed.push({ ...r, firstSeen: stint.firstSeen, before: { side: stint.side, rank: stint.rank, title: stint.title } });
       mark(r);

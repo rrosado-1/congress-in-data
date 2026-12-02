@@ -12,6 +12,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { ActionRow, BillListState, CommitteeActivityRow, CosponsorRow, MemberRecord } from "./bill-view";
 import { parseBillSearch } from "./bill-view";
+import { COMMITTEES_TAG } from "./committee-view";
 import { getSupabase } from "./supabase";
 import { partyTallies, VOTE_COLUMNS, type VoteRow } from "./votes";
 import type { PartyTally } from "./vote-math";
@@ -29,7 +30,7 @@ export function schemaNotReady(error: Pick<PostgrestError, "code"> | null | unde
 }
 
 /** The sponsor, with what's needed for their party on the day the bill was introduced. */
-const SPONSOR =
+export const SPONSOR =
   "sponsor:members!sponsor_id(bioguide_id, first_name, last_name, is_stub, terms(chamber, state, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus))";
 
 const LIST_COLUMNS = `id, congress, bill_type, number, title, introduced_date, policy_area, origin_chamber, latest_action_date, latest_action_text, status_stage, status_date, status_detail, cosponsor_count, ${SPONSOR}`;
@@ -120,8 +121,8 @@ export interface BillDetail {
   actions: ActionRow[];
   cosponsors: CosponsorRow[];
   committees: CommitteeActivityRow[];
-  /** Committee names the committees table has (it fills in Phase 4), by code. */
-  committeeNames: Map<string, string>;
+  /** Committee names and parents for the bill's Congress, by code (committeeNamesFor). */
+  committeeNames: Map<string, CommitteeName>;
   /** Roll calls linked to the bill or cited by its actions, newest first. */
   votes: BillVote[];
   tallies: Map<string, PartyTally[]>;
@@ -183,7 +184,8 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
   const committeeRows = (committees.data ?? []) as CommitteeActivityRow[];
   const cited = [...new Set(actionRows.flatMap((a) => a.vote_ids ?? []))].filter((v) => /^[hs]-\d{1,3}-\d-\d{1,4}$/.test(v));
   const codes = [...new Set(committeeRows.map((c) => c.committee_code.toLowerCase()))];
-  const [votes, names] = await Promise.all([billVotes(id, cited), committeeNames(id, codes)]);
+  const congress = (bill.data as unknown as BillRow).congress;
+  const [votes, names] = await Promise.all([billVotes(id, cited), committeeNamesFor(billTags(id), congress, codes)]);
   const { tallies, available } = await partyTallies(votes.map((v) => v.id));
   return {
     state: "ok",
@@ -221,13 +223,37 @@ async function billVotes(id: string, cited: string[]): Promise<BillVote[]> {
   return [...all.values()].sort((a, b) => b.voted_at.localeCompare(a.voted_at) || b.roll_number - a.roll_number);
 }
 
-async function committeeNames(id: string, codes: string[]): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  const db = getSupabase(billTags(id));
+// ---------------------------------------------------------------------------
+// Committee names, for the bill page.
+// ---------------------------------------------------------------------------
+
+export interface CommitteeName {
+  name: string;
+  /** The committee a subcommittee sits under, from the sources (a code doesn't always say it). */
+  parent: string | null;
+}
+
+/**
+ * Names for a bill's committee codes: the bill's Congress's names (committee_congresses), else the
+ * current record (committees) for codes that Congress has no name for. Read under the bill's tags
+ * and "committees", so a cached bill page picks up names when the committees load or change.
+ */
+export async function committeeNamesFor(tags: string[], congress: number, codes: string[]): Promise<Map<string, CommitteeName>> {
+  const names = new Map<string, CommitteeName>();
+  const db = getSupabase([...tags, COMMITTEES_TAG]);
   if (!db || codes.length === 0) return names;
-  const { data, error } = await db.from("committees").select("code, name").in("code", codes);
-  if (error) return names;
-  for (const c of (data ?? []) as { code: string; name: string }[]) names.set(c.code.toLowerCase(), c.name);
+  const [perCongress, current] = await Promise.all([
+    db.from("committee_congresses").select("code, name, parent_code").eq("congress", congress).in("code", codes),
+    db.from("committees").select("code, name, parent_code").in("code", codes),
+  ]);
+  // A missing table or column (the migration isn't applied yet) leaves codes unnamed, as before.
+  for (const r of [perCongress, current]) {
+    if (r.error) continue;
+    for (const c of (r.data ?? []) as { code: string; name: string; parent_code: string | null }[]) {
+      const code = c.code.toLowerCase();
+      if (!names.has(code)) names.set(code, { name: c.name, parent: c.parent_code?.toLowerCase() ?? null });
+    }
+  }
   return names;
 }
 

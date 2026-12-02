@@ -22,6 +22,8 @@ import {
   type Cosponsor,
 } from "@/lib/bill-view";
 import { getBill, type BillVote } from "@/lib/bills";
+import { committeeHref } from "@/lib/committee-view";
+import { currentCongress } from "@/lib/congress";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "@/lib/format";
 import { groupName, type PartyTally } from "@/lib/vote-math";
 import { lastSynced } from "@/lib/votes";
@@ -237,14 +239,21 @@ export default async function BillPage({ params }: { params: Params }) {
             <ul className="clist">
               {groups.map((g) => (
                 <li key={g.code} style={g.parent && groups.some((x) => x.code === g.parent) ? { paddingLeft: 18 } : undefined}>
-                  <b>{g.name ?? (g.parent ? "Subcommittee" : "Committee")}</b> <span className="pp">{g.code.toUpperCase()}</span>
+                  {g.name ? (
+                    <Link href={committeeHref(g.code, { congress: b.congress }, currentCongress())}>
+                      <b>{g.name}</b>
+                    </Link>
+                  ) : (
+                    <b>{g.parent ? "Subcommittee" : "Committee"}</b>
+                  )}{" "}
+                  <span className="pp">{g.code.toUpperCase()}</span>
                   <div className="note">{g.activities.map((a) => `${a.activity} ${dayDate(a.date)}`).join(" · ")}</div>
                 </li>
               ))}
             </ul>
           )}
           {groups.some((g) => !g.name) ? (
-            <p className="note">Committee names come with the committee pages; the actions above name each committee in full.</p>
+            <p className="note">Some committees aren&apos;t on record yet; the actions above name each committee in full.</p>
           ) : null}
         </section>
       </div>

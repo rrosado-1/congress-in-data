@@ -26,7 +26,7 @@ import { currentCongress } from "../normalize.js";
 import { congressLegislatorsFiles } from "../sources/congress-legislators.js";
 import type { CommitteeChamber } from "./codes.js";
 import { committeeParsers, type CommitteeParsers, type CongressGovCommittee, type LegislatorsCommittee, type RosterEntry } from "./parse.js";
-import { storeCommittees, type CommitteeWriteResult } from "./store.js";
+import { storeCommittees, type CommitteeWriteResult, type RosterOutcome } from "./store.js";
 import { utcDay } from "./stints.js";
 
 /** The site's cache tag for pages that read committees (PR 13 adds it to the bill pages' names read). */
@@ -171,10 +171,17 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
   };
 }
 
-/** The cache tags for a night's write. */
-export function committeeTags(result: Pick<CommitteeWriteResult, "changedCommittees" | "rosterChangedCommittees" | "rosterChangedMembers">): string[] {
+/**
+ * The cache tags for a night's write. A written roster snapshot always sends `committees`, even on a
+ * night when nothing changed: it moves the snapshot day and every running stint's last_seen
+ * forward, and the committee pages read both, so they're refreshed together rather than each
+ * expiring on its own (one revalidation a night).
+ */
+export function committeeTags(
+  result: Pick<CommitteeWriteResult, "changedCommittees" | "rosterChangedCommittees" | "rosterChangedMembers"> & { roster?: Pick<RosterOutcome, "written"> },
+): string[] {
   const codes = [...new Set([...result.changedCommittees, ...result.rosterChangedCommittees])].sort();
-  if (codes.length === 0 && result.rosterChangedMembers.length === 0) return [];
+  if (codes.length === 0 && result.rosterChangedMembers.length === 0) return result.roster?.written ? [COMMITTEES_TAG] : [];
   const tags = [COMMITTEES_TAG, ...codes.slice(0, MAX_COMMITTEE_TAGS).map((c) => `committee:${c}`)];
   if (tags.length + result.rosterChangedMembers.length <= MAX_COMMITTEE_TAGS + 1) tags.push(...result.rosterChangedMembers.map((id) => `member:${id}`));
   else tags.push("members");

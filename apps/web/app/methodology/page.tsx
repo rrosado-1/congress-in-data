@@ -171,6 +171,64 @@ export default function MethodologyPage() {
         </dl>
       </section>
 
+      <section className="sec" id="committees">
+        <h2>Committees</h2>
+        <p className="note">
+          Committee names come from Congress.gov; who sits on each committee comes from the congress-legislators project&apos;s committee
+          rosters; bill activity is each bill&apos;s committee record on Congress.gov.
+        </p>
+        <dl className="defs">
+          <dt>Where it comes from</dt>
+          <dd>
+            Each night the site reads Congress.gov&apos;s list of the Congress&apos;s House, Senate and joint committees and their
+            subcommittees, by Congress.gov&apos;s committee code (such as HSJU00 for House Judiciary; codes ending in 00 are full committees).
+            Names are kept for each Congress, so a committee renamed in a later Congress keeps its old name on that Congress&apos;s pages. Where
+            Congress.gov doesn&apos;t list a committee, the name comes from the{" "}
+            <a href="https://github.com/unitedstates/congress-legislators">congress-legislators</a> project, which also supplies each
+            committee&apos;s website and jurisdiction text. Congress.gov publishes no committee membership; the rosters are congress-legislators&apos;
+            files, read the same night.
+          </dd>
+          <dt id="committee-history">Rosters over time</dt>
+          <dd>
+            The roster file is a snapshot of today&apos;s committees, with no start or end dates. The site compares each night&apos;s snapshot with
+            the last one and keeps, for each member on each committee, the first and last day it saw them there. So the dates are when the site
+            saw a change, within a day, not when the House or Senate made it, and pages say &ldquo;seen from&rdquo; and &ldquo;until&rdquo;
+            rather than joined and left. Nothing is known from before the first snapshot: a member who left a committee earlier in the Congress
+            doesn&apos;t appear on it, which is why each page says the date assignments are recorded from. Ranks and titles are as last seen,
+            so a member who became chair shows as chair for the whole stint. A new Congress&apos;s rosters appear once the source publishes
+            them, which can take weeks after January 3; until then the earlier Congress stays readable through its selector.
+          </dd>
+          <dt id="committee-sides">Sides and parties</dt>
+          <dd>
+            The roster lists each member on the majority or the minority side, in rank order; the committee page lists them that way.
+            Titles are the roster&apos;s: Chair (for Chairman, Chairwoman and Chair), Vice Chair, Co-Chair, Ranking Member and Ex Officio.
+            On a few committees, such as Senate Ethics, Intelligence and Indian Affairs, the minority&apos;s lead is its vice chair, so the
+            site shows the vice chair where a ranking member would be. A joint committee ranks each chamber&apos;s members separately, and
+            each member is labelled with their chamber. Ex officio members, who sit by virtue of another office (such as a full
+            committee&apos;s chair and ranking member on its subcommittees), are listed last and left out of the party split. The party split
+            counts members by party the same way the vote pages do: an independent who caucuses with a party counts with it and is marked
+            I*, and an independent with no caucus is a group of their own.
+          </dd>
+          <dt id="committee-counts">Bill counts</dt>
+          <dd>
+            Counts are of distinct bills and resolutions of the Congress shown, from the committee activity Congress.gov lists on each bill.
+            <b> Referred</b>: the bill was referred to the committee. <b>Hearings</b>: Congress.gov lists hearings on it by the committee.
+            <b> Marked up</b>: the committee held a markup. <b>Reported</b>: the committee reported it, or reported it as an original
+            measure. <b>Discharged</b>: the committee was discharged from it. <b>Other activity</b>: activity Congress.gov doesn&apos;t name
+            (&ldquo;Unknown&rdquo;). A bill with several kinds of activity is counted under each, once. How far referred bills got goes
+            by each bill&apos;s stage as the site last derived it from its actions: reported by a committee (any committee) or any later
+            stage; passed one or both chambers (for a simple resolution, agreed to; this includes bills sent to the President or vetoed);
+            became law, including over a veto. A bill that failed a vote counts in neither of the last two. Bills stored before stages were
+            derived, or loaded since and not yet reached, have no stage on record: they&apos;re left out of these figures and their shares,
+            and the page says how many there are, until the site&apos;s status upkeep fills their stages in. A full committee&apos;s counts
+            are for its own code only, so a bill isn&apos;t counted again for activity in its subcommittees; that activity is on each
+            subcommittee&apos;s page. The full committee&apos;s page adds the subcommittees&apos; counts up in one line, where a bill active
+            in more than one subcommittee is counted once for each. While the bill load of a new Congress is still running, the counts
+            grow as bills are stored.
+          </dd>
+        </dl>
+      </section>
+
       <section className="sec" id="feed">
         <h2>Activity feed</h2>
         <dl className="defs">

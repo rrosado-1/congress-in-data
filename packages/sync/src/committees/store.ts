@@ -50,6 +50,8 @@ export interface StintCounts {
   changed: number;
   reverted: number;
   removed: number;
+  /** On a second run the same day, stints an earlier run today ended that carry on. */
+  resumed: number;
 }
 
 export interface CommitteeWriteResult {
@@ -137,6 +139,16 @@ interface StintRow {
   last_seen: string;
 }
 
+const toStint = (r: StintRow): StoredStint => ({
+  committeeCode: r.committee_code,
+  bioguideId: r.bioguide_id,
+  side: r.side,
+  rank: r.rank === null ? null : Number(r.rank),
+  title: r.title,
+  firstSeen: r.first_seen,
+  lastSeen: r.last_seen,
+});
+
 async function writeStints(tx: Queryable, congress: number, today: string, roster: RosterRow[], hash: string): Promise<{ plan: StintPlan; counts: StintCounts }> {
   const [days] = await tx<{ open_day: string | null; previous_day: string | null }[]>`
     select (select max(read_on)::text from committee_snapshots where congress = ${congress}) as open_day,
@@ -150,16 +162,18 @@ async function writeStints(tx: Queryable, congress: number, today: string, roste
           await tx<StintRow[]>`
             select committee_code, bioguide_id, side, rank, title, first_seen::text as first_seen, last_seen::text as last_seen
             from committee_members where congress = ${congress} and last_seen = ${openDay}::date`
-        ).map((r) => ({
-          committeeCode: r.committee_code,
-          bioguideId: r.bioguide_id,
-          side: r.side,
-          rank: r.rank === null ? null : Number(r.rank),
-          title: r.title,
-          firstSeen: r.first_seen,
-          lastSeen: r.last_seen,
-        }));
-  const plan = planStints({ running, roster, today, openDay, previousDay });
+        ).map(toStint);
+  // On a second run the same day, the stints an earlier run today ended (last seen the day before)
+  // too, so a member that run missed and this one lists again keeps their stint (stints.ts).
+  const endedToday: StoredStint[] =
+    openDay === today && previousDay !== null
+      ? (
+          await tx<StintRow[]>`
+            select committee_code, bioguide_id, side, rank, title, first_seen::text as first_seen, last_seen::text as last_seen
+            from committee_members where congress = ${congress} and last_seen = ${previousDay}::date`
+        ).map(toStint)
+      : [];
+  const plan = planStints({ running, roster, today, openDay, previousDay, endedToday });
 
   const expect = (what: string, got: unknown[], want: number) => {
     if (got.length !== want) throw new Error(`committee stints: ${what} touched ${got.length} rows, expected ${want}; nothing was written`);
@@ -208,7 +222,7 @@ async function writeStints(tx: Queryable, congress: number, today: string, roste
       assignments = excluded.assignments, file_hash = excluded.file_hash`;
   return {
     plan,
-    counts: { running: assignments, started: plan.insert.length, ended: plan.ended.length, changed: plan.changed.length, reverted: plan.revert.length, removed: plan.remove.length },
+    counts: { running: assignments, started: plan.insert.length, ended: plan.ended.length, changed: plan.changed.length, reverted: plan.revert.length, removed: plan.remove.length, resumed: plan.resumed.length },
   };
 }
 
