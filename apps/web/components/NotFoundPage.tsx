@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { congressGovBillUrl, parseBillRoute } from "@/lib/bill-view";
-import { parseCommitteeCode } from "@/lib/committee-view";
+import { parseCommitteeCode } from "@/lib/committee-code";
 import { FIRST_CONGRESS } from "@/lib/congress";
 import { billLabel, ordinal } from "@/lib/format";
 

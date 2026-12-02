@@ -134,7 +134,8 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
         {independent ? <p className="note">* Counted with the party they caucus with: independents are marked I*.</p> : null}
         <p className="note">
           Party split counts each committee&apos;s current members by the party they caucus with; ex officio members aren&apos;t counted. Bills referred
-          counts the {ordinal(congress)} Congress&apos;s bills referred to the committee itself, not to its subcommittees.{" "}
+          counts the {ordinal(congress)} Congress&apos;s bills referred to the committee or subcommittee itself; a committee&apos;s count doesn&apos;t
+          include its subcommittees&apos;.{" "}
           <Link href="/methodology#committees">About committee data</Link>
         </p>
       </div>
@@ -142,10 +143,18 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
   );
 }
 
-function billsText(c: BillCounts | undefined, counts: Map<string, BillCounts> | null): string | null {
+/**
+ * A committee's bills in a few words: bills referred to it, or, where it has activity but no
+ * referrals (a subcommittee holding hearings, a committee reporting an original measure), the bills
+ * with any activity, so it never reads "0 bills referred" beside activity. A code with no activity
+ * at all says nothing for a subcommittee and "No bills referred" for a committee.
+ */
+function billsText(c: BillCounts | undefined, counts: Map<string, BillCounts> | null, full: boolean): string | null {
   if (!counts) return null;
-  const n = c?.referred ?? 0;
-  return `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"} referred`;
+  const n = (k: number, what: string) => `${k.toLocaleString("en-US")} ${k === 1 ? "bill" : "bills"} ${what}`;
+  if (c && c.referred > 0) return n(c.referred, "referred");
+  if (c && c.bills > 0) return n(c.bills, "with committee activity");
+  return full ? "No bills referred" : null;
 }
 
 function memberText(roster: readonly RosterMember[]): string {
@@ -169,7 +178,7 @@ function Committee({
   hasRosters: boolean;
 }) {
   const roster = rosters.get(c.code) ?? [];
-  const bills = billsText(counts?.get(c.code), counts);
+  const bills = billsText(counts?.get(c.code), counts, true);
   return (
     <li>
       <div>
@@ -206,7 +215,7 @@ function Committee({
           <ul className="clist" style={{ marginLeft: 16 }}>
             {subs.map((s) => {
               const r = rosters.get(s.code) ?? [];
-              const sb = billsText(counts?.get(s.code), counts);
+              const sb = billsText(counts?.get(s.code), counts, false);
               return (
                 <li key={s.code}>
                   <Link href={href(s.code)}>{s.name}</Link>
@@ -216,7 +225,7 @@ function Committee({
                     </div>
                   ) : null}
                   <div className="note">
-                    {[hasRosters ? (r.length > 0 ? memberText(r) : "No roster published") : null, counts && (counts.get(s.code)?.bills ?? 0) > 0 ? sb : null]
+                    {[hasRosters ? (r.length > 0 ? memberText(r) : "No roster published") : null, sb]
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
