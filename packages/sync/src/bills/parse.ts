@@ -123,7 +123,7 @@ function pageCount(json: Json, fallback: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// List: /bill/{congress}/{type}, /bill?fromDateTime=..., /law/{congress}
+// List: /bill/{congress}/{type}, /bill/{congress}?fromDateTime=..., /law/{congress}
 // ---------------------------------------------------------------------------
 
 export interface ListedBill {
@@ -285,6 +285,8 @@ export interface ParsedAction {
   code: string | null;
   sourceSystem: number | null;
   recordedVotes: RecordedVote[];
+  /** The committees the action names (their systemCodes, lower case, sorted); empty when none. */
+  committees: string[];
 }
 
 export function parseActionsPage(json: unknown): { actions: ParsedAction[]; count: number } {
@@ -319,6 +321,7 @@ export function parseActionsPage(json: unknown): { actions: ParsedAction[]; coun
       code: str(a.actionCode),
       sourceSystem: system,
       recordedVotes,
+      committees: [...new Set(asArray(a.committees).map((c) => str(c.systemCode)?.toLowerCase()).filter((c): c is string => !!c))].sort(),
     };
   });
   return { actions, count: pageCount(json, actions.length) };
@@ -334,14 +337,18 @@ export interface BillActionRow {
   type: string | null;
   text: string;
   vote_ids: string[] | null;
+  /** The committees the action names (systemCodes); null when none. Part of the duplicate key. */
+  committee_codes: string[] | null;
 }
 
 /**
  * All of a bill's actions, in the order Congress.gov returned them across pages, to rows oldest
  * first. Congress.gov lists newest first (as PR 6's actionsFromCongressGov assumes); if a response
  * ever comes oldest first (its first date earlier than its last), it's kept as is. The same step
- * recorded twice by one source system (same date, time, code and text) is stored once, with the
- * roll calls of both; the unique key on bill_actions would refuse the second anyway.
+ * recorded twice by one source system (same date, time, code, text and committees) is stored once,
+ * with the roll calls of both; the unique key on bill_actions would refuse the second anyway. The
+ * same words from two committees ("Committee Consideration and Mark-up Session Held" by each, on
+ * one day) are two steps.
  */
 export function orderActions(actions: readonly ParsedAction[]): { rows: BillActionRow[]; duplicates: number } {
   const first = actions[0]?.date ?? "";
@@ -351,7 +358,7 @@ export function orderActions(actions: readonly ParsedAction[]): { rows: BillActi
   const seen = new Map<string, BillActionRow>();
   let duplicates = 0;
   for (const a of oldestFirst) {
-    const key = JSON.stringify([a.date, a.time, a.code, a.sourceSystem, a.text]);
+    const key = JSON.stringify([a.date, a.time, a.code, a.sourceSystem, a.text, a.committees]);
     const votes = a.recordedVotes.map((v) => v.voteId);
     const earlier = seen.get(key);
     if (earlier) {
@@ -369,6 +376,7 @@ export function orderActions(actions: readonly ParsedAction[]): { rows: BillActi
       type: a.type,
       text: a.text,
       vote_ids: votes.length > 0 ? [...new Set(votes)] : null,
+      committee_codes: a.committees.length > 0 ? [...a.committees] : null,
     };
     seen.set(key, row);
     rows.push(row);
@@ -395,7 +403,10 @@ export function parseCosponsorsPage(json: unknown): { cosponsors: ParsedCosponso
     isOriginal: bool(c.isOriginalCosponsor),
     withdrawnDate: dayOf(c.sponsorshipWithdrawnDate),
   }));
-  return { cosponsors, count: pageCount(json, cosponsors.length) };
+  // pagination.count leaves out withdrawn cosponsors, who are on the pages too: page by the larger.
+  const pagination = isObject(json.pagination) ? json.pagination : {};
+  const withWithdrawn = int(pagination.countIncludingWithdrawnCosponsors) ?? 0;
+  return { cosponsors, count: Math.max(pageCount(json, cosponsors.length), withWithdrawn) };
 }
 
 /**
@@ -418,9 +429,19 @@ export function dedupeCosponsors(list: readonly ParsedCosponsor[]): ParsedCospon
 
 export interface BillCommitteeRow {
   committee_code: string;
-  /** "Referred to", "Reported by", "Markup by", ... */
+  /** "Referred to", "Reported by", "Markup by", ... (normalized: see committeeActivity). */
   activity: string;
   activity_date: string;
+}
+
+/**
+ * An activity name as stored: spaces collapsed, lower case but the first letter. Congress.gov
+ * writes the same activity in different cases ("Referred To" for a committee, "Referred to" for a
+ * subcommittee; "Hearings By (subcommittee)"), and the key would otherwise keep both.
+ */
+export function committeeActivity(name: string): string {
+  const plain = name.replace(/\s+/g, " ").trim().toLowerCase();
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
 /** Committee and subcommittee activities, flattened to bill_committees rows (unique by key). */
@@ -430,7 +451,7 @@ export function parseCommitteesPage(json: unknown): { committees: BillCommitteeR
   const add = (unit: Json) => {
     const code = need(str(unit.systemCode), "a committee's systemCode").toLowerCase();
     for (const a of asArray(unit.activities)) {
-      const activity = need(str(a.name), `an activity name for ${code}`);
+      const activity = committeeActivity(need(str(a.name), `an activity name for ${code}`));
       const date = need(dayOf(a.date), `an activity date for ${code}`);
       rows.set(`${code}|${activity}|${date}`, { committee_code: code, activity, activity_date: date });
     }

@@ -47,7 +47,8 @@ alter table bills add constraint bills_status_stage_check check (status_stage is
 -- bill_actions, rebuilt: oldest first by seq (a bill's actions are replaced as a whole whenever
 -- the bill changes), the source system that recorded each one (0 Senate, 1 House committee,
 -- 2 House floor, 9 Library of Congress; the same step is often recorded twice), a 16-byte digest of
--- the text in place of the 64-character hex, and the roll calls each action cites.
+-- the text in place of the 64-character hex, the roll calls each action cites, and the committees
+-- it names (two committees can record the same words on the same day: they're two steps).
 -- Phase 0's table was never loaded; it's only replaced while it's empty.
 -- ---------------------------------------------------------------------------
 
@@ -73,8 +74,9 @@ create table if not exists bill_actions (
   text          text not null,
   text_hash     bytea generated always as (decode(md5(text), 'hex')) stored,
   vote_ids      text[],                               -- recordedVotes as vote IDs (h-119-1-123); null when none
+  committee_codes text[],                             -- the action's committees (systemCodes, sorted); null when none
   primary key (bill_id, seq),
-  unique nulls not distinct (bill_id, action_date, action_time, action_code, source_system, text_hash)
+  unique nulls not distinct (bill_id, action_date, action_time, action_code, source_system, text_hash, committee_codes)
 );
 
 -- "Which bills cite this roll call", for vote pages and the link below. Only the few actions with a

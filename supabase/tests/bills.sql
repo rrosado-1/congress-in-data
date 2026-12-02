@@ -1,5 +1,5 @@
 -- Asserts the bill tables and the vote-to-bill link after migrations (run by CI's migrations job):
--- visitors read bills and can't write, actions keep one row per step and source system, the link
+-- visitors read bills and can't write, actions keep one row per step, source system and committee, the link
 -- reconciles as the plan describes, and a killed bill backfill is resumed.
 -- Each check raises an exception on failure; everything rolls back at the end.
 \set ON_ERROR_STOP on
@@ -71,6 +71,16 @@ begin
   begin
     insert into bill_actions (bill_id, seq, action_date, source_system, text) values ('999-hr-1', 4, '2025-01-04', 0, 'Read twice.');
     raise exception 'a duplicate action with no code was accepted';
+  exception when unique_violation then null;
+  end;
+  -- The same words from two committees on one day are two steps; from one committee twice, one.
+  insert into bill_actions (bill_id, seq, action_date, source_system, action_code, text, committee_codes) values
+    ('999-hr-1', 5, '2025-01-05', 1, 'H15001', 'Committee Consideration and Mark-up Session Held', '{hsju00}'),
+    ('999-hr-1', 6, '2025-01-05', 1, 'H15001', 'Committee Consideration and Mark-up Session Held', '{hsbu00}');
+  begin
+    insert into bill_actions (bill_id, seq, action_date, source_system, action_code, text, committee_codes)
+      values ('999-hr-1', 7, '2025-01-05', 1, 'H15001', 'Committee Consideration and Mark-up Session Held', '{hsju00}');
+    raise exception 'the same committee action twice was accepted';
   exception when unique_violation then null;
   end;
 end $$;

@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BillParseError,
+  committeeActivity,
   dayOf,
   dedupeCosponsors,
   hasTime,
@@ -173,12 +174,26 @@ describe("actions (real)", () => {
   });
 
   it("merges the roll calls of a repeated action, and keeps different source systems apart", () => {
-    const base: ParsedAction = { date: "2025-03-01", time: null, text: "Passed.", type: "Floor", code: "X", sourceSystem: 0, recordedVotes: [] };
+    const base: ParsedAction = { date: "2025-03-01", time: null, text: "Passed.", type: "Floor", code: "X", sourceSystem: 0, recordedVotes: [], committees: [] };
     const vote = (roll: number) => ({ chamber: "Senate" as const, congress: 119, session: 1, rollNumber: roll, voteId: `s-119-1-${roll}` });
     const { rows, duplicates } = orderActions([{ ...base, recordedVotes: [vote(2)] }, { ...base, recordedVotes: [vote(1), vote(2)] }]);
     expect(duplicates).toBe(1);
     expect(rows[0]!.vote_ids?.sort()).toEqual(["s-119-1-1", "s-119-1-2"]);
     expect(orderActions([base, { ...base, sourceSystem: 9 }]).rows).toHaveLength(2);
+  });
+
+  it("keeps the same words from two committees on one day apart, and stores each action's committees", () => {
+    const markup = (code: string) => ({
+      actionDate: "2026-06-03", text: "Committee Consideration and Mark-up Session Held", type: "Committee", actionCode: "H15001",
+      sourceSystem: { code: 1, name: "House committee actions" }, committees: [{ systemCode: code, name: code }],
+    });
+    const { rows, duplicates } = orderActions(parseActionsPage({ actions: [markup("hsju00"), markup("HSBU00"), markup("hsju00")] }).actions);
+    expect(duplicates).toBe(1);
+    expect(rows.map((r) => r.committee_codes)).toEqual([["hsju00"], ["hsbu00"]]);
+    // Real: the subcommittee's referral names it; an action naming none has null.
+    const real8552 = rowsOf(real("bill-119-hr-8552-actions"));
+    expect(real8552.find((r) => r.text.startsWith("Referred to the Subcommittee"))!.committee_codes).toEqual(["hsvr09"]);
+    expect(real8552[0]!.committee_codes).toBeNull();
   });
 
   it("refuses an action without a date or text, and an incomplete recorded vote", () => {
@@ -228,7 +243,8 @@ describe("cosponsors", () => {
 
   it("keeps one row per member: the standing entry over a withdrawn one (synthetic)", () => {
     const { cosponsors, count } = parseCosponsorsPage(synthetic("bill-119-hr-101-cosponsors"));
-    expect(count).toBe(3);
+    // Paged by countIncludingWithdrawnCosponsors (4), not count (3): withdrawn entries are on the pages too.
+    expect(count).toBe(4);
     expect(cosponsors[3]).toMatchObject({ withdrawnDate: "2025-01-12", isOriginal: false });
     const rows = dedupeCosponsors(cosponsors);
     expect(rows.map((r) => r.member.bioguideId)).toEqual(["Q900002", "Q900003", "Q900099"]);
@@ -250,15 +266,15 @@ describe("cosponsors", () => {
 });
 
 describe("committees (real)", () => {
-  it("flattens committee and subcommittee activities, dated in Washington, names as given", () => {
+  it("flattens committee and subcommittee activities, dated in Washington, names in one case", () => {
     const { committees, count } = parseCommitteesPage(real("bill-119-hr-8552-committees"));
     expect(count).toBe(1);
     expect(committees).toEqual([
-      { committee_code: "hsvr00", activity: "Referred To", activity_date: "2026-04-28" },
+      { committee_code: "hsvr00", activity: "Referred to", activity_date: "2026-04-28" },
       { committee_code: "hsvr09", activity: "Reported by", activity_date: "2026-06-30" },
       { committee_code: "hsvr09", activity: "Markup by", activity_date: "2026-06-30" },
       // 03:23 UTC: the evening before in Washington, the day the actions give.
-      { committee_code: "hsvr09", activity: "Hearings By (subcommittee)", activity_date: "2026-06-25" },
+      { committee_code: "hsvr09", activity: "Hearings by (subcommittee)", activity_date: "2026-06-25" },
       { committee_code: "hsvr09", activity: "Referred to", activity_date: "2026-06-22" },
     ]);
     const actionDays = new Set(rowsOf(real("bill-119-hr-8552-actions")).map((r) => r.action_date));
@@ -268,10 +284,17 @@ describe("committees (real)", () => {
   it("reads an empty list and another bill's", () => {
     expect(parseCommitteesPage(real("bill-119-s-5-committees"))).toEqual({ committees: [], count: 0 });
     expect(parseCommitteesPage(real("bill-119-hjres-1-committees")).committees.map((c) => [c.activity, c.activity_date])).toEqual([
-      ["Reported By", "2026-07-06"],
-      ["Markup By", "2026-06-03"],
-      ["Referred To", "2025-01-03"],
+      ["Reported by", "2026-07-06"],
+      ["Markup by", "2026-06-03"],
+      ["Referred to", "2025-01-03"],
     ]);
+  });
+
+  it("treats one activity written in two cases as one", () => {
+    expect(committeeActivity("Referred To")).toBe("Referred to");
+    expect(committeeActivity("  Hearings  By (subcommittee) ")).toBe("Hearings by (subcommittee)");
+    const unit = { systemCode: "hsju00", activities: [{ name: "Referred To", date: "2025-01-03T15:00:00Z" }, { name: "Referred to", date: "2025-01-03T16:00:00Z" }] };
+    expect(parseCommitteesPage({ committees: [unit] }).committees).toEqual([{ committee_code: "hsju00", activity: "Referred to", activity_date: "2025-01-03" }]);
   });
 
   it("drops an activity listed twice, and refuses a committee without a code or an activity without a date", () => {

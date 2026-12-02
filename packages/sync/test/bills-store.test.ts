@@ -53,8 +53,11 @@ describe("storeBill", () => {
     expect(db.queries.some((q) => q.startsWith("insert into members ? on conflict (bioguide_id) do nothing"))).toBe(true);
   });
 
-  it("lists the sponsor and each cosponsor once among the stub candidates", () => {
+  it("lists the sponsor and each cosponsor once among the stub candidates, sorted by bioguide ID", () => {
     expect(stubRows(hr101()).map((r) => r.bioguide_id)).toEqual(["Q900001", "Q900002", "Q900003", "Q900099"]);
+    // Whatever order Congress.gov lists them in, so concurrent bills lock member rows in one order.
+    const shuffled = { ...hr101(), cosponsors: [...hr101().cosponsors].reverse() };
+    expect(stubRows(shuffled).map((r) => r.bioguide_id)).toEqual(["Q900001", "Q900002", "Q900003", "Q900099"]);
   });
 
   it("is idempotent: storing the same copy again replaces the lists instead of adding to them", async () => {
@@ -111,6 +114,8 @@ describe("storeBill", () => {
       expect.stringMatching(/^Passed Senate without amendment by Voice Vote/),
       "Message on Senate action sent to the House.",
     ]);
+    expect(fromPgTextArray(actions.find((a) => String(a.text).startsWith("Referred to the Subcommittee"))!.committee_codes as string)).toEqual(["hsvr09"]);
+    expect(actions[0]!.committee_codes).toBeNull();
     expect(db.cosponsors.get("119-hr-8552")).toHaveLength(5);
     expect(db.committees.get("119-hr-8552")).toHaveLength(5);
   });

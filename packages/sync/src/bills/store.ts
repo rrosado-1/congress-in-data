@@ -38,7 +38,8 @@ export function stubRows(fetched: FetchedBill): { bioguide_id: string; first_nam
   const refs = new Map<string, MemberRef>();
   if (fetched.bill.sponsor) refs.set(fetched.bill.sponsor.bioguideId, fetched.bill.sponsor);
   for (const c of fetched.cosponsors) if (!refs.has(c.member.bioguideId)) refs.set(c.member.bioguideId, c.member);
-  return [...refs.values()].map((m) => ({
+  // Sorted, so two workers writing bills with the same new people lock their rows in one order.
+  return [...refs.values()].sort((a, b) => (a.bioguideId < b.bioguideId ? -1 : a.bioguideId > b.bioguideId ? 1 : 0)).map((m) => ({
     bioguide_id: m.bioguideId,
     first_name: m.firstName,
     last_name: m.lastName,
@@ -76,8 +77,13 @@ export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date)
 
     await tx`delete from bill_actions where bill_id = ${b.id}`;
     for (let i = 0; i < fetched.actions.length; i += CHUNK) {
-      const rows = fetched.actions.slice(i, i + CHUNK).map((a) => ({ bill_id: b.id, ...a, vote_ids: a.vote_ids === null ? null : pgTextArray(a.vote_ids) }));
-      await tx`insert into bill_actions ${tx(rows, "bill_id", "seq", "action_date", "action_time", "source_system", "action_code", "type", "text", "vote_ids")}`;
+      const rows = fetched.actions.slice(i, i + CHUNK).map((a) => ({
+        bill_id: b.id,
+        ...a,
+        vote_ids: a.vote_ids === null ? null : pgTextArray(a.vote_ids),
+        committee_codes: a.committee_codes === null ? null : pgTextArray(a.committee_codes),
+      }));
+      await tx`insert into bill_actions ${tx(rows, "bill_id", "seq", "action_date", "action_time", "source_system", "action_code", "type", "text", "vote_ids", "committee_codes")}`;
     }
 
     await tx`delete from bill_cosponsors where bill_id = ${b.id}`;
