@@ -274,7 +274,7 @@ export default function MethodologyPage() {
           </dd>
           <dt>Updates</dt>
           <dd>
-            The feed is rebuilt after each sync that stores new or changed votes or bills, about every 30 minutes, and once a
+            The feed is rebuilt after each sync that stores new or changed votes or bills, which is set to run every 30 minutes, and once a
             night. While the bill load of a new Congress is still running, bill steps and counts of new bills can be incomplete.
           </dd>
         </dl>

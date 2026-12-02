@@ -3,7 +3,7 @@ import { getSupabase, SYNC_STATUS_TAG } from "@/lib/supabase";
 import { readSyncStatus, staleAfterHours, type JobStatus, type RunRow, type SyncJob } from "@/lib/sync-status";
 
 const JOB_TEXT: Record<SyncJob, { name: string; does: string }> = {
-  incremental: { name: "Incremental", does: "New votes and bill changes, every 30 minutes" },
+  incremental: { name: "Incremental", does: "New votes and bill changes (set to run every 30 minutes)" },
   nightly: { name: "Nightly", does: "Rechecks the last week, committees and party statistics" },
   backfill: { name: "Backfill", does: "Loads earlier votes and bills, an hour at a time" },
 };

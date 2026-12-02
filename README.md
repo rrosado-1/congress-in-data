@@ -2,7 +2,7 @@
 
 A public site that shows what the US House and Senate do: every roll call, every bill's progress, and how each party and member votes. Every number traces back to an official record.
 
-A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
+A TypeScript sync on GitHub Actions copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
 
 **Status:** Phases 1 to 4 are built: every House and Senate roll call of the 119th Congress, bills and their stages, members, committees, party statistics and the activity feed, and the sync is ready for the 120th Congress (January 3, 2027). Phase 5 is under way: monitoring, search metadata and the sitemap, and the `/data` page's sources, credits, corrections and privacy notes.
 
@@ -37,9 +37,9 @@ supabase/checks/          Data checks to run by hand on the live database (bills
 | Data | Source | Notes |
 | --- | --- | --- |
 | House roll calls | Clerk of the House XML (`clerk.house.gov/evs/{year}/roll{NNN}.xml`) | Every vote, including non-legislative ones. Cross-checked nightly against Congress.gov `/house-vote`. We found no stated terms of use. |
-| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | Congress.gov has no Senate vote endpoint. senate.gov returned 403 after ~47 requests at one a second (Dec 1, 2026), so the sync asks for one file every 3 seconds and backs off on 403. We found no stated reuse terms on senate.gov. |
-| Bills, actions, cosponsors, committee referrals, laws, committee names, the House vote cross-check | Congress.gov API v3 (Library of Congress) | 5,000 requests an hour per key. We found no stated licence or terms for its data. |
-| Members, terms, ID crosswalk, party periods, committee rosters | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Volunteer-maintained, not official. CC0. |
+| Senate roll calls | senate.gov XML (`/legislative/LIS/roll_call_votes/...`) | The Congress.gov API has no Senate vote endpoint. senate.gov returned 403 after ~47 requests at one a second (Dec 1, 2026), so the sync asks for one file every 3 seconds and backs off on 403. We found no stated reuse terms on senate.gov. |
+| Bills, actions, cosponsors, committee referrals, laws, committee names, the House vote cross-check | Congress.gov API v3 (Library of Congress) | 5,000 requests an hour per key. No licence is stated for its data; the API's "Legal" link goes to the Library of Congress's general legal page (loc.gov/legal) and its conditions. |
+| Members, terms, ID crosswalk, party periods, committee rosters | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Maintained by volunteers' edits and automated imports, per its README. CC0. |
 | Bill-status rules | [unitedstates/congress](https://github.com/unitedstates/congress) (`bill_info.py`, ported in `packages/sync/src/bills/status.ts`) | Community-run. CC0. |
 
 The site's `/data` page says the same, checked against each source's own pages on Dec 2, 2026.
@@ -111,7 +111,7 @@ Visitors can't write to the database directly. The form sends a Cloudflare Turns
 
 The route only accepts a Turnstile token solved for the form's `report` action on the site's own hostname. If the site answers on more than one hostname (say a custom domain and `*.vercel.app`), list them in an optional `TURNSTILE_EXPECTED_HOSTNAME` variable, comma-separated; by default the hostname the report was posted to is expected.
 
-Until all three are set the form says reports aren't switched on yet, and `/data` sends people to the repository's GitHub issues instead (the page reads the same three variables plus `NEXT_PUBLIC_SUPABASE_URL` when it's built, so redeploy after setting them). Read reports in the Supabase table editor (`data_reports`) and set `status` as you triage them.
+Until all three, and `NEXT_PUBLIC_SUPABASE_URL`, are set (a value of only spaces counts as unset), the form says reports aren't switched on yet and `/data` sends people to the repository's GitHub issues instead. `/data` reads these four when it's built, so redeploy after setting them. Read reports in the Supabase table editor (`data_reports`) and set `status` as you triage them.
 
 ## Local development
 

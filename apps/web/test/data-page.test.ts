@@ -64,7 +64,7 @@ describe("/data", () => {
   it("states licences only where the source states one", () => {
     const html = render();
     expect(html.match(/CC0 1\.0/g)?.length).toBe(2);
-    expect(html).toContain("We found no stated licence or terms of use for its data.");
+    expect(html).toContain("No licence is stated for its data");
     expect(html).toContain("We found no stated terms of use for these files.");
     expect(html).toContain("We found no stated terms for reusing these files on senate.gov.");
   });
