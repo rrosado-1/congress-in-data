@@ -58,8 +58,9 @@ describe("the window", () => {
   it("starts an hour before the watermark and ends now; the first run looks back an hour", () => {
     expect(nextWindow(fresh("2026-12-02T11:00:00.000Z"), NOW)).toEqual(windowOf("2026-12-02T10:00:00.000Z", NOW.toISOString()));
     expect(nextWindow(fresh(null), NOW)).toEqual(windowOf(new Date(NOW.getTime() - WATERMARK_OVERLAP_MS).toISOString(), NOW.toISOString()));
-    const unfinished = windowOf("2026-12-02T08:00:00.000Z", "2026-12-02T11:30:00.000Z", { offset: 250, newest: "2026-12-02T09:00:00.000Z" });
-    expect(nextWindow({ watermark: "2026-12-02T09:00:00.000Z", window: unfinished }, NOW)).toEqual(unfinished);
+    // An unfinished window goes on at its listing, from that listing's first page.
+    const unfinished = windowOf("2026-12-02T08:00:00.000Z", "2026-12-02T11:30:00.000Z", { congresses: [119, 120], congressIndex: 1, offset: 250, newest: "2026-12-02T09:00:00.000Z" });
+    expect(nextWindow({ watermark: "2026-12-02T09:00:00.000Z", window: unfinished }, NOW)).toEqual({ ...unfinished, offset: 0 });
     expect(apiDateTime("2026-12-02T08:00:00.123Z")).toBe("2026-12-02T08:00:00Z");
   });
 
@@ -150,7 +151,7 @@ describe("syncRecentBills", () => {
     expect(second.web.requested.map((r) => r.path)).toEqual(["/bill/119"]);
   });
 
-  it("keeps the window and its page when it stops on its budget; the next run goes on from that page without paying twice", async () => {
+  it("keeps the window when it stops on its budget; the next run reads its listing again from the start, paying only for unread bills", async () => {
     const listing = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
     const first = setup(listing, { budget: new RequestBudget(30), pageSize: 8 });
     await expect(syncRecentBills(first.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: first.save })).rejects.toBeInstanceOf(RunStoppedError);
@@ -165,12 +166,48 @@ describe("syncRecentBills", () => {
     const second = setup(listing, { db: first.db, now: later, pageSize: 8 });
     const { cursor, stats } = await syncRecentBills(second.ctx, kept, { save: second.save });
     const lists = second.web.requested.filter((r) => r.path === "/bill/119");
-    expect(lists.map((r) => r.query.get("offset"))).toEqual(["8", "16"]);
+    expect(lists.map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
     expect(lists[0]!.query.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
-    expect(stats.skipped).toBe(readFirst - 8);
+    // Bills read by the first run are skipped without a request.
+    expect(stats.skipped).toBe(readFirst);
+    expect(stats.fetched).toBe(20 - readFirst);
     expect(first.db.bills.size).toBe(20);
-    // Finished: the window is cleared and the watermark is the newest update read, page 1's included.
     expect(cursor).toEqual(fresh("2026-12-02T11:00:00.000Z"));
+  });
+
+  it("reads every bill of a resumed window when an entry has left the listing between runs (the offsets moved)", async () => {
+    // The reviewer's case: window 09:00-12:00, 8 a page, a stop after page 1; then H.R. 3 changes
+    // again after 12:00 and leaves the window's listing, so every later entry moves up one place.
+    const all = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
+    const first = setup(all, { budget: new RequestBudget(18), pageSize: 8 });
+    const start = { ...fresh("2026-12-02T10:00:00.000Z") };
+    await expect(syncRecentBills(first.ctx, start, { save: first.save })).rejects.toBeInstanceOf(RunStoppedError);
+    const kept = first.saved.at(-1)!;
+    expect(kept.window).toMatchObject({ from: "2026-12-02T09:00:00.000Z", offset: 8 });
+    expect([...first.db.bills.keys()].sort()).toEqual(Array.from({ length: 8 }, (_, i) => `119-hr-${i + 1}`).sort());
+
+    const without3 = all.filter((e) => e.number !== "3");
+    const second = setup(without3, { db: first.db, now: new Date("2026-12-02T12:30:00Z"), pageSize: 8 });
+    await syncRecentBills(second.ctx, kept, { save: second.save });
+    // H.R. 9 is now 8th in the listing: an offset of 8 would have skipped it.
+    for (let n = 1; n <= 20; n++) expect(first.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
+    expect(second.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
+  });
+
+  it("reads a listing again from the start when its count changes between its pages in one run", async () => {
+    const all = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
+    let entries = all;
+    const run = setup([], { pageSize: 8 });
+    run.web.routes["/bill/119"] = (q: URLSearchParams) => {
+      const offset = Number(q.get("offset"));
+      const page = { bills: entries.slice(offset, offset + 8), pagination: { count: entries.length } };
+      // After the first page is listed, H.R. 3 leaves the listing.
+      if (offset === 0) entries = all.filter((e) => e.number !== "3");
+      return page;
+    };
+    await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "0", "8", "16"]);
+    for (let n = 1; n <= 20; n++) expect(run.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
   });
 
   it("stops itself at the bill step's time limit, keeping its window and page", async () => {
@@ -237,6 +274,14 @@ describe("failed bills in the 30-minute sync", () => {
     expect(cursor.retry).toEqual([]);
     expect(run.ctx.fetchFailures).toEqual([`bill 119-hr-1 (given up after ${MAX_BILL_TRIES} tries)`]);
     expect(run.ctx.summary.bills).toMatchObject({ gaveUp: ["119-hr-1"] });
+  });
+
+  it("gives up a failed bill that doesn't fit in the retry list, and says so", async () => {
+    const run = setup(listing, { routes: { "/bill/119/hr/1": serverError, "/bill/119/hr/2": serverError } });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, maxRetryKept: 1 });
+    expect(cursor.retry).toEqual([{ id: "119-hr-1", tries: 1 }]);
+    expect(run.ctx.fetchFailures).toEqual(["bill 119-hr-1", "bill 119-hr-2 (given up: retry list full)"]);
+    expect(run.ctx.summary.bills).toMatchObject({ gaveUp: ["119-hr-2"] });
   });
 
   it("keeps the retry list when a run stops before reaching it", async () => {

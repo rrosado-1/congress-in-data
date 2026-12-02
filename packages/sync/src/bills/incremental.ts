@@ -9,17 +9,22 @@
  *   takes YYYY-MM-DDTHH:MM:SSZ (checked on a real response: pagination.next keeps it).
  * - Congresses: the 119th always (laws and late corrections keep coming after it ends), and the
  *   120th from January 3, 2027, when sessions.ts makes it current. Fixed per window.
- * - The cursor is saved when the window starts and after every page, with the listing and offset
- *   reached and the newest update seen so far. A run that stops (its request budget of 700, the
- *   hourly quota, the bill step's 15 minutes) keeps its window and the next run goes on from the
- *   page it was on: bills already read since the window's end cost nothing more. Only a finished
- *   window moves the watermark.
+ * - The cursor is saved when the window starts and after every page, with the listing reached and
+ *   the newest update seen so far. A run that stops (its request budget of 700, the hourly quota,
+ *   the bill step's 15 minutes) keeps its window, and the next run reads the listing it stopped in
+ *   again from its first page: bills already read since the window's end are skipped without a
+ *   request, so only the listing pages are paid twice. It doesn't go on from the saved offset,
+ *   because the window's entries move: a bill listed in it that changes again after the window's
+ *   end leaves the listing, every later entry moves up one place, and an offset would skip one.
+ *   Within a run, a listing whose count changes between its pages is read once more from the
+ *   start for the same reason. Only a finished window moves the watermark.
  * - Because listings give only the day, a bill listed in two overlapping windows is read twice;
  *   the second time its item still has the stored updateDate and only the item is read.
  * - A bill that fails (an HTTP error after the retries, a response that doesn't parse, a row the
  *   database refuses) is kept in cursor.retry and read again, whole, at the start of each later
  *   run, up to MAX_BILL_TRIES tries. Every run it fails in lists it in fetchFailures (the run ends
- *   partial); after the last try it's dropped from the cursor and listed as given up.
+ *   partial); after the last try it's dropped from the cursor and listed as given up, as is a bill
+ *   that doesn't fit in the retry list (MAX_RETRY_KEPT).
  * - The bill step stops itself after BILL_STEP_MS, so it can't hold the sync's concurrency group
  *   past the next vote run; that's a clean stop (time_limit), with the window kept.
  * - The listing's updateDateIncludingText also moves when only the bill's text changes; no text
@@ -41,15 +46,18 @@ export const WATERMARK_OVERLAP_MS = 3600_000;
 export const BILL_STEP_MS = 15 * 60_000;
 /** A failed bill is read again on this many runs at most (about 6 hours), then given up. */
 export const MAX_BILL_TRIES = 12;
-/** Failed bills kept for retry; more than this in a run already stops it (MAX_FAILURES_PER_RUN). */
-const MAX_RETRY_KEPT = 200;
+/** Failed bills kept for retry; one that doesn't fit is given up (and listed as such). */
+export const MAX_RETRY_KEPT = 200;
 
 export interface BillWindow {
   from: string;
   to: string;
   /** The Congresses listed, in order (fixed when the window starts). */
   congresses: number[];
-  /** Where the reading is: the listing (index into congresses) and its next offset. */
+  /**
+   * Where the reading is: the listing (index into congresses), and the next offset in it within
+   * this run. A resumed window starts that listing again at offset 0 (see nextWindow).
+   */
   congressIndex: number;
   offset: number;
   /** The newest update seen on the pages already read (ISO), or null. */
@@ -105,10 +113,13 @@ export function billCongresses(now: Date): number[] {
   return out;
 }
 
-/** The window to read: the unfinished one, else from the watermark (less the overlap) to now. */
+/**
+ * The window to read: the unfinished one, else from the watermark (less the overlap) to now. An
+ * unfinished window goes on at the listing it stopped in, from that listing's first page.
+ */
 export function nextWindow(cursor: Pick<IncrementalBillCursor, "watermark" | "window">, now: Date): BillWindow {
   if (cursor.window) {
-    if (cursor.window.congresses.length > 0) return { ...cursor.window, congresses: [...cursor.window.congresses] };
+    if (cursor.window.congresses.length > 0) return { ...cursor.window, congresses: [...cursor.window.congresses], offset: 0 };
     return { ...cursor.window, congresses: billCongresses(now), congressIndex: 0, offset: 0, newest: null };
   }
   const base = cursor.watermark ? Date.parse(cursor.watermark) : now.getTime();
@@ -126,11 +137,14 @@ export interface IncrementalBillsOptions {
   api?: BillApi;
   /** The bill step's time limit (BILL_STEP_MS). */
   timeLimitMs?: number;
+  /** Failed bills kept for retry (MAX_RETRY_KEPT). */
+  maxRetryKept?: number;
 }
 
 export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCursor, options: IncrementalBillsOptions): Promise<{ cursor: IncrementalBillCursor; stats: BillStats }> {
-  const api = options.api ?? createBillApi(ctx);
   const deadline = ctx.now().getTime() + (options.timeLimitMs ?? BILL_STEP_MS);
+  // The deadline also stops a bill's remaining request attempts, not only new bills.
+  const api = options.api ?? createBillApi(ctx, { deadline });
   const window = nextWindow(saved, ctx.now());
   const cursor: IncrementalBillCursor = { watermark: saved.watermark, window, retry: saved.retry.map((r) => ({ ...r })) };
   const stats = emptyBillStats();
@@ -143,8 +157,12 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
   };
   const tries = new Map(saved.retry.map((r) => [r.id, r.tries]));
   const gaveUp: string[] = [];
+  /** Failed bills that didn't fit in the retry list. */
+  const listFull: string[] = [];
+  const maxKept = options.maxRetryKept ?? MAX_RETRY_KEPT;
   const updateRetry = () => {
     gaveUp.length = 0;
+    listFull.length = 0;
     const next: RetryBill[] = [];
     for (const [id, n] of tries) {
       const ok = results.get(id);
@@ -153,7 +171,8 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       else next.push({ id, tries: ok === false ? n + 1 : n });
     }
     for (const [id, ok] of results) if (!ok && !tries.has(id)) next.push({ id, tries: 1 });
-    cursor.retry = next.slice(0, MAX_RETRY_KEPT);
+    cursor.retry = next.slice(0, maxKept);
+    listFull.push(...next.slice(maxKept).map((r) => r.id));
   };
   const save = async () => {
     updateRetry();
@@ -175,6 +194,9 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       await save();
     }
 
+    // Each listing's count on its first page this run, and the listings already read again because it changed.
+    const firstCount = new Map<number, number>();
+    const reread = new Set<number>();
     while (window.congressIndex < window.congresses.length) {
       checkDeadline(ctx, deadline, "the bill step");
       const congress = window.congresses[window.congressIndex]!;
@@ -189,7 +211,15 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       }
       window.newest = newest === null ? null : new Date(newest).toISOString();
       window.offset += page.bills.length + page.skipped;
-      if (page.bills.length + page.skipped === 0 || window.offset >= page.count) {
+      const counted = firstCount.get(window.congressIndex);
+      if (counted === undefined) firstCount.set(window.congressIndex, page.count);
+      if (counted !== undefined && counted !== page.count && !reread.has(window.congressIndex)) {
+        // Entries came or went between pages, so the offsets moved: read this listing again from its start.
+        log("info", "incremental: a bill listing changed while it was read; reading it again", { congress, before: counted, now: page.count });
+        reread.add(window.congressIndex);
+        firstCount.set(window.congressIndex, page.count);
+        window.offset = 0;
+      } else if (page.bills.length + page.skipped === 0 || window.offset >= page.count) {
         window.congressIndex += 1;
         window.offset = 0;
       }
@@ -216,13 +246,15 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
   } finally {
     updateRetry();
     const failedNow = [...results].filter(([, ok]) => !ok).map(([id]) => id);
+    const label = (id: string) =>
+      gaveUp.includes(id) ? `bill ${id} (given up after ${MAX_BILL_TRIES} tries)` : listFull.includes(id) ? `bill ${id} (given up: retry list full)` : `bill ${id}`;
     // A failed bill makes the run partial and is listed; it's retried next run unless given up.
-    ctx.fetchFailures.push(...failedNow.map((id) => (gaveUp.includes(id) ? `bill ${id} (given up after ${MAX_BILL_TRIES} tries)` : `bill ${id}`)));
+    ctx.fetchFailures.push(...failedNow.map(label), ...listFull.filter((id) => !failedNow.includes(id)).map(label));
     ctx.summary.bills = {
       window: { from: window.from, to: window.to, congresses: window.congresses },
       ...briefBillStats(stats),
       retry: cursor.retry.length,
-      ...(gaveUp.length > 0 ? { gaveUp } : {}),
+      ...(gaveUp.length + listFull.length > 0 ? { gaveUp: [...gaveUp, ...listFull] } : {}),
     };
   }
 }
