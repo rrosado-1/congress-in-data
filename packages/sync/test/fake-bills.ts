@@ -84,6 +84,11 @@ export class FakeBillsDb {
   /** Each store moves the clock, so every store gets its own updated_at. */
   private storeClock = Date.parse("2026-12-02T00:00:00Z");
 
+  /** No stage, and at least one stored action: what the self-heal looks for. */
+  unstaged(id: string): boolean {
+    return this.bills.get(id)?.status_stage == null && (this.actions.get(id) ?? []).length > 0;
+  }
+
   sql(): Sql {
     const db = this;
     const tag = (first: unknown, ...rest: unknown[]): unknown => {
@@ -188,11 +193,11 @@ export class FakeBillsDb {
       if (b) Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq, status_unmapped: unmapped });
       return [];
     }
-    if (q(/^select id, bill_type, number, title, laws, status_stage, status_date::text as status_date, status_detail, status_seq, status_unmapped, updated_at::text as updated_at from bills where id > \? and \(\?::int is null or congress = \?::int\) and \(not \?::boolean or exists \(select 1 from bill_actions a where a.bill_id = bills.id and a.vote_ids is not null\)\) order by id limit \?$/)) {
-      const [after, congress, , citingVotes, limit] = values as [string, number | null, number | null, boolean, number];
+    if (q(/^select id, bill_type, number, title, laws, status_stage, status_date::text as status_date, status_detail, status_seq, status_unmapped, updated_at::text as updated_at from bills where id > \? and \(\?::int is null or congress = \?::int\) and \(not \?::boolean or exists \(select 1 from bill_actions a where a.bill_id = bills.id and a.vote_ids is not null\)\) and \(not \?::boolean or \(status_stage is null and exists \(select 1 from bill_actions a where a.bill_id = bills.id\)\)\) order by id limit \?$/)) {
+      const [after, congress, , citingVotes, unstaged, limit] = values as [string, number | null, number | null, boolean, boolean, number];
       const cites = (id: string) => (this.actions.get(id) ?? []).some((a) => a.vote_ids !== null);
       return [...this.bills.values()]
-        .filter((b) => b.id > after && (congress === null || b.congress === congress) && (!citingVotes || cites(b.id)))
+        .filter((b) => b.id > after && (congress === null || b.congress === congress) && (!citingVotes || cites(b.id)) && (!unstaged || this.unstaged(b.id)))
         .sort((a, b) => (a.id < b.id ? -1 : 1))
         .slice(0, limit)
         .map((b) => ({ ...b, laws: fromPgTextArray(b.laws), status_unmapped: fromPgTextArray(b.status_unmapped) }));
@@ -202,6 +207,9 @@ export class FakeBillsDb {
         .sort()
         .flatMap((id) => [...(this.actions.get(id) ?? [])].sort((a, b) => (a.seq as number) - (b.seq as number)))
         .map((a) => ({ ...a, vote_ids: fromPgTextArray(a.vote_ids as string | null), committee_codes: fromPgTextArray(a.committee_codes as string | null) }));
+    }
+    if (q(/^select count\(\*\) as n from bills b where b\.status_stage is null and exists \(select 1 from bill_actions a where a\.bill_id = b\.id\)$/)) {
+      return [{ n: String([...this.bills.keys()].filter((id) => this.unstaged(id)).length) }];
     }
     if (q(/^update bills set status_stage = v\.stage, status_date = v\.date::date, status_detail = v\.detail, status_seq = v\.seq::smallint, status_unmapped = v\.unmapped::text\[\] from \(values \?\) as v \(id, stage, date, detail, seq, unmapped, updated_at\) where bills\.id = v\.id and bills\.updated_at = v\.updated_at::timestamptz returning bills\.id$/)) {
       this.statusBatches += 1;

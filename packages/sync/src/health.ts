@@ -8,6 +8,7 @@
  */
 import type { Queryable } from "./db.js";
 import { DEFAULT_SIZE_LIMIT_MB, DEFAULT_TIME_LIMIT_MINUTES, formatMb, positiveLimit } from "./guard.js";
+import { selfHealStageLimit } from "./env.js";
 import { MAX_QUARANTINE_RETRIES } from "./jobs/votes.js";
 
 export const JOBS = ["incremental", "nightly", "backfill"] as const;
@@ -26,12 +27,16 @@ export const RECENT_FAILURE_HOURS = 24;
 export const SIZE_WARN_FRACTION = 0.9;
 export const DEFAULT_INCREMENTAL_MAX_HOURS = 2;
 /**
- * Bills with stored actions but no stage that count as a problem. On current code storeBill writes
- * a bill's stage in the same transaction as its actions, so the count should be 0; a large count
- * means bills were stored by code that doesn't derive it (as backfill run 7 did on Dec 2, 2026).
- * The margin keeps a handful of odd cases from turning the check red.
+ * Bills with stored actions but no stage that count as a problem: by default, more than the
+ * nightly's self-heal gives a stage to in one night (SELF_HEAL_STAGE_LIMIT, default 5,000), so a
+ * backlog the next night clears doesn't turn the check red. Bills the heal can't derive stay
+ * without a stage night after night; the heal reports them in its summary, and they show under
+ * "Nightly sections". HEALTH_MAX_UNSTAGED_BILLS overrides the threshold. With the self-heal off
+ * (SELF_HEAL_STAGE_LIMIT=0) the threshold is 0: nothing would fix them.
  */
-export const DEFAULT_MAX_UNSTAGED_BILLS = 100;
+export function defaultMaxUnstagedBills(source: NodeJS.ProcessEnv): number {
+  return selfHealStageLimit(source.SELF_HEAL_STAGE_LIMIT);
+}
 /** Longest error text quoted in the summary. */
 const ERROR_CHARS = 200;
 
@@ -65,6 +70,8 @@ export interface HealthFacts {
 export interface HealthOptions {
   incrementalMaxHours: number;
   maxUnstagedBills: number;
+  /** The nightly's self-heal cap (SELF_HEAL_STAGE_LIMIT), for the check's wording. */
+  selfHealLimit: number;
   sizeLimitBytes: number;
   /** SYNC_TIME_LIMIT_MINUTES plus STUCK_MARGIN_MINUTES. */
   stuckAfterMinutes: number;
@@ -78,14 +85,15 @@ export interface CheckResult {
 }
 
 /**
- * HEALTH_INCREMENTAL_MAX_HOURS, HEALTH_MAX_UNSTAGED_BILLS, SYNC_SIZE_LIMIT_MB (the backfill's own
+ * HEALTH_INCREMENTAL_MAX_HOURS, HEALTH_MAX_UNSTAGED_BILLS (default: SELF_HEAL_STAGE_LIMIT), SYNC_SIZE_LIMIT_MB (the backfill's own
  * limit) and SYNC_TIME_LIMIT_MINUTES (the runs' own limit), read by the same rule the sync uses.
  */
 export function healthOptions(source: NodeJS.ProcessEnv): HealthOptions {
   const unstaged = (source.HEALTH_MAX_UNSTAGED_BILLS ?? "").trim();
   return {
     incrementalMaxHours: positiveLimit(source.HEALTH_INCREMENTAL_MAX_HOURS, DEFAULT_INCREMENTAL_MAX_HOURS),
-    maxUnstagedBills: /^[0-9]+$/.test(unstaged) ? Number(unstaged) : DEFAULT_MAX_UNSTAGED_BILLS,
+    maxUnstagedBills: /^[0-9]+$/.test(unstaged) ? Number(unstaged) : defaultMaxUnstagedBills(source),
+    selfHealLimit: selfHealStageLimit(source.SELF_HEAL_STAGE_LIMIT),
     sizeLimitBytes: Math.round(positiveLimit(source.SYNC_SIZE_LIMIT_MB, DEFAULT_SIZE_LIMIT_MB) * 1024 * 1024),
     stuckAfterMinutes: positiveLimit(source.SYNC_TIME_LIMIT_MINUTES, DEFAULT_TIME_LIMIT_MINUTES) + STUCK_MARGIN_MINUTES,
   };
@@ -207,6 +215,13 @@ export function nightlySectionErrors(summary: Record<string, unknown> | null): s
   else if (typeof law?.notBecameLaw === "number" && law.notBecameLaw > 0) {
     errors.push(`law_check: ${plural(law.notBecameLaw, "law")} stored at another stage than Became law`);
   }
+  // The self-heal: an error, or bills it couldn't give a stage (they'd stay without one every night).
+  const heal = section("stage_heal");
+  if (typeof heal?.error === "string") errors.push(`stage_heal: ${shortError(heal.error)}`);
+  else if (typeof heal?.failed === "number" && heal.failed > 0) {
+    const ids = Array.isArray(heal.failedIds) ? ` (${(heal.failedIds as unknown[]).slice(0, 5).join(", ")})` : "";
+    errors.push(`stage_heal: ${plural(heal.failed, "bill")} with actions couldn't be given a stage${ids}`);
+  }
   const status = section("bill_status");
   if (typeof status?.failed === "number" && status.failed > 0) errors.push(`bill_status: ${plural(status.failed, "bill")} failed to recompute`);
   return errors;
@@ -290,7 +305,8 @@ export function evaluateHealth(facts: HealthFacts, options: HealthOptions): Chec
     check: "Bills with actions but no stage",
     status: facts.unstagedBills > options.maxUnstagedBills ? "problem" : "ok",
     detail:
-      `${plural(facts.unstagedBills, "bill")} (a problem over ${options.maxUnstagedBills.toLocaleString("en-US")})` +
+      `${plural(facts.unstagedBills, "bill")} (a problem over ${options.maxUnstagedBills.toLocaleString("en-US")}; ` +
+      (options.selfHealLimit > 0 ? `the nightly gives up to ${options.selfHealLimit.toLocaleString("en-US")} a stage)` : "the nightly self-heal is off)") +
       (facts.unstagedBills > options.maxUnstagedBills ? "; run Sync maintenance with task status" : ""),
   });
 

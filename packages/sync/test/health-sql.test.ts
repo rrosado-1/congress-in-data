@@ -117,7 +117,7 @@ describe("runHealth", () => {
     }
     // backfill's latest run is the stuck one, which also shows under latest runs; the latest incremental is running.
     expect(md).toContain("| Latest run of each job | OK |");
-    expect(md).toContain("| Bills with actions but no stage | OK | 2 bills (a problem over 100) |");
+    expect(md).toContain("| Bills with actions but no stage | OK | 2 bills (a problem over 5,000; the nightly gives up to 5,000 a stage) |");
     expect(md).toContain("| New reports | Info | 2 reports with status new in data_reports |");
     expect(md).toContain("| Other failed runs in the last 24 hours | Info | incremental #7 at Dec 2, 2026, 11:24 UTC: connect ETIMEDOUT |");
 

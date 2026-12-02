@@ -8,6 +8,8 @@ export interface SyncEnv {
   revalidateUrl?: string;
   revalidateSecret?: string;
   contactUrl: string;
+  /** Bills with stored actions but no stage the nightly gives a stage to, at most (SELF_HEAL_STAGE_LIMIT; 0 turns it off). */
+  selfHealStageLimit?: number;
 }
 
 export class MissingEnvError extends Error {
@@ -15,6 +17,15 @@ export class MissingEnvError extends Error {
     super(`Missing required environment variables: ${missing.join(", ")}`);
     this.name = "MissingEnvError";
   }
+}
+
+/** The nightly's self-heal cap when SELF_HEAL_STAGE_LIMIT isn't set. */
+export const DEFAULT_SELF_HEAL_STAGE_LIMIT = 5000;
+
+/** SELF_HEAL_STAGE_LIMIT: a whole number, 0 to turn the self-heal off; anything else gives the default. */
+export function selfHealStageLimit(raw: string | undefined): number {
+  const text = (raw ?? "").trim();
+  return /^[0-9]+$/.test(text) ? Number(text) : DEFAULT_SELF_HEAL_STAGE_LIMIT;
 }
 
 const DEFAULT_CONTACT_URL = "https://github.com/rrosado-1/congress-in-data";
@@ -30,5 +41,6 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): SyncEnv {
     revalidateUrl: value("REVALIDATE_URL"),
     revalidateSecret: value("REVALIDATE_SECRET"),
     contactUrl: value("SYNC_CONTACT_URL") ?? DEFAULT_CONTACT_URL,
+    selfHealStageLimit: selfHealStageLimit(source.SELF_HEAL_STAGE_LIMIT),
   };
 }

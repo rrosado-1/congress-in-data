@@ -23,12 +23,14 @@ vi.mock("../src/jobs/votes.js", () => ({ reconcileVotes: vi.fn(async () => void 
 vi.mock("../src/bills/link.js", () => ({ linkVotesToBills: vi.fn(async () => void calls.push("links")) }));
 vi.mock("../src/bills/status-run.js", () => ({
   recomputeForRun: vi.fn(async () => void calls.push("status")),
+  healUnstagedForRun: vi.fn(async () => void calls.push("heal")),
   checkLaws: vi.fn(async () => void calls.push("laws")),
 }));
 vi.mock("../src/bills/api.js", () => ({ createBillApi: vi.fn(() => ({})) }));
 
 const { runNightly } = await import("../src/jobs/nightly.js");
 const { runCommittees } = await import("../src/committees/run.js");
+const { healUnstagedForRun } = await import("../src/bills/status-run.js");
 
 const ctx = () =>
   ({ summary: {}, guard: { sizeLimitBytes: 1 }, now: () => new Date("2026-12-03T08:17:00Z"), sql: {} }) as unknown as JobContext;
@@ -44,7 +46,7 @@ describe("the nightly job's committees step", () => {
       return null;
     });
     await runNightly(ctx());
-    expect(calls).toEqual(["members", "committees", "votes", "links", "status", "laws"]);
+    expect(calls).toEqual(["members", "committees", "votes", "links", "status", "heal", "laws"]);
   });
 
   it("lets the night carry on when the step failed (it records the failure itself)", async () => {
@@ -63,5 +65,26 @@ describe("the nightly job's committees step", () => {
     vi.mocked(runCommittees).mockRejectedValue(new RunStoppedError("request_budget", "spent"));
     await expect(runNightly(ctx())).rejects.toBeInstanceOf(RunStoppedError);
     expect(calls).toEqual(["members"]);
+  });
+});
+
+describe("the nightly job's stage self-heal", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    vi.mocked(runCommittees).mockResolvedValue(null);
+  });
+
+  it("records a failure and goes on to the law check", async () => {
+    vi.mocked(healUnstagedForRun).mockRejectedValueOnce(new Error("deadlock detected"));
+    const c = ctx();
+    await expect(runNightly(c)).resolves.toEqual({});
+    expect(c.summary.stage_heal).toEqual({ error: "deadlock detected" });
+    expect(calls).toEqual(["members", "votes", "links", "status", "laws"]);
+  });
+
+  it("ends the run on a clean stop, like every other step", async () => {
+    vi.mocked(healUnstagedForRun).mockRejectedValueOnce(new RunStoppedError("time_limit", "out of time"));
+    await expect(runNightly(ctx())).rejects.toBeInstanceOf(RunStoppedError);
+    expect(calls).not.toContain("laws");
   });
 });
