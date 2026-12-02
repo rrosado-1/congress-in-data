@@ -326,6 +326,21 @@ describe("the nightly committees step", () => {
       "zzju01 Q900003 majority 1 chair 2026-12-03..2026-12-04",
     ]);
     expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5", "119 2026-12-04 3/3/4"]);
+
+    // A third run on Dec 4 lists Q900001 again: the stint the second run ended carries on (one
+    // stint, Dec 3..Dec 4), rather than a second stint starting Dec 4.
+    web.roster = { items: ROSTER_119 };
+    const ctx = context(db, web, () => new Date("2026-12-04T22:00:00Z"));
+    await runCommittees(ctx, { parsers: passThrough });
+    expect(await stints(db)).toEqual([
+      "zsfi00 Q900005 majority 1 chair 2026-12-03..2026-12-04",
+      "zzju00 Q900001 majority 1 chair 2026-12-03..2026-12-04",
+      "zzju00 Q900002 minority 1 ranking_member 2026-12-03..2026-12-04",
+      "zzju00 Q900003 majority 2 - 2026-12-03..2026-12-04",
+      "zzju01 Q900003 majority 1 chair 2026-12-03..2026-12-04",
+    ]);
+    expect(ctx.summary.committees).toMatchObject({ stints: { resumed: 1, started: 0, running: 5 } });
+    expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5", "119 2026-12-04 3/4/5"]);
   });
 
   it("switches to the 120th: closes the 119th on January 2, waits out a stale file, then starts the 120th from the updated one", async () => {

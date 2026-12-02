@@ -66,17 +66,49 @@ describe("planStints", () => {
   });
 
   it("on a second run the same day, undoes what the first run did with stints no longer listed", () => {
-    // The first run today (Dec 3) saw A (since Dec 1) and newcomer N; the second sees neither.
+    // The first run today (Dec 3) saw A (since Dec 1) and newcomer N but not B (seen Dec 2); the
+    // second sees neither A nor N, and sees B again.
     const plan = planStints({
       running: [stint(row("zzju00", "A"), "2026-12-01", "2026-12-03"), stint(row("zzju00", "N"), "2026-12-03", "2026-12-03"), stint(row("zzju00", "K"), "2026-12-01", "2026-12-03")],
-      roster: [row("zzju00", "K")],
+      endedToday: [stint(row("zzju00", "B", { rank: 3 }), "2026-12-02", "2026-12-02")],
+      roster: [row("zzju00", "K"), row("zzju00", "B", { rank: 2 })],
       today: "2026-12-03",
       openDay: "2026-12-03",
       previousDay: "2026-12-02",
     });
     expect(plan.revert).toEqual([{ committeeCode: "zzju00", bioguideId: "A", firstSeen: "2026-12-01", lastSeen: "2026-12-02" }]);
     expect(plan.remove).toEqual([{ committeeCode: "zzju00", bioguideId: "N", firstSeen: "2026-12-03" }]);
-    expect(plan.extend.map((e) => e.bioguideId)).toEqual(["K"]);
+    // B's stint from Dec 2 carries on to today (one stint, Dec 2..Dec 3), not a second one from today.
+    expect(plan.extend.map((e) => [e.bioguideId, e.firstSeen, e.rank])).toEqual([["K", "2026-12-01", 1], ["B", "2026-12-02", 2]]);
+    expect(plan.insert).toEqual([]);
+    expect(plan.resumed.map((e) => [e.bioguideId, e.firstSeen])).toEqual([["B", "2026-12-02"]]);
+    expect(plan.changed.map((e) => [e.bioguideId, e.before.rank])).toEqual([["B", 3]]);
+    expect([...plan.changedMembers].sort()).toEqual(["A", "B", "N"]);
+  });
+
+  it("on a second run the same day, keeps an ended stint ended when the roster still leaves it out, and ignores the stints of the day before on a first run", () => {
+    const b = stint(row("zzju00", "B"), "2026-12-02", "2026-12-02");
+    const again = planStints({ running: [], endedToday: [b], roster: [row("zzju00", "K")], today: "2026-12-03", openDay: "2026-12-03", previousDay: "2026-12-02" });
+    expect(again.extend).toEqual([]);
+    expect(again.insert.map((e) => e.bioguideId)).toEqual(["K"]);
+    expect(again.ended).toEqual([]);
+    expect(again.resumed).toEqual([]);
+    // A first run today: endedToday has no meaning and B starts a new stint, as before.
+    const first = planStints({ running: [], endedToday: [b], roster: [row("zzju00", "B")], today: "2026-12-04", openDay: "2026-12-03", previousDay: "2026-12-03" });
+    expect(first.insert.map((e) => e.bioguideId)).toEqual(["B"]);
+    expect(first.resumed).toEqual([]);
+    // A member split into two stints by a run before this fix: the running one carries on.
+    const split = planStints({
+      running: [stint(row("zzju00", "B"), "2026-12-03", "2026-12-03")],
+      endedToday: [b],
+      roster: [row("zzju00", "B")],
+      today: "2026-12-03",
+      openDay: "2026-12-03",
+      previousDay: "2026-12-02",
+    });
+    expect(split.extend.map((e) => e.firstSeen)).toEqual(["2026-12-03"]);
+    expect(split.resumed).toEqual([]);
+    expect(() => planStints({ running: [], endedToday: [stint(row("zzju00", "B"), "2026-12-01", "2026-12-01")], roster: [], today: "2026-12-03", openDay: "2026-12-03", previousDay: "2026-12-02" })).toThrow(/previous roster/);
   });
 
   it("refuses state it can't explain", () => {
