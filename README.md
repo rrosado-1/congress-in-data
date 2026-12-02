@@ -283,4 +283,4 @@ The parsers (`src/committees/parse.ts`) were written against the probe's files o
 
 ## Licence
 
-The code in this repository is under the MIT License (see `LICENSE`). The licence covers the code only: the data the site shows comes from the sources listed above, under their own terms as stated there and on the site's `/data` page.
+The code in this repository is under the MIT License (see `LICENSE`). The licence covers the code only: the data the site shows comes from the sources listed above, under whatever terms their publishers set. The table above and the site's `/data` page say what we found: CC0 for the two unitedstates projects, and no stated terms for the others.
