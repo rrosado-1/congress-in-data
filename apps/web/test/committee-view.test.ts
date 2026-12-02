@@ -293,14 +293,28 @@ describe("bill counts", () => {
   };
 
   it("gives how far the referred bills got, as shares of the referred", () => {
-    expect(billFunnel(counts).map((f) => [f.n, percentText(f.share)])).toEqual([
+    const f = billFunnel(counts, 0);
+    expect([f.known, f.unknown]).toEqual([400, 0]);
+    expect(f.steps.map((x) => [x.n, percentText(x.share)])).toEqual([
       [33, "8%"],
       [21, "5%"],
       [2, "<1%"],
     ]);
-    expect(billFunnel({ referred: 0, referred_reported: 0, referred_passed_chamber: 0, referred_became_law: 0 }).map((f) => f.share)).toEqual([null, null, null]);
+    expect(billFunnel({ referred: 0, referred_reported: 0, referred_passed_chamber: 0, referred_became_law: 0 }, 0).steps.map((x) => x.share)).toEqual([null, null, null]);
     expect(percentText(null)).toBe("–");
     expect(percentText(1)).toBe("100%");
+  });
+
+  it("leaves bills with no stage yet out of the funnel's base instead of counting them as stuck", () => {
+    // Live, Dec 2: most bills were stored before stages were derived (status_stage null), and the
+    // view counts them in none of the steps. 400 referred, 360 with no stage: the shares are of 40.
+    const f = billFunnel(counts, 360);
+    expect([f.known, f.unknown]).toEqual([40, 360]);
+    expect(f.steps.map((x) => percentText(x.share))).toEqual(["83%", "53%", "5%"]);
+    // None known: no shares at all.
+    expect(billFunnel(counts, 400).steps.map((x) => x.share)).toEqual([null, null, null]);
+    // A count above the referred (the two views read a moment apart) is held to it.
+    expect(billFunnel(counts, 999)).toMatchObject({ known: 0, unknown: 400 });
   });
 
   it("sums subcommittees' counts", () => {

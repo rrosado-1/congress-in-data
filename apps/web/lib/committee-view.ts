@@ -34,6 +34,7 @@ export function parseCommitteeCode(raw: string): { code: string; canonical: bool
   return { code, canonical: raw === code };
 }
 
+
 /** A full committee's code ends in 00; anything else is a subcommittee. */
 export function isFullCommittee(code: string): boolean {
   return code.endsWith("00");
@@ -306,18 +307,39 @@ export interface BillCounts {
 export interface FunnelStep {
   label: string;
   n: number;
-  /** Share of the referred bills, 0 to 1; null when none were referred. */
+  /** Share of the referred bills whose stage is known, 0 to 1; null when none is known. */
   share: number | null;
 }
 
-/** How far the bills referred to the committee got, by where they are now. */
-export function billFunnel(c: Pick<BillCounts, "referred" | "referred_reported" | "referred_passed_chamber" | "referred_became_law">): FunnelStep[] {
-  const share = (n: number) => (c.referred > 0 ? n / c.referred : null);
-  return [
-    { label: "Reported by a committee or further", n: c.referred_reported, share: share(c.referred_reported) },
-    { label: "Passed a chamber", n: c.referred_passed_chamber, share: share(c.referred_passed_chamber) },
-    { label: "Became law", n: c.referred_became_law, share: share(c.referred_became_law) },
-  ];
+export interface Funnel {
+  /** Referred bills whose stage is known: the funnel's base. */
+  known: number;
+  /** Referred bills with no stage yet (stored before stages were derived, or not yet reached). */
+  unknown: number;
+  steps: FunnelStep[];
+}
+
+/**
+ * How far the bills referred to the committee got, by where they are now. A bill with no stage yet
+ * counts in none of the view's steps, so it's left out of the base too (rather than counted as
+ * stuck in committee) and `unknown` says how many there are.
+ */
+export function billFunnel(
+  c: Pick<BillCounts, "referred" | "referred_reported" | "referred_passed_chamber" | "referred_became_law">,
+  unknownStage: number,
+): Funnel {
+  const unknown = Math.max(0, Math.min(c.referred, unknownStage));
+  const known = c.referred - unknown;
+  const share = (n: number) => (known > 0 ? n / known : null);
+  return {
+    known,
+    unknown,
+    steps: [
+      { label: "Reported by a committee or further", n: c.referred_reported, share: share(c.referred_reported) },
+      { label: "Passed a chamber", n: c.referred_passed_chamber, share: share(c.referred_passed_chamber) },
+      { label: "Became law", n: c.referred_became_law, share: share(c.referred_became_law) },
+    ],
+  };
 }
 
 /** The subcommittees' counts added up, for a full committee's page ("plus 40 bills with hearings in subcommittees"). */

@@ -332,23 +332,7 @@ async function Committee({
                 </div>
               ) : null}
             </div>
-            {own.referred > 0 ? (
-              <>
-                <h3 style={{ marginTop: 22 }}>
-                  How far the {own.referred.toLocaleString("en-US")} referred {own.referred === 1 ? "bill" : "bills"} got
-                </h3>
-                <dl className="kv" style={{ maxWidth: 420 }}>
-                  {billFunnel(own).map((f) => (
-                    <div key={f.label} style={{ display: "contents" }}>
-                      <dt>{f.label}</dt>
-                      <dd>
-                        {f.n.toLocaleString("en-US")} <span className="note">({percentText(f.share)})</span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </>
-            ) : null}
+            {own.referred > 0 ? <FunnelSection own={own} unstaged={d.unstaged ? (d.unstaged.get(code) ?? 0) : null} /> : null}
           </>
         )}
         {subSum && (subSum.referred || subSum.hearings || subSum.markup || subSum.reported || subSum.discharged) ? (
@@ -365,6 +349,53 @@ async function Committee({
 
         {own && own.bills > 0 ? <BillList code={code} s={s} href={href} bills={bills} /> : null}
       </section>
+    </>
+  );
+}
+
+function FunnelSection({ own, unstaged }: { own: BillCounts; unstaged: number | null }) {
+  const bills = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"}`;
+  if (unstaged === null) {
+    return <p className="note" style={{ marginTop: 22 }}>How far the referred bills got appears once the site&apos;s database update is applied.</p>;
+  }
+  const f = billFunnel(own, unstaged);
+  const why = (
+    <>
+      Bills loaded before stages were worked out get theirs after the bill load. <Link href="/methodology#committee-counts">More</Link>
+    </>
+  );
+  if (f.known === 0) {
+    return (
+      <>
+        <h3 style={{ marginTop: 22 }}>How far the referred bills got</h3>
+        <p className="note" role="status">
+          Not known yet:{" "}
+          {own.referred === 1 ? "the bill referred here has no stage on record yet." : `none of the ${bills(own.referred)} referred here has a stage on record yet.`}{" "}
+          {why}
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h3 style={{ marginTop: 22 }}>How far the referred bills got</h3>
+      {f.unknown > 0 ? (
+        <p className="note" role="status">
+          {bills(f.unknown)} of the {own.referred.toLocaleString("en-US")} referred {f.unknown === 1 ? "has" : "have"} no stage on record yet, so{" "}
+          {f.unknown === 1 ? "it's" : "they're"} left out and the shares below are of the other {f.known.toLocaleString("en-US")}. These figures will
+          change as stages are filled in. {why}
+        </p>
+      ) : null}
+      <dl className="kv" style={{ maxWidth: 420 }}>
+        {f.steps.map((step) => (
+          <div key={step.label} style={{ display: "contents" }}>
+            <dt>{step.label}</dt>
+            <dd>
+              {step.n.toLocaleString("en-US")} <span className="note">({percentText(step.share)})</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
     </>
   );
 }

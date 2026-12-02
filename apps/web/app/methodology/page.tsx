@@ -215,12 +215,16 @@ export default function MethodologyPage() {
             <b> Referred</b>: the bill was referred to the committee. <b>Hearings</b>: Congress.gov lists hearings on it by the committee.
             <b> Marked up</b>: the committee held a markup. <b>Reported</b>: the committee reported it, or reported it as an original
             measure. <b>Discharged</b>: the committee was discharged from it. <b>Other activity</b>: activity Congress.gov doesn&apos;t name
-            (&ldquo;Unknown&rdquo;). A bill with several kinds of activity is counted under each, once. How far referred bills got uses
-            each bill&apos;s current stage: reported by a committee (any committee) or any later stage; passed one or both chambers (for a
-            simple resolution, agreed to; this includes bills sent to the President or vetoed); became law, including over a veto. A bill
-            that failed a vote counts in neither of the last two. A full
-            committee&apos;s counts are for its own code; activity in its subcommittees is on their pages and summed in one line, so a bill
-            isn&apos;t counted twice. While the bill load of a new Congress is still running, the counts grow as bills are stored.
+            (&ldquo;Unknown&rdquo;). A bill with several kinds of activity is counted under each, once. How far referred bills got goes
+            by each bill&apos;s stage as the site last derived it from its actions: reported by a committee (any committee) or any later
+            stage; passed one or both chambers (for a simple resolution, agreed to; this includes bills sent to the President or vetoed);
+            became law, including over a veto. A bill that failed a vote counts in neither of the last two. Bills stored before stages were
+            derived, or loaded since and not yet reached, have no stage on record: they&apos;re left out of these figures and their shares,
+            and the page says how many there are, until the site&apos;s status upkeep fills their stages in. A full committee&apos;s counts
+            are for its own code only, so a bill isn&apos;t counted again for activity in its subcommittees; that activity is on each
+            subcommittee&apos;s page. The full committee&apos;s page adds the subcommittees&apos; counts up in one line, where a bill active
+            in more than one subcommittee is counted once for each. While the bill load of a new Congress is still running, the counts
+            grow as bills are stored.
           </dd>
         </dl>
       </section>

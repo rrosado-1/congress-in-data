@@ -106,18 +106,42 @@ async function rosterRecords(ids: string[]): Promise<Map<string, RosterMemberRec
   return out;
 }
 
-/** committee_bill_counts rows by code; null when the view isn't there. */
-async function countsFor(congress: number, codes: string[] | null): Promise<{ counts: Map<string, BillCounts> | null; capped: boolean }> {
+interface Counts {
+  /** committee_bill_counts rows by code; null when the view isn't there. */
+  counts: Map<string, BillCounts> | null;
+  /**
+   * Referred bills with no stage yet, by code (committee_unstaged_referrals; a code with none isn't
+   * listed); null when that view isn't there, and then the funnel can't be shown.
+   */
+  unstaged: Map<string, number> | null;
+  capped: boolean;
+}
+
+async function countsFor(congress: number, codes: string[] | null, withUnstaged: boolean): Promise<Counts> {
   const db = getSupabase([COMMITTEES_TAG, "bills"]);
-  if (!db) return { counts: null, capped: false };
-  const r = await readAll<BillCounts>((from, to) => {
-    let q = db.from("committee_bill_counts").select(COUNT_COLUMNS, { count: "exact" }).eq("congress", congress);
-    if (codes) q = q.in("committee_code", codes);
-    return q.order("committee_code").range(from, to) as unknown as Page<BillCounts>;
-  });
-  if (committeesNotReady(r.error)) return { counts: null, capped: false };
+  if (!db) return { counts: null, unstaged: null, capped: false };
+  const [r, u] = await Promise.all([
+    readAll<BillCounts>((from, to) => {
+      let q = db.from("committee_bill_counts").select(COUNT_COLUMNS, { count: "exact" }).eq("congress", congress);
+      if (codes) q = q.in("committee_code", codes);
+      return q.order("committee_code").range(from, to) as unknown as Page<BillCounts>;
+    }),
+    withUnstaged
+      ? readAll<{ committee_code: string; referred_no_stage: number }>((from, to) => {
+          let q = db.from("committee_unstaged_referrals").select("committee_code, referred_no_stage", { count: "exact" }).eq("congress", congress);
+          if (codes) q = q.in("committee_code", codes);
+          return q.order("committee_code").range(from, to) as unknown as Page<{ committee_code: string; referred_no_stage: number }>;
+        })
+      : Promise.resolve(null),
+  ]);
+  if (committeesNotReady(r.error)) return { counts: null, unstaged: null, capped: false };
   if (r.error) throw new Error(`committee bill counts: ${r.error.message}`);
-  return { counts: new Map(r.data.map((c) => [c.committee_code.toLowerCase(), c])), capped: r.capped };
+  let unstaged: Map<string, number> | null = null;
+  if (u && !committeesNotReady(u.error)) {
+    if (u.error) throw new Error(`committee unstaged referrals: ${u.error.message}`);
+    unstaged = new Map(u.data.map((x) => [x.committee_code.toLowerCase(), Number(x.referred_no_stage)]));
+  }
+  return { counts: new Map(r.data.map((c) => [c.committee_code.toLowerCase(), c])), unstaged, capped: r.capped || !!u?.capped };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,7 +176,7 @@ export async function listCommittees(congress: number): Promise<CommitteeList | 
     check(committees, "committees");
     const [stints, counts] = await Promise.all([
       snaps.latest ? stintsFor(db, congress, null, { runningOn: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
-      countsFor(congress, null),
+      countsFor(congress, null, false),
     ]);
     const members = await rosterRecords(stints.rows.map((s) => s.bioguide_id));
     return {
@@ -201,6 +225,8 @@ export interface CommitteeDetail {
   snapshots: Snapshots;
   /** Bill counts for the committee and its subcommittees by code; null until the view exists. */
   counts: Map<string, BillCounts> | null;
+  /** Referred bills with no stage yet, by code; null until that view exists. */
+  unstaged: Map<string, number> | null;
   capped: boolean;
 }
 
@@ -236,7 +262,7 @@ export async function getCommittee(code: string, congress: number): Promise<Comm
         ? db.from("committee_congresses").select(CONGRESS_COLUMNS).eq("congress", congress).eq("code", parentCode).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       here && snaps.latest ? stintsFor(db, congress, codes, { asOf: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
-      here ? countsFor(congress, codes) : Promise.resolve({ counts: null, capped: false }),
+      here ? countsFor(congress, codes, true) : Promise.resolve({ counts: null, unstaged: null, capped: false }),
     ]);
     const parentRow = check(parent, `committee ${code} parent`) as CommitteeCongressRow | null;
     const members = await rosterRecords(stints.rows.map((s) => s.bioguide_id));
@@ -251,6 +277,7 @@ export async function getCommittee(code: string, congress: number): Promise<Comm
       members,
       snapshots: snaps,
       counts: counts.counts,
+      unstaged: counts.unstaged,
       capped: stints.capped || counts.capped,
     };
   } catch (e) {
