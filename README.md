@@ -4,7 +4,7 @@ A public site that shows what the US House and Senate do: every roll call, every
 
 A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
 
-**Status:** Phase 2 under way. Phase 1 is live: members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Phase 2's groundwork is in (a shared Congress.gov request ledger, a database size guard, a maintenance workflow and an hourly backfill resume), and the sync is ready for the 120th Congress (January 3, 2027): it reads both sessions in the week after the changeover, picks up new members, and shows the Speaker election. Bills and the activity feed come next, then committees and party statistics.
+**Status:** Phase 2 under way. Phase 1 is live: members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Phase 2's groundwork is in (a shared Congress.gov request ledger, a database size guard, a maintenance workflow and an hourly backfill resume), and the sync is ready for the 120th Congress (January 3, 2027): it reads both sessions in the week after the changeover, picks up new members, and shows the Speaker election. The bills list and bill pages show what the bill backfill has stored; the activity feed comes next, then committees and party statistics.
 
 ## Layout
 
@@ -14,6 +14,7 @@ apps/web/                 Next.js App Router site (deployed to Vercel)
   app/api/revalidate/     Secret-protected endpoint the sync job calls after a run
   app/api/report/         "Report a problem" form: Turnstile check, then a server-side insert
   lib/supabase.ts         Read-only Supabase client (publishable/anon key + row-level security)
+  lib/bills.ts            Bill reads for /bills and the bill pages; lib/bill-view.ts holds the pure helpers they use
 packages/sync/            Sync job (run by GitHub Actions)
   openapi/                Congress.gov OpenAPI spec (committed copy)
   src/congress-gov/       Typed API client; schema.ts is generated, don't edit it
@@ -186,6 +187,14 @@ Each bill's stage is derived from its actions by `packages/sync/src/bills/status
 Congress.gov often records one step two or three times (the chamber's own record and the Library of Congress's copy, which adds a "Passed/agreed to in House:" prefix and a code); records on the same day with the same wording, or citing the same roll call, count as one step, unless they name different committees (two committees' mark-ups on one day are two steps). A roll call's stored result (`votes.result`) outranks the Library of Congress code, which outranks the wording. A bill whose item lists a law is at Became law whatever its actions say.
 
 A bill's actions only change when the sync stores the bill again, which rewrites its status, but a roll call stored after its bill can change a result. So the nightly run recomputes the bills whose actions cite a roll call, from the stored actions and roll calls, and writes the ones that changed (`sync_runs.summary.bill_status`, with the most common unmapped wordings among them). It then reads Congress.gov's `/law/{congress}` list (one request per 250 laws) and lists any law whose bill is stored at another stage, or isn't stored yet (`summary.law_check`; expect `notBecameLaw: 0`). After changing the patterns, recompute every bill: Actions > **Sync maintenance** with task `status`, or `npm run sync:status` locally (`npm run sync:status -- 119` for one Congress). It uses no Congress.gov requests, and it's safe alongside the other syncs: a bill the sync stores again while the recompute runs keeps the status stored with its newer actions (counted as `skipped`). A bill whose status can't be derived is logged, counted (`failed`) and left as it was, and the rest go on. Actions Congress.gov lists out of date order are put in date order first.
+
+### Bill pages
+
+`/bills` lists the bills of a Congress (the current one by default; `?congress=119` once the 120th starts), newest action first, 50 a page, with filters for type, stage and the chamber a bill started in, and a search box that takes a bill number ("H.R. 30", "hr30", "30") or words that must all be in the title. A policy area filter (`?policy=...`) is reached from a bill page. Until the backfill stores the first bills, the list says they're still loading.
+
+`/bills/{congress}/{type}/{number}` (`/bills/119/s/5`) shows the bill's title, sponsor and cosponsors (with party as of the day they introduced or signed on; withdrawn cosponsors apart), a stage tracker, its laws, the roll calls linked to it (`votes.linked_bill_id`) with party tallies, related votes its actions cite but the roll call record files under another measure (a rule), the actions oldest first with duplicate records merged and the action that set the stage marked, committee activity, and a link to the bill on Congress.gov. A bill that isn't stored yet is a 404 that links to Congress.gov. Vote pages link to their bill and its stage, and say when the roll call record and Congress.gov's actions name different measures (`votes.bill_link = 'disagree'`).
+
+The pages read with the tags the sync sends: `bills` and `bill:{id}` for bills, `votes` for roll calls, `members` for sponsors and cosponsors (a stub member's party appears once congress-legislators lists them). Pages render on first visit and are cached; the plan's pre-rendering of bills with roll calls is left out, as vote pages aren't pre-rendered either. There is no `committees` tag yet: committee names come from the `committees` table, which is filled in Phase 4, and until then a committee shows by its code. Before the bills migrations are applied, a read that names a missing column shows the loading message instead of failing.
 
 ### Maintenance
 

@@ -6,7 +6,7 @@ export default function MethodologyPage() {
   return (
     <>
       <h1>Methodology and definitions</h1>
-      <p className="lede">How the site counts votes and groups members by party.</p>
+      <p className="lede">How the site counts votes, groups members by party and follows bills.</p>
       <dl className="defs">
         <dt>Roll call vote</dt>
         <dd>
@@ -50,6 +50,37 @@ export default function MethodologyPage() {
           the Clerk&apos;s totals for each party, and every voter must match a known member. House votes are also compared with
           Congress.gov&apos;s copy. A vote that fails a check is held back until it&apos;s fixed. A House vote that Congress.gov
           doesn&apos;t list yet is still shown, since the Clerk&apos;s record is the official one.
+        </dd>
+        <dt id="stages">Bill stages</dt>
+        <dd>
+          Each bill&apos;s stage is worked out from its actions on Congress.gov, read oldest first, with the rules of the
+          unitedstates/congress project&apos;s bill_info script: Introduced, Referred to committee, Reported by committee,
+          Passed one chamber, Passed both chambers, Presented to President, Became law, Vetoed, Veto overridden and Failed
+          passage, plus Agreed to (where a simple or concurrent resolution ends) and Sent to the states (a constitutional
+          amendment, which skips the President). A bill page marks the action that set the stage. Where an action cites a roll
+          call the site holds, the vote&apos;s own result decides whether it passed. A bill Congress.gov lists as a law is
+          &ldquo;Became law&rdquo; whatever its actions say. An action whose wording no rule recognizes leaves the stage where it
+          was, and is counted so the rules can be extended.
+        </dd>
+        <dt>Bill actions</dt>
+        <dd>
+          Congress.gov often records one step two or three times: the chamber&apos;s own record and the Library of
+          Congress&apos;s copy. Records on the same day with the same wording, or citing the same roll call, are shown once, in
+          the chamber&apos;s own words.
+        </dd>
+        <dt>Sponsors and cosponsors</dt>
+        <dd>
+          A sponsor&apos;s party is the one they had on the day the bill was introduced, and a cosponsor&apos;s the one they had
+          on the day they signed on, counted the same way as votes (independents with the party they caucus with, marked I*).
+          Cosponsors who withdrew are listed apart and not counted. Someone the member records don&apos;t list yet shows without
+          a party until they do.
+        </dd>
+        <dt>Votes and bills</dt>
+        <dd>
+          A roll call is linked to the bill its own record names (the House Clerk&apos;s or the Senate&apos;s). When the record
+          names none, it&apos;s linked to the bill whose Congress.gov actions cite it. When the two name different measures, as
+          when the House votes on the rule that brings a bill to the floor, the vote page says so and follows the roll
+          call&apos;s record; the bill page lists that vote under Related votes.
         </dd>
         <dt>Times</dt>
         <dd>All dates and times are Eastern.</dd>
