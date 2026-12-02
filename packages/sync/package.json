@@ -13,6 +13,7 @@
     "backfill": "tsx src/cli.ts backfill",
     "maintenance": "tsx src/cli.ts maintenance",
     "status": "tsx src/cli.ts status",
+    "health": "tsx src/cli.ts health",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

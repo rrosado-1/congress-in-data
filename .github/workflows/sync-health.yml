@@ -1,0 +1,19 @@
+name: Sync health
+
+# Run by hand to check the sync now: the same check the nightly run ends with. See the run's
+# summary for the table. Writes nothing and makes no Congress.gov requests.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sync-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    uses: ./.github/workflows/_health.yml
+    secrets:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
