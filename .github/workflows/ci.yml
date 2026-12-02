@@ -52,3 +52,10 @@ jobs:
             echo "applying $f"
             psql -v ON_ERROR_STOP=1 -q -f "$f"
           done
+      - name: Reports lockdown, request ledger and size helpers hold
+        run: |
+          for f in supabase/tests/*.sql; do
+            echo "running $f"
+            psql -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+          supabase/tests/api_requests_concurrency.sh
