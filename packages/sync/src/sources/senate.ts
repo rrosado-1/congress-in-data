@@ -125,6 +125,7 @@ export function parseSenateVote(body: string, sourceUrl: string): ParsedVote | n
     tieBreaker: tieBy ? { by_whom: tieBy, vote: text(tie["tie_breaker_vote"]) } : null,
     totals: { yea: int(count["yeas"]), nay: int(count["nays"]), present: int(count["present"]), not_voting: int(count["absent"]) },
     totalsByParty: null,
+    candidateTotals: null,
     extra,
     voters,
     sourceUrl,

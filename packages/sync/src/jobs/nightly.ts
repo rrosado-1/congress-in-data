@@ -3,7 +3,9 @@
  *
  * Phase 1:
  *  - Members and party/caucus periods from congress-legislators.
- *  - Re-fetch the last 7 days of votes, and retry quarantined votes against the fresh member data.
+ *  - Re-fetch the last 7 days of votes (both sessions during the week after a session boundary),
+ *    and retry quarantined votes against the fresh member data, each at most
+ *    MAX_QUARANTINE_RETRIES times (see jobs/votes.ts).
  *  - Cross-check House votes against Congress.gov /house-vote (totals by party, member positions);
  *    any mismatch quarantines the vote.
  * Phase 2: records the database size in the run summary, so growth toward the free 500 MB is visible.

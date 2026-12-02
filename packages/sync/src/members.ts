@@ -9,16 +9,16 @@ import { buildMemberData, congressLegislatorsFiles, type Legislator, type Member
 import type { MemberIndex, PartyPeriod } from "./votes/build.js";
 import type { JobContext } from "./jobs/context.js";
 
-async function fetchJson<T>(url: string, contactUrl: string): Promise<T> {
-  const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(contactUrl) } });
+async function fetchJson<T>(ctx: JobContext, url: string): Promise<T> {
+  const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } }, { fetchImpl: ctx.fetchImpl, sleep: ctx.sleep });
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   return (await response.json()) as T;
 }
 
 export async function fetchMemberData(ctx: JobContext): Promise<MemberData> {
   const [current, historical] = await Promise.all([
-    fetchJson<Legislator[]>(congressLegislatorsFiles.legislatorsCurrent, ctx.env.contactUrl),
-    fetchJson<Legislator[]>(congressLegislatorsFiles.legislatorsHistorical, ctx.env.contactUrl),
+    fetchJson<Legislator[]>(ctx, congressLegislatorsFiles.legislatorsCurrent),
+    fetchJson<Legislator[]>(ctx, congressLegislatorsFiles.legislatorsHistorical),
   ]);
   // Current first, so a person in both files keeps the current record.
   return buildMemberData([...current, ...historical]);
@@ -65,6 +65,20 @@ export async function loadMembers(ctx: JobContext): Promise<MemberData> {
   });
   ctx.changedTags.add("members");
   return data;
+}
+
+/**
+ * Refreshes only the people in legislators-current.json (new members appear there first). One
+ * file, much smaller than the historical one, and no Congress.gov requests. Their terms
+ * and party periods are replaced from it; everyone else is left as the nightly load wrote them.
+ * Returns how many members were written.
+ */
+export async function refreshCurrentMembers(ctx: JobContext): Promise<number> {
+  const data = buildMemberData(await fetchJson<Legislator[]>(ctx, congressLegislatorsFiles.legislatorsCurrent));
+  await storeMemberData(ctx.sql, data);
+  log("info", "current members refreshed", { members: data.members.length, terms: data.terms.length });
+  ctx.changedTags.add("members");
+  return data.members.length;
 }
 
 export function indexFromData(data: MemberData): MemberIndex {

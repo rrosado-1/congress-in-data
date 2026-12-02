@@ -21,11 +21,18 @@ export interface IngestStats {
   missing: number;
   /** Files that kept failing (HTTP 5xx after retries) and were skipped for this run. */
   failed: number;
+  /** Files refused because their roll call ID is already stored from another file (see storeVote). */
+  conflicts: number;
   quarantinedIds: string[];
+  /**
+   * Files missing inside a range that continued past them (a House roll number with later ones
+   * present, a Senate vote the menu lists): skipped, and listed in the run summary.
+   */
+  skipped: string[];
 }
 
 export function emptyStats(): IngestStats {
-  return { published: 0, quarantined: 0, unchanged: 0, missing: 0, failed: 0, quarantinedIds: [] };
+  return { published: 0, quarantined: 0, unchanged: 0, missing: 0, failed: 0, conflicts: 0, quarantinedIds: [], skipped: [] };
 }
 
 export function addStats(a: IngestStats, b: IngestStats): IngestStats {
@@ -35,8 +42,27 @@ export function addStats(a: IngestStats, b: IngestStats): IngestStats {
     unchanged: a.unchanged + b.unchanged,
     missing: a.missing + b.missing,
     failed: a.failed + b.failed,
+    conflicts: a.conflicts + b.conflicts,
     quarantinedIds: [...a.quarantinedIds, ...b.quarantinedIds],
+    skipped: [...a.skipped, ...b.skipped],
   };
+}
+
+/** For logs: the stats with long lists cut short. */
+export function brief(stats: IngestStats, n = 20): Record<string, unknown> {
+  return { ...stats, quarantinedIds: stats.quarantinedIds.slice(0, n), skipped: stats.skipped.slice(0, n) };
+}
+
+/** Most skipped files kept in sync_runs.summary; the count is always complete. */
+const SUMMARY_SKIPPED_MAX = 100;
+
+/** Lists skipped files in the run summary (sync_runs.summary.skipped_files), so gaps aren't silent. */
+export function recordSkipped(ctx: JobContext, urls: string[]): void {
+  if (urls.length === 0) return;
+  const list = (ctx.summary.skipped_files as string[] | undefined) ?? [];
+  for (const url of urls) if (!list.includes(url) && list.length < SUMMARY_SKIPPED_MAX) list.push(url);
+  ctx.summary.skipped_files = list;
+  ctx.summary.skipped_count = Number(ctx.summary.skipped_count ?? 0) + urls.length;
 }
 
 const SENATE_BACKOFF_MS = [60_000, 180_000, 300_000, 600_000];
@@ -44,11 +70,18 @@ const SENATE_BACKOFF_MS = [60_000, 180_000, 300_000, 600_000];
 /** A source answered with a server error even after retries. One bad file shouldn't stop a run. */
 export class SourceError extends Error {}
 
-async function fetchText(ctx: JobContext, url: string, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<string> {
+/**
+ * A source file's body, or "" when it doesn't exist (HTTP 404). The House Clerk answers a missing
+ * roll number with HTTP 200 and an `<xml>Error sanitizing file ...` body, and senate.gov a
+ * missing file with an HTML page; the parsers return null for both, which also means "no file".
+ * Server errors (5xx after retries) throw SourceError; network failures throw as they are.
+ */
+export async function fetchText(ctx: JobContext, url: string): Promise<string> {
+  const sleep = ctx.sleep;
   const senate = new URL(url).hostname.endsWith("senate.gov");
   for (let attempt = 0; ; attempt++) {
     await (senate ? ctx.senateThrottle : ctx.xmlThrottle).wait();
-    const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } });
+    const response = await fetchWithRetry(url, { headers: { "user-agent": userAgent(ctx.env.contactUrl) } }, { fetchImpl: ctx.fetchImpl, sleep: ctx.sleep });
     if (response.status === 404) return "";
     if (response.ok) return response.text();
     await response.body?.cancel();
@@ -91,6 +124,12 @@ async function ingestOne(
   }
   const built = buildVote(parsed, index);
   const outcome = await storeVote(ctx.sql, source, built, body, options);
+  if (outcome === "conflict") {
+    stats.conflicts += 1;
+    ctx.fetchFailures.push(`${url} (roll call ID ${built.id} is already stored from another file)`);
+    log("error", "two source files claim one roll call ID; kept the stored one", { id: built.id, url });
+    return outcome;
+  }
   stats[outcome] += 1;
   if (outcome !== "unchanged") {
     ctx.changedTags.add("votes");
@@ -103,56 +142,129 @@ async function ingestOne(
   return outcome;
 }
 
-/** How many missing roll numbers in a row mean we've reached the end of a House session. */
-const HOUSE_END_AFTER_MISSING = 3;
+/** How many missing roll numbers in a row mean we've reached the end of a House year's numbering. */
+export const HOUSE_END_AFTER_MISSING = 3;
+/**
+ * For a year whose session is over (the backfill), a longer run of misses is needed: nothing new
+ * will appear there, so a short gap in the middle (files the Clerk was failing to serve) must not
+ * pass for the end. Costs a few extra requests once per backfill.
+ */
+export const HOUSE_END_AFTER_MISSING_COMPLETE = 10;
+
+export interface HouseYearStats extends IngestStats {
+  year: number;
+  /** The highest roll number found in this walk (or the last one skipped over), 0 if none. */
+  lastRoll: number;
+  /** Nothing in the year directory yet: a new year before its first vote. Not a failure. */
+  empty: boolean;
+  /**
+   * The misses that ended the walk, when any was a server error rather than the Clerk's "no such
+   * file" page. The Clerk has answered both ways past the end of a session, so they aren't counted
+   * as failures once the year has votes, but they're listed in the run summary.
+   */
+  endedOnErrors: string[];
+}
+
+export interface HouseWalkOptions extends IngestOptions {
+  /** First roll number to ask for (default 1). */
+  startAt?: number;
+  /** Roll numbers before startAt to fetch again (recent votes, for corrections). */
+  alsoRefetch?: number[];
+  /** Roll numbers already stored that needn't be fetched (the backfill). */
+  skip?: Set<number>;
+  /** The walk never ends at or before this roll number (the highest already stored). */
+  knownLast?: number;
+  /** Misses in a row that end the walk (default HOUSE_END_AFTER_MISSING). */
+  endAfterMissing?: number;
+}
 
 /**
- * House: the Clerk publishes no machine-readable index, so ask for roll numbers in order until
- * several in a row are missing. Re-fetches the given roll numbers (recent votes) too.
+ * House: the Clerk publishes no machine-readable index, and files votes in one directory per
+ * year (evs/{year}/roll{NNN}.xml) whose numbers start over at 1. Asks for roll numbers in order
+ * until several in a row are missing. Which Congress and session each vote belongs to comes from
+ * the file itself.
+ */
+export async function ingestHouseYear(ctx: JobContext, index: MemberIndex, year: number, options: HouseWalkOptions = {}): Promise<HouseYearStats> {
+  const stats = emptyStats();
+  const refetch = new Set(options.alsoRefetch ?? []);
+  const start = options.startAt ?? 1;
+  const endAfter = Math.max(1, options.endAfterMissing ?? HOUSE_END_AFTER_MISSING);
+  const knownLast = options.knownLast ?? 0;
+  const ingest = (roll: number) => ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, { force: options.force }, stats);
+
+  for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) await ingest(roll);
+
+  // The Clerk has answered both ways for a roll number past the end of a session: a 200 error
+  // page (on Dec 1, 2026 in the morning) and HTTP 500 (that afternoon). So the walk ends after
+  // several in a row that are missing or failing. Misses followed by a vote are gaps: skipped and
+  // listed in the summary. The trailing ones aren't counted.
+  let trailing: { roll: number; outcome: "missing" | "failed"; url: string }[] = [];
+  let lastRoll = start - 1;
+  const closeGap = () => {
+    const gap = trailing.filter((t) => t.outcome === "missing").map((t) => t.url);
+    stats.skipped.push(...gap);
+    trailing = [];
+  };
+  for (let roll = start; trailing.length < endAfter || roll <= knownLast; roll++) {
+    if (options.skip?.has(roll)) {
+      closeGap();
+      lastRoll = roll;
+      continue;
+    }
+    const url = houseRollCallUrl(year, roll);
+    const outcome = await ingest(roll);
+    if (outcome === "missing" || outcome === "failed") {
+      trailing.push({ roll, outcome, url });
+    } else {
+      closeGap();
+      lastRoll = roll;
+    }
+  }
+
+  // If nothing in the year came back at all, failures are real (the Clerk is down), not the end
+  // of the numbering: keep them so the run ends as partial. Misses alone mean no votes yet.
+  const found = stats.published + stats.quarantined + stats.unchanged + stats.conflicts + (options.skip?.size ?? 0) > 0;
+  const endedOnErrors: string[] = [];
+  for (const t of trailing) {
+    if (t.outcome === "missing") stats.missing -= 1;
+    else if (found) {
+      stats.failed -= 1;
+      endedOnErrors.push(t.url);
+      const i = ctx.fetchFailures.lastIndexOf(t.url);
+      if (i >= 0) ctx.fetchFailures.splice(i, 1);
+    }
+  }
+  const empty = start === 1 && !found && trailing.every((t) => t.outcome === "missing");
+  recordSkipped(ctx, stats.skipped);
+  if (endedOnErrors.length > 0) {
+    const list = (ctx.summary.house_ended_on_errors as string[] | undefined) ?? [];
+    ctx.summary.house_ended_on_errors = [...list, ...endedOnErrors].slice(0, SUMMARY_SKIPPED_MAX);
+  }
+  if (stats.skipped.length > 0) log("warn", "House roll numbers missing inside the year; skipped", { year, skipped: stats.skipped.slice(0, 50) });
+  const result: HouseYearStats = { ...stats, year, lastRoll, empty, endedOnErrors };
+  log("info", empty ? "House: no votes in this year's directory yet" : "House year ingested", { year, ...brief(stats, 50), lastRoll, endedOnErrors });
+  return result;
+}
+
+/**
+ * Every roll call of one House session (the backfill): its year's directory from roll 1, skipping
+ * stored roll numbers. A session that's over ends only after HOUSE_END_AFTER_MISSING_COMPLETE
+ * misses in a row, and never before the highest roll number already stored.
  */
 export async function ingestHouseSession(
   ctx: JobContext,
   index: MemberIndex,
   congress: number,
   session: number,
-  options: IngestOptions & { startAt?: number; alsoRefetch?: number[]; skip?: Set<number> } = {},
-): Promise<IngestStats> {
-  const stats = emptyStats();
-  const year = sessionYear(congress, session);
-  const refetch = new Set(options.alsoRefetch ?? []);
-  const start = options.startAt ?? 1;
-  for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) {
-    await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, { force: options.force }, stats);
-  }
-  // The Clerk has answered both ways for a roll number past the end of a session: a 200 error
-  // page (on Dec 1, 2026 in the morning) and HTTP 500 (that afternoon). So the session ends
-  // after several in a row that are missing or failing, and those trailing ones aren't counted.
-  const trailing: { outcome: "missing" | "failed"; url: string }[] = [];
-  for (let roll = start; trailing.length < HOUSE_END_AFTER_MISSING; roll++) {
-    if (options.skip?.has(roll)) {
-      trailing.length = 0;
-      continue;
-    }
-    const url = houseRollCallUrl(year, roll);
-    const outcome = await ingestOne(ctx, index, "house-clerk", url, parseHouseRollCall, options, stats);
-    if (outcome === "missing" || outcome === "failed") trailing.push({ outcome, url });
-    else trailing.length = 0;
-  }
-  // If nothing in the session came back at all, the failures are real (the Clerk is down), not
-  // the end of the session: keep them so the run ends as partial.
-  const found = stats.published + stats.quarantined + stats.unchanged + (options.skip?.size ?? 0) > 0;
-  for (const t of trailing) {
-    if (t.outcome === "missing") stats.missing -= 1;
-    else if (!found) continue;
-    else {
-      stats.failed -= 1;
-      const i = ctx.fetchFailures.lastIndexOf(t.url);
-      if (i >= 0) ctx.fetchFailures.splice(i, 1);
-    }
-  }
-  if (stats.missing > 0) log("warn", "House roll numbers missing inside the session", { congress, session, missing: stats.missing });
-  log("info", "House session ingested", { congress, session, ...stats, quarantinedIds: stats.quarantinedIds.slice(0, 50) });
-  return stats;
+  options: IngestOptions & { skip?: Set<number>; complete?: boolean } = {},
+): Promise<HouseYearStats> {
+  const knownLast = options.skip && options.skip.size > 0 ? Math.max(...options.skip) : 0;
+  return ingestHouseYear(ctx, index, sessionYear(congress, session), {
+    force: options.force,
+    skip: options.skip,
+    knownLast,
+    endAfterMissing: options.complete ? HOUSE_END_AFTER_MISSING_COMPLETE : HOUSE_END_AFTER_MISSING,
+  });
 }
 
 /**
@@ -165,24 +277,28 @@ export async function ingestSenateSession(
   congress: number,
   session: number,
   options: IngestOptions & { want?: (voteNumber: number, isoDate: string) => boolean } = {},
-): Promise<IngestStats & { menuCount: number }> {
+): Promise<IngestStats & { menuCount: number; empty: boolean }> {
   const stats = emptyStats();
   const menuBody = await fetchText(ctx, senateVoteMenuUrl(congress, session));
   const menu = menuBody ? parseSenateVoteMenu(menuBody) : null;
   if (!menu) {
-    log("info", "no Senate vote menu for session", { congress, session });
-    return { ...stats, menuCount: 0 };
+    // A new session's menu doesn't exist until its first vote: senate.gov answers 404 or an HTML
+    // page. That's "no votes yet", not a failure. (A 5xx still throws in fetchText.)
+    log("info", "no Senate vote menu for this session yet", { congress, session });
+    return { ...stats, menuCount: 0, empty: true };
   }
   const numbers = menu.votes
     .filter((v) => !options.want || options.want(v.voteNumber, v.isoDate))
     .map((v) => v.voteNumber)
     .sort((a, b) => a - b);
   for (const n of numbers) {
-    await ingestOne(ctx, index, "senate", senateVoteUrl(congress, session, n), parseSenateVote, options, stats);
+    const url = senateVoteUrl(congress, session, n);
+    if ((await ingestOne(ctx, index, "senate", url, parseSenateVote, options, stats)) === "missing") stats.skipped.push(url);
   }
-  if (stats.missing > 0) log("warn", "Senate votes listed in the menu but not found", { congress, session, missing: stats.missing });
-  log("info", "Senate session ingested", { congress, session, menuCount: menu.votes.length, fetched: numbers.length, ...stats, quarantinedIds: stats.quarantinedIds.slice(0, 50) });
-  return { ...stats, menuCount: menu.votes.length };
+  recordSkipped(ctx, stats.skipped);
+  if (stats.missing > 0) log("warn", "Senate votes listed in the menu but not found", { congress, session, missing: stats.missing, skipped: stats.skipped.slice(0, 50) });
+  log("info", "Senate session ingested", { congress, session, menuCount: menu.votes.length, fetched: numbers.length, ...brief(stats, 50) });
+  return { ...stats, menuCount: menu.votes.length, empty: menu.votes.length === 0 };
 }
 
 /** Re-ingest specific stored votes (e.g. quarantined ones after a member data update). */

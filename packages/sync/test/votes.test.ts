@@ -5,7 +5,7 @@ import { parseSenateDate, parseSenateVote, parseSenateVoteMenu } from "../src/so
 import { buildMemberData, type Legislator } from "../src/sources/congress-legislators.js";
 import { indexFromData } from "../src/members.js";
 import { buildVote, periodOn, type MemberIndex } from "../src/votes/build.js";
-import { compareHouseVote } from "../src/votes/crosscheck.js";
+import { compareHouseElection, compareHouseVote } from "../src/votes/crosscheck.js";
 import { easternToUtc } from "../src/time.js";
 import type { ParsedVote } from "../src/votes/types.js";
 
@@ -59,10 +59,21 @@ describe("House Clerk parser", () => {
     expect(parseHouseRollCall(fixture("house-clerk/missing.xml"), "x")).toBeNull();
   });
 
-  it("flags the Speaker election, whose votes are candidate names", () => {
+  it("parses the Speaker election as an election: candidate totals, choices as written", () => {
     const v = house("2025-roll002.xml");
-    expect(v.problems[0]).toMatch(/election vote/);
-    expect(buildVote(v, indexFor([v])).status).toBe("quarantined");
+    expect(v.problems).toEqual([]);
+    expect(v.question).toBe("Election of the Speaker");
+    expect(v.result).toBe("Johnson (LA)");
+    expect(v.candidateTotals).toEqual([
+      { candidate: "Johnson (LA)", total: 218 },
+      { candidate: "Jeffries", total: 215 },
+      { candidate: "Emmer", total: 1 },
+      { candidate: "Present", total: 0 },
+      { candidate: "Not Voting", total: 0 },
+    ]);
+    expect(v.totals).toEqual({ yea: 0, nay: 0, present: 0, not_voting: 0 });
+    expect(v.voters[0]).toMatchObject({ sourceId: "A000370", rawPosition: "Jeffries" });
+    expect(house("2025-roll017.xml").candidateTotals).toBeNull();
   });
 
   it("maps legislation numbers to bill IDs", () => {
@@ -174,6 +185,60 @@ describe("buildVote", () => {
     expect(periodOn(periods, "2024-05-31")!.party).toBe("Independent");
     expect(periodOn(periods, "2024-05-30")!.party).toBe("Democrat");
     expect(periodOn(periods, "2025-02-01")).toBeNull();
+  });
+});
+
+describe("Speaker elections", () => {
+  const v = house("2025-roll002.xml");
+
+  it("publishes an election whose choices add up to the candidate totals, with no member_votes rows", () => {
+    const built = buildVote(v, indexFor([v]));
+    expect(built).toMatchObject({ id: "h-119-1-2", kind: "election", status: "published", problems: [] });
+    expect(built.rows).toEqual([]); // party statistics never see it
+    expect(built.electionRows).toHaveLength(434);
+    expect(built.electionRows[0]).toEqual({ vote_id: "h-119-1-2", bioguide_id: "A000370", candidate: "Jeffries", party_at_vote: "D", caucus_at_vote: "D", state_at_vote: "NC" });
+    const byCandidate = new Map<string, number>();
+    for (const r of built.electionRows) byCandidate.set(r.candidate, (byCandidate.get(r.candidate) ?? 0) + 1);
+    expect(Object.fromEntries(byCandidate)).toEqual({ "Johnson (LA)": 218, Jeffries: 215, Emmer: 1 });
+    expect(built.counted).toEqual({ yea: 0, nay: 0, present: 0, not_voting: 0 });
+  });
+
+  it("quarantines an election whose choices don't match the totals", () => {
+    const changed = { ...v, voters: v.voters.map((x, i) => (i === 0 ? { ...x, rawPosition: "Johnson (LA)" } : x)) };
+    const built = buildVote(changed, indexFor([v]));
+    expect(built.status).toBe("quarantined");
+    expect(built.problems[0]).toMatch(/Johnson \(LA\): 219 member choice\(s\) vs official total 218/);
+  });
+
+  it("quarantines an election with a voter congress-legislators doesn't list yet", () => {
+    const index = indexFor([v]);
+    index.periods.delete("A000370");
+    const built = buildVote(v, index);
+    expect(built.status).toBe("quarantined");
+    expect(built.problems[0]).toMatch(/^no member record for 1 voter\(s\): Adams \(A000370\)/);
+  });
+
+  it("counts Present and Not Voting from the candidate lines", () => {
+    const withPresent = {
+      ...v,
+      voters: v.voters.map((x, i) => (i === 0 ? { ...x, rawPosition: "Present" } : x)),
+      candidateTotals: v.candidateTotals!.map((c) => (c.candidate === "Jeffries" ? { ...c, total: 214 } : c.candidate === "Present" ? { ...c, total: 1 } : c)),
+    };
+    const built = buildVote(withPresent, indexFor([v]));
+    expect(built.status).toBe("published");
+    expect(built.counted).toEqual({ yea: 0, nay: 0, present: 1, not_voting: 0 });
+  });
+
+  it("matches Congress.gov's candidate totals, which leave out Present and Not Voting", () => {
+    const item = JSON.parse(fixture("congress-gov/house-vote-119-1-2.json"));
+    const choices = buildVote(v, indexFor([v])).electionRows.map((r) => r.candidate);
+    expect(compareHouseElection(choices, item)).toEqual([]);
+    expect(compareHouseElection([...choices.slice(1), "Johnson (LA)"], item)).toEqual([
+      "Jeffries: 214 member choice(s) vs official total 215",
+      "Johnson (LA): 219 member choice(s) vs official total 218",
+    ]);
+    expect(compareHouseElection([...choices, "Present"], item)).toEqual([]);
+    expect(compareHouseElection(choices, { houseRollCallVote: { votePartyTotal: [] } })).toEqual(["Congress.gov lists no candidate totals"]);
   });
 });
 
