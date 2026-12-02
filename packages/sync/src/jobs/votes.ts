@@ -87,9 +87,9 @@ async function storedRolls(ctx: JobContext, chamber: "house" | "senate", congres
   return new Set(rows.map((r) => r.roll_number));
 }
 
-/** The member index from the database, loading members first if the table is empty. */
+/** The member index from the database, loading members first if it has none but stubs. */
 export async function memberIndex(ctx: JobContext): Promise<MemberIndex> {
-  const [row] = await ctx.sql<{ n: number }[]>`select count(*)::int as n from members`;
+  const [row] = await ctx.sql<{ n: number }[]>`select count(*)::int as n from members where not is_stub`;
   if (!row || row.n === 0) return indexFromData(await loadMembers(ctx));
   return loadMemberIndex(ctx.sql);
 }

@@ -91,9 +91,13 @@ export function indexFromData(data: MemberData): MemberIndex {
   return { periods, byLis };
 }
 
-/** Builds the index from what's already in the database (no network). */
+/**
+ * Builds the index from what's already in the database (no network). Stub members (a bill's
+ * sponsor or cosponsor congress-legislators doesn't list yet, members.is_stub) are left out: a vote
+ * naming one stays quarantined until the member refresh fills the real row, like any unknown voter.
+ */
 export async function loadMemberIndex(sql: Sql): Promise<MemberIndex> {
-  const members = await sql<{ bioguide_id: string; lis_id: string | null }[]>`select bioguide_id, lis_id from members`;
+  const members = await sql<{ bioguide_id: string; lis_id: string | null }[]>`select bioguide_id, lis_id from members where not is_stub`;
   const periods = await sql<{ bioguide_id: string; start_date: string; end_date: string | null; party: string; caucus: string | null }[]>`
     select bioguide_id, start_date::text as start_date, end_date::text as end_date, party, caucus from party_periods`;
   return indexFromData({
