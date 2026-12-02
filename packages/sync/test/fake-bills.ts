@@ -34,6 +34,12 @@ export interface FakeBillRow {
   origin_chamber: string | null;
   api_update_date: Date | null;
   fetched_at: Date | null;
+  /** The derived status (PR 6); status_date as yyyy-mm-dd, status_unmapped as the text[] literal sent. */
+  status_stage: string | null;
+  status_date: string | null;
+  status_detail: string | null;
+  status_seq: number | null;
+  status_unmapped: string | null;
 }
 
 /** Parses the store's quoted text[] literal back to strings. */
@@ -55,6 +61,8 @@ export class FakeBillsDb {
   members = new Set<string>();
   /** Stub rows the store added. */
   stubs = new Map<string, Row>();
+  /** Stored roll calls: vote ID -> votes.result. */
+  votes = new Map<string, string | null>();
   /** What reconcile_vote_bills() returns on its next call. */
   reconcile: { vote_id: string; bill_id: string | null; previous_bill_id: string | null }[] = [];
   linkCounts = { disagree: 0, disagree_ids: null as string[] | null, unstored_bills: 0 };
@@ -65,6 +73,8 @@ export class FakeBillsDb {
   failOn: ((text: string, values: unknown[]) => boolean) | null = null;
   queries: string[] = [];
   transactions = 0;
+  /** Batched status updates from the recompute. */
+  statusBatches = 0;
 
   sql(): Sql {
     const db = this;
@@ -124,6 +134,8 @@ export class FakeBillsDb {
       this.bills.set(id, {
         id, congress, bill_type: billType, number, title, sponsor_id: sponsor, laws, cosponsor_count: cosponsorCount,
         origin_chamber: origin, api_update_date: incoming, fetched_at: fetchedAt,
+        status_stage: before?.status_stage ?? null, status_date: before?.status_date ?? null, status_detail: before?.status_detail ?? null,
+        status_seq: before?.status_seq ?? null, status_unmapped: before?.status_unmapped ?? null,
       });
       return [{ id }];
     }
@@ -152,6 +164,43 @@ export class FakeBillsDb {
         const b = this.bills.get(id);
         return b ? [{ id, api_update_date: b.api_update_date, fetched_at: b.fetched_at }] : [];
       });
+    }
+    if (q(/^select id, result from votes where id = any\(\?::text\[\]\)$/)) {
+      return (values[0] as string[]).flatMap((id) => (this.votes.has(id) ? [{ id, result: this.votes.get(id) }] : []));
+    }
+    if (q(/^update bills set status_stage = \?, status_date = \?, status_detail = \?, status_seq = \?, status_unmapped = \?::text\[\] where id = \?$/)) {
+      const [stage, date, detail, seq, unmapped, id] = values as [string, string | null, string, number | null, string | null, string];
+      const b = this.bills.get(id);
+      if (b) Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq, status_unmapped: unmapped });
+      return [];
+    }
+    if (q(/^select id, bill_type, number, title, laws, status_stage, status_date::text as status_date, status_detail, status_seq, status_unmapped from bills where id > \? and \(\?::int is null or congress = \?::int\) and \(not \?::boolean or exists \(select 1 from bill_actions a where a.bill_id = bills.id and a.vote_ids is not null\)\) order by id limit \?$/)) {
+      const [after, congress, , citingVotes, limit] = values as [string, number | null, number | null, boolean, number];
+      const cites = (id: string) => (this.actions.get(id) ?? []).some((a) => a.vote_ids !== null);
+      return [...this.bills.values()]
+        .filter((b) => b.id > after && (congress === null || b.congress === congress) && (!citingVotes || cites(b.id)))
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
+        .map((b) => ({ ...b, laws: fromPgTextArray(b.laws), status_unmapped: fromPgTextArray(b.status_unmapped) }));
+    }
+    if (q(/^select bill_id, seq, action_date::text as action_date, text, action_code, source_system, vote_ids from bill_actions where bill_id = any\(\?::text\[\]\) order by bill_id, seq$/)) {
+      return (values[0] as string[])
+        .sort()
+        .flatMap((id) => [...(this.actions.get(id) ?? [])].sort((a, b) => (a.seq as number) - (b.seq as number)))
+        .map((a) => ({ ...a, vote_ids: fromPgTextArray(a.vote_ids as string | null) }));
+    }
+    if (q(/^update bills set status_stage = v\.stage, status_date = v\.date::date, status_detail = v\.detail, status_seq = v\.seq::smallint, status_unmapped = v\.unmapped::text\[\] from \(values \?\) as v \(id, stage, date, detail, seq, unmapped\) where bills\.id = v\.id$/)) {
+      this.statusBatches += 1;
+      for (const [id, stage, date, detail, seq, unmapped] of helperRows() as unknown as [string, string, string | null, string, string | null, string | null][]) {
+        const b = this.bills.get(id);
+        if (b) Object.assign(b, { status_stage: stage, status_date: date, status_detail: detail, status_seq: seq === null ? null : Number(seq), status_unmapped: unmapped });
+      }
+      return [];
+    }
+    if (q(/^select id, status_stage from bills where id = any\(\?::text\[\]\) order by id$/)) {
+      return (values[0] as string[])
+        .flatMap((id) => (this.bills.has(id) ? [{ id, status_stage: this.bills.get(id)!.status_stage }] : []))
+        .sort((a, b) => (a.id < b.id ? -1 : 1));
     }
     if (q(/^select count\(\*\)::int as n from bills where congress = \? and bill_type = \?$/)) {
       return [{ n: [...this.bills.values()].filter((b) => b.congress === values[0] && b.bill_type === values[1]).length }];

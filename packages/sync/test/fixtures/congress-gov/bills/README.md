@@ -16,6 +16,8 @@ Saved by the **Probe Congress.gov bills** workflow on Dec 2, 2026 (`index.json` 
 | `bill-119-hjres-1*.json` | item, actions, committees | Failed in the House on a roll call (2/3 required); reported by committee. Its cosponsors (2) weren't saved |
 | `bill-119-hres-9*.json` | item, actions | One action listed twice word for word. Its committee list (1) wasn't saved |
 
+Their derived status is held in `test/bill-status-real.test.ts`: H.R. 8552 and S. 5 Became law (signed), H.J.Res. 1 Failed (`PROV_KILL:SUSPENSIONFAILED`), H.Res. 9 Referred. Library of Congress action codes they show (source system 9): `1000` and `Intro-H` Introduced in House, `10000` Introduced in Senate, `1025` Submitted in House (a simple resolution), `5000` reported, `8000` and `9000` passed and failed in the House, `17000` passed in the Senate, `28000` presented, `36000` on both "Signed by President." and "Became Public Law", and `E30000`, `E40000` beside those two. The Library of Congress copy of a floor step sometimes drops the colon after its prefix ("Failed of passage/not agreed to in House On motion ..."), and only the chamber's own record appends Record citations such as "(text: CR H277-278)".
+
 ## synthetic/
 
 Made up by hand in the documented shape, with every detail checked against the real files above (Senate actions without a source code, and so on). The members (Avery Example, Jordan Sample, Casey Placeholder, Riley Testcase, Quinn Newcomer and the rest, bioguide IDs `Q9000xx`), bills, roll calls, committee codes and Public Law 119-901 are fictional; state codes are `ZZ`, `ZY`, `ZX`, `ZW` on purpose.

@@ -119,6 +119,8 @@ interface VoteEvent {
   suspension: boolean;
   /** Roll number named in the text, if any. */
   roll: number | null;
+  /** A motion to table the measure: its roll call passing kills the bill, so its result isn't the bill's. */
+  tabled?: boolean;
 }
 
 type Event =
@@ -567,7 +569,7 @@ function classifyText(text: string, input: BillStatusInput, origin: ChamberLette
   const tabled = HOUSE_TABLED.exec(text);
   if (tabled) {
     // A tabled measure is killed; bill_info treats it as failing where it stands.
-    return { kind: "vote", chamber: "h", voteType: origin === "h" ? "vote" : "vote2", passed: false, amended: false, suspension: false, roll: tabled.groups?.roll ? Number(tabled.groups.roll) : null };
+    return { kind: "vote", chamber: "h", voteType: origin === "h" ? "vote" : "vote2", passed: false, amended: false, suspension: false, roll: tabled.groups?.roll ? Number(tabled.groups.roll) : null, tabled: true };
   }
 
   if (REPORTED.some((re) => re.test(text))) return { kind: "reported" };
@@ -701,7 +703,8 @@ export function deriveBillStatus(input: BillStatusInput): BillStatus {
         break;
       }
       case "vote": {
-        const passed = storedResult(event, step, input.rollCallResults) ?? (step.loc?.chamber === event.chamber ? step.loc.passed : event.passed);
+        const stored = event.tabled ? undefined : storedResult(event, step, input.rollCallResults);
+        const passed = stored ?? (step.loc?.chamber === event.chamber ? step.loc.passed : event.passed);
         if (passed === null) {
           unmapped.push(step.text);
           break;

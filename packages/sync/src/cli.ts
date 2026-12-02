@@ -1,5 +1,8 @@
 /**
- * Entry point: tsx src/cli.ts <check|incremental|nightly|backfill|maintenance>
+ * Entry point: tsx src/cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]>
+ *
+ * `status` recomputes every stored bill's derived status from the stored actions (no Congress.gov
+ * requests), e.g. after the patterns in bills/status.ts change; like maintenance, it records no run.
  *
  * Exit codes: 0 success, or a clean early stop (request budget, hourly quota, time or size
  * limit: the run ends as 'partial'); 1 failure.
@@ -10,6 +13,8 @@ import { guardLimits, databaseSizeBytes, RunGuard } from "./guard.js";
 import { HOURLY_TOTAL, JOB_QUOTAS, requestLimit, sqlLedger } from "./ledger.js";
 import { log } from "./log.js";
 import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
+import { MAX_BILL_TAGS } from "./bills/ingest.js";
+import { recomputeBillStatuses } from "./bills/status-run.js";
 import { runOutcome } from "./outcome.js";
 import { finishRun, saveRunCursor, startRun, type JobName } from "./sync-runs.js";
 import { runBackfill } from "./jobs/backfill.js";
@@ -27,8 +32,13 @@ const jobs: Record<JobName, (ctx: JobContext) => Promise<{ cursor?: unknown }>> 
 
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
-  if (command !== "check" && command !== "maintenance" && !(command && command in jobs)) {
-    console.error("usage: cli.ts <check|incremental|nightly|backfill|maintenance>");
+  if (command !== "check" && command !== "maintenance" && command !== "status" && !(command && command in jobs)) {
+    console.error("usage: cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]>");
+    return 1;
+  }
+  const congressArg = command === "status" && argv[1] !== undefined ? Number(argv[1]) : undefined;
+  if (congressArg !== undefined && !(Number.isInteger(congressArg) && congressArg > 0)) {
+    console.error(`status: "${argv[1]}" isn't a Congress number`);
     return 1;
   }
 
@@ -59,6 +69,22 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       } catch (caught) {
         log("error", "maintenance: failed", { error: caught instanceof Error ? caught.message : String(caught) });
+        return 1;
+      }
+    }
+
+    if (command === "status") {
+      try {
+        const changed: string[] = [];
+        const summary = await recomputeBillStatuses(sql, { congress: congressArg, onChanged: (id) => changed.push(id) });
+        log("info", "status: done", { ...summary });
+        if (changed.length > 0) {
+          const tags = ["bills", ...changed.slice(0, MAX_BILL_TAGS).map((id) => `bill:${id}`)];
+          await revalidate(tags, env.revalidateUrl, env.revalidateSecret);
+        }
+        return 0;
+      } catch (caught) {
+        log("error", "status: failed", { error: caught instanceof Error ? caught.message : String(caught) });
         return 1;
       }
     }

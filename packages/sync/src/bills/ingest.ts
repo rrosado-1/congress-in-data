@@ -67,10 +67,13 @@ export interface BillStats {
   duplicateActions: number;
   /** Bills whose actions list came back shorter than the item's count. */
   shortActions: string[];
+  /** Written bills with actions the status patterns couldn't place (bills.status_unmapped), and those actions. */
+  unmappedBills: number;
+  unmappedActions: number;
 }
 
 export function emptyBillStats(): BillStats {
-  return { listed: 0, skipped: 0, unchanged: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [] };
+  return { listed: 0, skipped: 0, unchanged: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [], unmappedBills: 0, unmappedActions: 0 };
 }
 
 export function briefBillStats(s: BillStats): Record<string, unknown> {
@@ -87,6 +90,8 @@ export function briefBillStats(s: BillStats): Record<string, unknown> {
     failedIds: s.failed.slice(0, 20),
     duplicateActions: s.duplicateActions,
     shortActions: s.shortActions.slice(0, 20),
+    unmappedBills: s.unmappedBills,
+    unmappedActions: s.unmappedActions,
   };
 }
 
@@ -287,11 +292,16 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
       stats.requests += result.requests;
       stats.duplicateActions += result.duplicateActions;
       if (result.shortActions) stats.shortActions.push(ref.id);
-      const outcome = await storeBill(ctx.sql, result, fetchedAt);
+      let unmapped = 0;
+      const outcome = await storeBill(ctx.sql, result, fetchedAt, { onStatus: (status) => void (unmapped = status.unmapped.length) });
       updated.set(ref.id, result.bill.apiUpdateDate);
       if (outcome === "stale") stats.stale += 1;
       else {
         stats.written += 1;
+        if (unmapped > 0) {
+          stats.unmappedBills += 1;
+          stats.unmappedActions += unmapped;
+        }
         addBillTags(ctx, ref.id);
       }
       options.onResult?.(ref.id, true);

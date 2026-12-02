@@ -43,7 +43,21 @@ begin
     raise exception 'status_stage accepted an unknown stage';
   exception when check_violation then null;
   end;
-  update bills set status_stage = 'became_law', status_date = '2026-01-02', status_detail = 'ENACTED:SIGNED' where id = '999-hr-1';
+  update bills set status_stage = 'became_law', status_date = '2026-01-02', status_detail = 'ENACTED:SIGNED',
+    status_seq = 3, status_unmapped = array['Measure transmogrified.'] where id = '999-hr-1';
+  if (select status_seq from bills where id = '999-hres-5') is not null or (select status_unmapped from bills where id = '999-hres-5') is not null then
+    raise exception 'status_seq and status_unmapped should start empty';
+  end if;
+  begin
+    update bills set status_seq = -1 where id = '999-hr-1';
+    raise exception 'status_seq accepted a negative seq';
+  exception when check_violation then null;
+  end;
+  begin
+    update bills set status_unmapped = '{}' where id = '999-hr-1';
+    raise exception 'status_unmapped accepted an empty list (null means none)';
+  exception when check_violation then null;
+  end;
   begin
     update bills set cosponsor_count = -1 where id = '999-hr-1';
     raise exception 'cosponsor_count accepted a negative count';

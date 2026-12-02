@@ -12,6 +12,7 @@
     "nightly": "tsx src/cli.ts nightly",
     "backfill": "tsx src/cli.ts backfill",
     "maintenance": "tsx src/cli.ts maintenance",
+    "status": "tsx src/cli.ts status",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

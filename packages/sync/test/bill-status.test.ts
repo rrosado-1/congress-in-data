@@ -468,6 +468,11 @@ describe("deriveBillStatus, rules", () => {
     }
   });
 
+  it("doesn't read a passed motion to table as the measure passing", () => {
+    const action = act("On motion to table the measure Agreed to by the Yeas and Nays: 250 - 170 (Roll no. 80).", { recordedVotes: [houseRoll(80)] });
+    expect(derive("hres", H_INTRO, action, { rollCallResults: { "h-119-1-80": true } })).toMatchObject({ stage: "failed", detail: "FAIL:ORIGINATING:HOUSE" });
+  });
+
   it("keeps two records from one source system as two steps", () => {
     const actions: BillAction[] = [
       { date: "2025-03-03", text: "Measure transmogrified.", sourceSystem: HOUSE_FLOOR },
