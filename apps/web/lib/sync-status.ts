@@ -108,3 +108,27 @@ export function healthReport(jobs: JobStatus[], nowMs: number, hours: number): H
     jobs: Object.fromEntries(jobs.map((j) => [j.job, { latest: j.latest, last_success: j.lastSuccess }])),
   };
 }
+
+/**
+ * What the check behind the stale-data banner found: the current last-update time, fresh (no banner)
+ * or stale (the banner, with that time); or no readable time (a shorter banner, with no time).
+ */
+export type BannerState = { kind: "fresh"; at: string } | { kind: "stale"; at: string } | { kind: "unconfirmed" };
+
+/**
+ * Reads the current last-update time from /api/health, bypassing every cache, and says whether it
+ * is stale. The page's own time comes from a cached render, which can be old while the data isn't
+ * (a rarely visited page keeps the time of its last render), so the banner asks this first.
+ */
+export async function confirmStale(fetchImpl: typeof fetch, nowMs: number, hours: number): Promise<BannerState> {
+  let body: unknown;
+  try {
+    const response = await fetchImpl("/api/health", { cache: "no-store" });
+    body = await response.json();
+  } catch {
+    return { kind: "unconfirmed" };
+  }
+  const at = body && typeof body === "object" ? (body as { last_update?: unknown }).last_update : null;
+  if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return { kind: "unconfirmed" };
+  return isStale(at, nowMs, hours) ? { kind: "stale", at } : { kind: "fresh", at };
+}

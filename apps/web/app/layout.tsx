@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { ReportForm } from "@/components/ReportForm";
 import { StaleBanner } from "@/components/StaleBanner";
-import { stampTime } from "@/lib/format";
 import { staleAfterHours } from "@/lib/sync-status";
 import { lastSynced } from "@/lib/votes";
 import "./globals.css";
@@ -52,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Nav />
           </div>
         </header>
-        {synced && <StaleBanner at={synced} when={stampTime(synced)} hours={staleAfterHours()} />}
+        {synced && <StaleBanner at={synced} hours={staleAfterHours()} />}
         <main className="wrap">{children}</main>
         <footer>
           <div className="wrap">

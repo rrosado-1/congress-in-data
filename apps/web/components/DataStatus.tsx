@@ -71,7 +71,8 @@ export async function DataStatus() {
       )}
       <p className="note" style={{ marginTop: 10, maxWidth: "68ch" }}>
         A partial run stopped early, usually at its request budget, and the next run picks up where it left off. Pages show a
-        notice when nothing has been updated for {hours} hours. The same status, as JSON: <a href="/api/health">/api/health</a>.
+        notice when no job has finished successfully for {hours} hours. The JSON status at <a href="/api/health">/api/health</a>{" "}
+        is stricter: it reports a problem when the incremental job hasn&apos;t succeeded for {hours} hours, even if another job has.
       </p>
     </section>
   );

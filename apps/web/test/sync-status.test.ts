@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { StaleBanner } from "../components/StaleBanner";
-import { healthReport, isStale, lastUpdate, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
+import { confirmStale, healthReport, isStale, lastUpdate, staleAfterHours, type JobStatus, type RunRow } from "../lib/sync-status";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 const run = (id: number, status: string, started_at: string, finished_at: string | null): RunRow => ({ id, status, started_at, finished_at });
@@ -75,7 +75,43 @@ describe("StaleBanner on the server", () => {
   // whether the data is stale or fresh: nothing. The browser decides after hydration.
   it("renders nothing, even for data a week old", () => {
     for (const at of [hoursAgo(1), hoursAgo(24 * 7)]) {
-      expect(renderToString(createElement(StaleBanner, { at, when: "Nov 25, 2026, 7:00 AM ET", hours: 6 }))).toBe("");
+      expect(renderToString(createElement(StaleBanner, { at, hours: 6 }))).toBe("");
     }
+  });
+});
+
+describe("confirmStale", () => {
+  // The page's own time can be a week old in a cached render while the data is fresh: the banner
+  // asks /api/health, uncached, before it shows.
+  const answering = (body: unknown, status = 200) => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push([url, init]);
+      return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, calls };
+  };
+
+  it("finds the data fresh when the page's time is stale but the current one isn't", async () => {
+    const pageTime = hoursAgo(24 * 7);
+    expect(isStale(pageTime, NOW, 6)).toBe(true);
+    const { fetchImpl, calls } = answering({ ok: true, last_update: hoursAgo(0.5) });
+    expect(await confirmStale(fetchImpl, NOW, 6)).toEqual({ kind: "fresh", at: hoursAgo(0.5) });
+    expect(calls).toEqual([["/api/health", { cache: "no-store" }]]);
+  });
+
+  it("confirms stale data with the current time, from a 503 too", async () => {
+    const { fetchImpl } = answering({ ok: false, reason: "no_recent_incremental", last_update: hoursAgo(9) }, 503);
+    expect(await confirmStale(fetchImpl, NOW, 6)).toEqual({ kind: "stale", at: hoursAgo(9) });
+  });
+
+  it("is unconfirmed when the check fails or carries no time", async () => {
+    const failing = (async () => {
+      throw new TypeError("network");
+    }) as unknown as typeof fetch;
+    expect(await confirmStale(failing, NOW, 6)).toEqual({ kind: "unconfirmed" });
+    expect(await confirmStale(answering("<html>", 502).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
+    expect(await confirmStale(answering({ ok: false, reason: "database_unavailable", last_update: null }, 503).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
+    expect(await confirmStale(answering({ last_update: "not a date" }).fetchImpl, NOW, 6)).toEqual({ kind: "unconfirmed" });
   });
 });
