@@ -15,22 +15,25 @@ import type { VoteRow } from "./votes";
 
 /** Rows a request asks for: the API's max rows. */
 export const READ_PAGE_SIZE = 1000;
-/** Pages read at most, far above any Congress (about 560 members). */
+/** Pages read at most by default, far above any Congress (about 560 members). */
 const MAX_PAGES = 20;
 
 type Db = NonNullable<ReturnType<typeof getSupabase>>;
-type Page<T> = PromiseLike<{ data: T[] | null; error: PostgrestError | null; count?: number | null }>;
+export type Page<T> = PromiseLike<{ data: T[] | null; error: PostgrestError | null; count?: number | null }>;
 
 /**
  * Every row of a read. `page(from, to)` must order by a unique key, so pages don't overlap, and
  * should ask for { count: "exact" }: pages are read until the rows add up to that count (or a page
  * comes back empty), so a server that returns fewer rows a request than asked (its max rows) can't
  * cut the list short. Without a count, a page shorter than asked for is taken as the last.
- * `capped` is true if MAX_PAGES pages didn't reach the end.
+ * `capped` is true if `maxPages` pages (default MAX_PAGES) didn't reach the end.
  */
-export async function readAll<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: PostgrestError | null; capped: boolean }> {
+export async function readAll<T>(
+  page: (from: number, to: number) => Page<T>,
+  maxPages: number = MAX_PAGES,
+): Promise<{ data: T[]; error: PostgrestError | null; capped: boolean }> {
   const rows: T[] = [];
-  for (let i = 0; i < MAX_PAGES; i++) {
+  for (let i = 0; i < maxPages; i++) {
     const { data, error, count } = await page(rows.length, rows.length + READ_PAGE_SIZE - 1);
     if (error) return { data: rows, error, capped: false };
     const got = data ?? [];
