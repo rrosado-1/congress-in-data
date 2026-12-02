@@ -26,8 +26,8 @@ packages/sync/            Sync job (run by GitHub Actions)
   test/rollover.test.ts   The January 2027 changeover, rehearsed day by day with a fake clock
   test/fixtures/congress-gov/bills/  Synthetic bill responses (see its README)
 supabase/migrations/      Database schema (SQL, applied in filename order)
-supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger, Speaker elections, backfill resume, bills)
-supabase/checks/          Data checks to run by hand on the live database (bills.sql after the bill backfill)
+supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger, Speaker elections, backfill resume, bills, activity feed, party statistics)
+supabase/checks/          Data checks to run by hand on the live database (bills.sql after the bill backfill, party_stats.sql once the party statistics are filled)
 .github/workflows/        CI, sync schedules, migrations
 ```
 
@@ -221,6 +221,17 @@ The home page (`/`) reads `activity_feed`, a materialized view (`supabase/migrat
 After any run whose cache tags show stored votes or bills changed, and after every nightly run, the sync calls `refresh_activity_feed()` (concurrent, except the first refresh of a view that was never filled) and then sends the `feed` tag. A failed refresh doesn't fail the run: the site keeps the previous feed, the log says so, and the run's `sync_runs.summary.activity_feed` is `{ "refreshed": false, "error": ... }`. Count them with `select count(*) from sync_runs where summary -> 'activity_feed' ->> 'refreshed' = 'false'`; refresh by hand with `select * from refresh_activity_feed()`. A Congress's feed is about 5,000 rows and 2 MB.
 
 Materialized views can't have row-level security, so the view itself leaves out unpublished votes and holds only public columns; visitors may select from it and nothing else. Supabase's database linter lists it as a materialized view exposed to the API, which is intended.
+
+### Party statistics
+
+Four materialized views (`supabase/migrations/20261209000000_party_stats.sql`) hold the figures the party and member pages show. They count published roll calls only, never Speaker elections, and group members by `member_votes.caucus_at_vote` (an independent counts with the party they caucus with; one with no caucus on record is their own group and gets no unity score). Every row carries `nomination`, so pages can leave nomination votes out by default and add them back.
+
+- `vote_party_sides`: one row per roll call with each party's yea, nay, present and not-voting counts, each party's side (the one more of its members chose; none on a tie), and `alignment`: `party_unity` (the sides are opposite), `bipartisan` (the same) or `neither` (a party has no side).
+- `member_unity`: per member, chamber, Congress, caucus and nomination flag, their yeas and nays with and against their party's side on party unity votes; present and not voting on those votes are counted apart. A member who changed caucus has a row for each.
+- `party_defections`: each yea or nay against the member's own party's side on a party unity vote.
+- `member_missed_votes`: per member, chamber and Congress, the roll calls the record lists them on and how many they didn't vote in. `coverage` is `every_roll_call` for nearly everyone, `some_roll_calls` for delegates and the Resident Commissioner (listed only on the roll calls they may vote in; known by their seat in `terms`, DC, PR, GU, VI, AS or MP, as `delegate_seat`), and `only_when_voting` for the Speaker, whom the House record lists only when voting, so there is no missed-vote rate to show. The Speaker is found from the record, not by name: a member of a state's seat left off some roll calls in their span and never listed as Not Voting. Roll calls are put in order by time, then session and roll number (`vote_party_sides.roll_order`), since two can share a minute.
+
+`party_vote_summary` and `party_unity_totals` are plain views over them for the parties page. After any run whose cache tags show stored votes changed, and after every nightly run, the sync calls `refresh_party_stats()` (all four views in one transaction, concurrent except the first refresh of a view that was never filled) and then sends the `party-stats` tag. A failed refresh is handled like the feed's: the site keeps the previous figures and the run's `sync_runs.summary.party_stats` is `{ "refreshed": false, "error": ... }`. Refresh by hand with `select * from refresh_party_stats()`. The views take under 3 MB a Congress; `supabase/checks/party_stats.sql` has data checks to run by hand once they're filled. Visitors may select from them and nothing else.
 
 ## Things to know
 

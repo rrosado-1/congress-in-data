@@ -16,6 +16,7 @@ import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
 import { MAX_BILL_TAGS } from "./bills/ingest.js";
 import { recomputeBillStatuses } from "./bills/status-run.js";
 import { refreshFeedForRun } from "./feed.js";
+import { refreshPartyStatsForRun } from "./party-stats.js";
 import { runOutcome } from "./outcome.js";
 import { finishRun, saveRunCursor, startRun, type JobName } from "./sync-runs.js";
 import { runBackfill } from "./jobs/backfill.js";
@@ -118,9 +119,14 @@ async function main(argv: string[]): Promise<number> {
     }
     const { status, stopReason, error } = runOutcome({ thrown, budgetRemaining: ctx.budget.remaining, fetchFailures: ctx.fetchFailures });
 
-    // The home page's feed, after any run that changed votes or bills (and every nightly run, which
-    // retries a refresh that failed). A failed refresh is logged and recorded, never the run's failure.
-    for (const tag of await refreshFeedForRun(sql, { changedTags: ctx.changedTags, force: job === "nightly", summary: ctx.summary })) {
+    // The home page's feed, after any run that changed votes or bills, and the party statistics,
+    // after any run that changed votes (both on every nightly run too, which retries a refresh that
+    // failed). A failed refresh is logged and recorded, never the run's failure.
+    const changedBeforeRefresh = [...ctx.changedTags];
+    for (const tag of await refreshFeedForRun(sql, { changedTags: changedBeforeRefresh, force: job === "nightly", summary: ctx.summary })) {
+      ctx.changedTags.add(tag);
+    }
+    for (const tag of await refreshPartyStatsForRun(sql, { changedTags: changedBeforeRefresh, force: job === "nightly", summary: ctx.summary })) {
       ctx.changedTags.add(tag);
     }
     if (guard.lastSizeBytes !== null) ctx.summary.database_size_bytes ??= guard.lastSizeBytes;
