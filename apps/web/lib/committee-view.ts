@@ -5,7 +5,8 @@
  *
  * Membership comes from congress-legislators' snapshot of today's rosters, read each night
  * (packages/sync/src/committees). A stint is one member's run on one roster: the first and last
- * day the sync saw it. A stint is running when its last_seen is the Congress's latest snapshot day.
+ * day the sync saw it. A stint is running when it was last seen on the Congress's latest snapshot
+ * day or later (the stints and the snapshot day are read and cached apart).
  */
 import { affiliationLabel, affiliationOn, parseBillId, type Affiliation, type CountGroup, type MemberRecord } from "./bill-view";
 import { sortGroups } from "./vote-math";
@@ -271,6 +272,197 @@ export function committeeLeaders(roster: readonly RosterMember[]): Leaders {
     chair: chair ? { member: chair, label: TITLE_LABELS[chair.title!] } : null,
     ranking: ranking ? { member: ranking, label: TITLE_LABELS[ranking.title!] } : null,
   };
+}
+
+/** Only the running members of each roster (the /committees list shows no former members). */
+export function runningRosters(rosters: ReadonlyMap<string, readonly RosterMember[]>): Map<string, RosterMember[]> {
+  const out = new Map<string, RosterMember[]>();
+  for (const [code, list] of rosters) {
+    const running = list.filter((m) => m.running);
+    if (running.length > 0) out.set(code, running);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// One member's seats (the member page).
+// ---------------------------------------------------------------------------
+
+/** One of a member's stints on a committee or subcommittee. */
+export interface Seat {
+  code: string;
+  /** The committee's name in the Congress, or its code in capitals when it isn't listed. */
+  name: string;
+  chamber: CommitteeChamber | null;
+  /** Whether the code is listed in the Congress (and so has a page to link to). */
+  listed: boolean;
+  /** For a subcommittee, its committee; null for a full committee. */
+  parent: { code: string; name: string; listed: boolean } | null;
+  side: Side | null;
+  rank: number | null;
+  title: CommitteeTitle | null;
+  firstSeen: string;
+  lastSeen: string;
+  running: boolean;
+  /** For a running stint that began after the first snapshot, the day it was first seen; else null. */
+  since: string | null;
+}
+
+/** A committee and the member's subcommittees of it. */
+export interface SeatGroup {
+  code: string;
+  name: string;
+  chamber: CommitteeChamber | null;
+  listed: boolean;
+  /** Their running seat on the committee itself; null when they sit only on subcommittees of it. */
+  seat: Seat | null;
+  /** Their running seats on its subcommittees. */
+  subcommittees: Seat[];
+}
+
+export interface MemberSeats {
+  /** Committees they sit on now (or whose subcommittees they sit on), House or Senate first, then joint. */
+  current: SeatGroup[];
+  /** Stints that ended this Congress, most recently seen first. */
+  former: Seat[];
+}
+
+const CHAMBER_ORDER: Record<CommitteeChamber, number> = { house: 0, senate: 0, joint: 1 };
+
+/** Leaders first (chair, co-chair, ranking member, vice chair), then members, then ex officio seats. */
+function seatOrder(title: CommitteeTitle | null | undefined): number {
+  if (title === undefined) return 6;
+  return title ? TITLE_ORDER[title] : 4;
+}
+
+/**
+ * A member's stints in one Congress as the member page lists them: running seats by committee, each
+ * subcommittee under its committee (the parent comes from the sources, as the code doesn't always
+ * say it, and a member can sit on a subcommittee without its committee: hlqj00), then the stints
+ * that ended. `asOf` is the Congress's latest snapshot day (a stint last seen then, or later, is
+ * running), `firstLoad` its first.
+ */
+export function memberSeats(
+  stints: readonly StintRow[],
+  committees: readonly CommitteeCongressRow[],
+  asOf: string | null,
+  firstLoad: string | null,
+): MemberSeats {
+  const byCode = new Map(committees.map((c) => [c.code.toLowerCase(), c]));
+  const describe = (code: string) => {
+    const c = byCode.get(code);
+    return { code, name: c?.name ?? code.toUpperCase(), listed: !!c };
+  };
+  const seats: Seat[] = stints.map((s) => {
+    const code = s.committee_code.toLowerCase();
+    const c = byCode.get(code);
+    const parentCode = c?.parent_code && c.parent_code.toLowerCase() !== code ? c.parent_code.toLowerCase() : null;
+    const running = asOf !== null && s.last_seen >= asOf;
+    return {
+      ...describe(code),
+      chamber: c?.chamber ?? null,
+      parent: parentCode ? describe(parentCode) : null,
+      side: s.side === "majority" || s.side === "minority" ? s.side : null,
+      rank: typeof s.rank === "number" && s.rank > 0 ? s.rank : null,
+      title: normalizeTitle(s.title),
+      firstSeen: s.first_seen,
+      lastSeen: s.last_seen,
+      running,
+      since: running && firstLoad !== null && s.first_seen > firstLoad ? s.first_seen : null,
+    };
+  });
+  const bySeat = (a: Seat, b: Seat) => seatOrder(a.title) - seatOrder(b.title) || a.name.localeCompare(b.name) || a.code.localeCompare(b.code);
+
+  // One running seat a code: the latest begun, should the sync ever have kept two.
+  const running = new Map<string, Seat>();
+  for (const s of seats) if (s.running && (!running.has(s.code) || s.firstSeen > running.get(s.code)!.firstSeen)) running.set(s.code, s);
+
+  const groups = new Map<string, SeatGroup>();
+  const group = (code: string): SeatGroup => {
+    let g = groups.get(code);
+    if (!g) {
+      const c = byCode.get(code);
+      g = { ...describe(code), chamber: c?.chamber ?? null, seat: null, subcommittees: [] };
+      groups.set(code, g);
+    }
+    return g;
+  };
+  for (const s of running.values()) {
+    if (s.parent) group(s.parent.code).subcommittees.push(s);
+    else group(s.code).seat = s;
+  }
+  const current = [...groups.values()];
+  for (const g of current) g.subcommittees.sort(bySeat);
+  current.sort(
+    (a, b) =>
+      (a.chamber ? CHAMBER_ORDER[a.chamber] : 2) - (b.chamber ? CHAMBER_ORDER[b.chamber] : 2) ||
+      seatOrder(a.seat ? a.seat.title : undefined) - seatOrder(b.seat ? b.seat.title : undefined) ||
+      a.name.localeCompare(b.name) ||
+      a.code.localeCompare(b.code),
+  );
+  const kept = new Set(running.values());
+  const former = seats
+    .filter((s) => !kept.has(s))
+    .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.name.localeCompare(b.name) || b.firstSeen.localeCompare(a.firstSeen));
+  return { current, former };
+}
+
+/**
+ * A seat in words: "Chair, majority side", "Majority side, rank 3", "Ex officio, minority side". On a
+ * joint committee each chamber's members are ranked apart, so the rank says which chamber's. A
+ * leader's rank 1 adds nothing to the title and is left out; an ex officio seat's rank is the
+ * roster's order, not seniority, and is left out too.
+ */
+export function seatText(seat: Pick<Seat, "side" | "rank" | "title" | "chamber">, memberChamber: "house" | "senate" | null = null): string {
+  const parts: string[] = [];
+  if (seat.title === "ex_officio") parts.push("Ex officio");
+  else if (seat.title) parts.push(TITLE_LABELS[seat.title]);
+  if (seat.side) parts.push(`${parts.length ? seat.side : seat.side === "majority" ? "Majority" : "Minority"} side`);
+  if (seat.rank !== null && seat.title !== "ex_officio" && !(seat.title && seat.rank === 1)) {
+    const where = seat.chamber === "joint" && memberChamber ? ` among ${memberChamber === "senate" ? "senators" : "House members"}` : "";
+    parts.push(`rank ${seat.rank}${where}`);
+  }
+  return parts.join(", ") || "No side or rank listed";
+}
+
+/** A term as the member page has it. */
+export interface SeatTerm {
+  chamber: string;
+  start_date: string;
+  end_date: string | null;
+}
+
+/** Why a member has no seat on record in a Congress whose rosters are published. */
+export type NoSeats =
+  /** No term in the Congress. */
+  | { kind: "not_in_congress" }
+  /** Their time in the Congress ended before the first roster, so their seats aren't known. */
+  | { kind: "left_before_records"; chamber: string; ended: string }
+  /** They took office during the Congress (a new member is listed once a roster names them). */
+  | { kind: "new_member"; chamber: string; started: string }
+  /** In the Congress throughout and on no roster: the Speaker, some party leaders. */
+  | { kind: "none"; chamber: string };
+
+/**
+ * Why a member with no stints in the Congress has none. `firstLoad` is the Congress's first roster
+ * snapshot. A term counts for the Congress when it overlaps January 3 to January 3 two years on.
+ */
+export function noSeatsReason(terms: readonly SeatTerm[], congress: number, firstLoad: string | null): NoSeats {
+  const year = 1789 + (congress - 1) * 2;
+  const start = `${year}-01-03`;
+  const end = `${year + 2}-01-03`;
+  const inCongress = terms
+    .filter((t) => t.start_date < end && (t.end_date === null || t.end_date > start))
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const last = inCongress[0];
+  if (!last) return { kind: "not_in_congress" };
+  if (firstLoad && last.end_date !== null && last.end_date < end && last.end_date <= firstLoad) {
+    return { kind: "left_before_records", chamber: last.chamber, ended: last.end_date };
+  }
+  // A term that began after the Congress did, with no earlier one in it running into it.
+  const began = inCongress.reduce((d, t) => (t.start_date < d ? t.start_date : d), last.start_date);
+  if (began > start) return { kind: "new_member", chamber: last.chamber, started: last.start_date };
+  return { kind: "none", chamber: last.chamber };
 }
 
 // ---------------------------------------------------------------------------

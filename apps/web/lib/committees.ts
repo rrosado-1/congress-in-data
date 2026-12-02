@@ -2,8 +2,9 @@
  * Reads for the committee pages, from the tables PR 12's migration adds
  * (supabase/migrations/20261210000000_committees.sql). Cached by Next.js under the tags the sync
  * revalidates (packages/sync/src/committees/run.ts): "committees" whenever the night's committee
- * write changed anything, "committee:{code}" for each committee whose roster changed. Member records
- * are read under "members", bill counts and bill lists under "bills".
+ * write changed anything or wrote a roster snapshot, "committee:{code}" for each committee whose
+ * roster changed, "member:{id}" for each member whose assignments changed. Member records are read
+ * under "members", bill counts and bill lists under "bills".
  *
  * Until the migration is applied, or before the first nightly load, the reads return
  * { state: "not_ready" } instead of failing the page. Every read that could pass the API's 1,000
@@ -75,22 +76,23 @@ async function snapshots(db: Db, congress: number): Promise<Snapshots> {
 }
 
 /**
- * The Congress's stints on these committees (all of them with no codes), every page, as of the
- * snapshot day: `runningOn` keeps only the stints running then, `asOf` all that had begun by then.
- * Either puts the day in the request's address, so its cache entry is the snapshot day's: the
- * snapshot read and this one are cached apart, and a stints entry cached under another day would
- * mark the whole roster as having left (or miss a night's joins).
+ * The Congress's stints that had begun by the snapshot day `asOf`, every page: on these committees
+ * (`codes`), of one member (`bioguide`), or all of them. A stint last seen on that day or later is
+ * running (rosterMembers, memberSeats). The day is in the request's address, so its cache entry is
+ * the snapshot day's: the snapshot read and this one are cached apart, and a stints entry cached
+ * under an older day would mark the whole roster as having left (or miss a night's joins).
  */
 async function stintsFor(
   db: Db,
   congress: number,
-  codes: string[] | null,
-  day: { runningOn: string } | { asOf: string },
+  which: { codes?: string[]; bioguide?: string },
+  asOf: string,
 ): Promise<{ rows: StintRow[]; capped: boolean }> {
   const r = await readAll<StintRow>((from, to) => {
     let q = db.from("committee_members").select(STINT_COLUMNS, { count: "exact" }).eq("congress", congress);
-    if (codes) q = q.in("committee_code", codes);
-    q = "runningOn" in day ? q.eq("last_seen", day.runningOn) : q.lte("first_seen", day.asOf);
+    if (which.codes) q = q.in("committee_code", which.codes);
+    if (which.bioguide) q = q.eq("bioguide_id", which.bioguide);
+    q = q.lte("first_seen", asOf);
     return q.order("committee_code").order("bioguide_id").order("first_seen").range(from, to) as unknown as Page<StintRow>;
   });
   check(r, "committee members");
@@ -144,6 +146,15 @@ async function countsFor(congress: number, codes: string[] | null, withUnstaged:
   return { counts: new Map(r.data.map((c) => [c.committee_code.toLowerCase(), c])), unstaged, capped: r.capped || !!u?.capped };
 }
 
+/** Every committee and subcommittee of the Congress (committee_congresses), every page. */
+async function congressCommittees(db: Db, congress: number): Promise<{ data: CommitteeCongressRow[]; capped: boolean }> {
+  const r = await readAll<CommitteeCongressRow>((from, to) =>
+    db.from("committee_congresses").select(CONGRESS_COLUMNS, { count: "exact" }).eq("congress", congress).order("code").range(from, to) as unknown as Page<CommitteeCongressRow>,
+  );
+  check(r, "committees");
+  return r;
+}
+
 // ---------------------------------------------------------------------------
 // /committees
 // ---------------------------------------------------------------------------
@@ -153,7 +164,7 @@ export type CommitteeList =
       state: "ok";
       /** The Congress's committees and subcommittees (none until its first nightly load). */
       committees: CommitteeCongressRow[];
-      /** The running stints, at the latest snapshot. */
+      /** The stints begun by the latest snapshot; those last seen then (or later) are running. */
       stints: StintRow[];
       members: Map<string, RosterMemberRecord>;
       snapshots: Snapshots;
@@ -167,15 +178,9 @@ export async function listCommittees(congress: number): Promise<CommitteeList | 
   const db = getSupabase([COMMITTEES_TAG]);
   if (!db) return null;
   try {
-    const [committees, snaps] = await Promise.all([
-      readAll<CommitteeCongressRow>((from, to) =>
-        db.from("committee_congresses").select(CONGRESS_COLUMNS, { count: "exact" }).eq("congress", congress).order("code").range(from, to) as unknown as Page<CommitteeCongressRow>,
-      ),
-      snapshots(db, congress),
-    ]);
-    check(committees, "committees");
+    const [committees, snaps] = await Promise.all([congressCommittees(db, congress), snapshots(db, congress)]);
     const [stints, counts] = await Promise.all([
-      snaps.latest ? stintsFor(db, congress, null, { runningOn: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
+      snaps.latest ? stintsFor(db, congress, {}, snaps.latest) : Promise.resolve({ rows: [], capped: false }),
       countsFor(congress, null, false),
     ]);
     const members = await rosterRecords(stints.rows.map((s) => s.bioguide_id));
@@ -261,7 +266,7 @@ export async function getCommittee(code: string, congress: number): Promise<Comm
       parentCode && parentCode !== code
         ? db.from("committee_congresses").select(CONGRESS_COLUMNS).eq("congress", congress).eq("code", parentCode).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
-      here && snaps.latest ? stintsFor(db, congress, codes, { asOf: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
+      here && snaps.latest ? stintsFor(db, congress, { codes }, snaps.latest) : Promise.resolve({ rows: [], capped: false }),
       here ? countsFor(congress, codes, true) : Promise.resolve({ counts: null, unstaged: null, capped: false }),
     ]);
     const parentRow = check(parent, `committee ${code} parent`) as CommitteeCongressRow | null;
@@ -331,4 +336,39 @@ export async function getCommitteeBills(code: string, congress: number, filter: 
     for (const b of (data ?? []) as unknown as BillListRow[]) bills.set(b.id, b);
   }
   return { state: "ok", total: all.length, bills: slice.map((b) => ({ ...b, bill: bills.get(b.billId) ?? null })), capped: rows.capped };
+}
+
+// ---------------------------------------------------------------------------
+// The member page's committees.
+// ---------------------------------------------------------------------------
+
+export type MemberCommittees =
+  | {
+      state: "ok";
+      /** The Congress's committees and subcommittees, for names and parents (none before its first load). */
+      committees: CommitteeCongressRow[];
+      /** The member's stints this Congress begun by the latest snapshot; none before the first roster. */
+      stints: StintRow[];
+      snapshots: Snapshots;
+      capped: boolean;
+    }
+  | { state: "not_ready" };
+
+/**
+ * A member's committee and subcommittee stints in the Congress, with the Congress's committees.
+ * Cached under "committees" (sent whenever a roster snapshot is written) and "member:{id}" (sent
+ * when their assignments change); the stints read carries the snapshot day, as on the committee
+ * pages.
+ */
+export async function getMemberCommittees(bioguide: string, congress: number): Promise<MemberCommittees | null> {
+  const db = getSupabase([COMMITTEES_TAG, `member:${bioguide}`]);
+  if (!db) return null;
+  try {
+    const [committees, snaps] = await Promise.all([congressCommittees(db, congress), snapshots(db, congress)]);
+    const stints = snaps.latest ? await stintsFor(db, congress, { bioguide }, snaps.latest) : { rows: [], capped: false };
+    return { state: "ok", committees: committees.data, stints: stints.rows, snapshots: snaps, capped: committees.capped || stints.capped };
+  } catch (e) {
+    if (e instanceof NotReady) return { state: "not_ready" };
+    throw e;
+  }
 }

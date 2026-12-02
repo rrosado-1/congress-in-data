@@ -12,6 +12,7 @@ import {
   committeeTree,
   partySplit,
   rostersByCode,
+  runningRosters,
   type BillCounts,
   type CommitteeCongressRow,
   type RosterMember,
@@ -79,7 +80,8 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
   }
 
   const { snapshots, counts } = list;
-  const rosters = rostersByCode(list.stints, list.members, snapshots.latest, snapshots.first);
+  // The stints read holds every stint begun by the snapshot day; the list shows the running ones.
+  const rosters = runningRosters(rostersByCode(list.stints, list.members, snapshots.latest, snapshots.first));
   const tree = committeeTree(list.committees);
   const independent = list.stints.length > 0 && [...rosters.values()].some((r) => r.some((m) => m.affiliation && m.affiliation.party !== m.affiliation.caucus));
   const href = (code: string) => committeeHref(code, { congress }, latest);

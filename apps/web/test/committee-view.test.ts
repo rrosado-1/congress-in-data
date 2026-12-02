@@ -15,6 +15,8 @@ import {
   congressGovCommitteeUrl,
   isActivityFilter,
   isFullCommittee,
+  memberSeats,
+  noSeatsReason,
   normalizeTitle,
   parseCommitteeCode,
   partySplit,
@@ -22,10 +24,13 @@ import {
   rosterMembers,
   rostersByCode,
   rosterSides,
+  runningRosters,
+  seatText,
   sumCounts,
   titleLabel,
   type BillCounts,
   type CommitteeActivity,
+  type CommitteeCongressRow,
   type RosterMemberRecord,
   type StintRow,
 } from "../lib/committee-view";
@@ -441,6 +446,159 @@ describe("bill page committee names", () => {
       ["hlqj00", "Select Subcommittee", "hsju00"],
       ["hsju08", null, "hsju00"],
     ]);
+  });
+});
+
+/**
+ * The Congress's committees as committee_congresses holds them, from congress-legislators'
+ * committees file (the probe's): the sync's codes (two House select bodies are coded hl), the
+ * parent from the nesting.
+ */
+const COMMITTEES_FILE = JSON.parse(
+  readFileSync(new URL("../../../packages/sync/test/fixtures/committees/congress-legislators-committees-current.json", import.meta.url), "utf8"),
+) as { type: "house" | "senate" | "joint"; name: string; thomas_id: string; subcommittees?: { name: string; thomas_id: string }[] }[];
+const HL: Record<string, string> = { HSZS: "HLZS", HSQJ: "HLQJ" };
+const CONGRESS_ROWS: CommitteeCongressRow[] = COMMITTEES_FILE.flatMap((c) => {
+  const top = (HL[c.thomas_id] ?? c.thomas_id).toLowerCase();
+  const code = `${top}00`;
+  return [
+    { congress: 119, code, chamber: c.type, name: c.name, type: "Standing", parent_code: null },
+    ...(c.subcommittees ?? []).map((sc) => ({ congress: 119, code: `${top}${sc.thomas_id}`, chamber: c.type, name: sc.name, type: "Subcommittee", parent_code: code })),
+  ];
+});
+
+/** One member's stints, from every roster that names them. */
+function memberStints(bioguide: string, firstSeen = FIRST, lastSeen = FIRST): StintRow[] {
+  return stintsFor(Object.keys(MEMBERSHIP).filter((k) => MEMBERSHIP[k]!.some((e) => e.bioguide === bioguide))).filter((s) => s.bioguide_id === bioguide)
+    .map((s) => ({ ...s, committee_code: s.committee_code.replace(/^hszs/, "hlzs").replace(/^hsqj/, "hlqj"), first_seen: firstSeen, last_seen: lastSeen }));
+}
+
+describe("a member's seats", () => {
+  it("groups subcommittees under their committee, leaders first and ex officio seats last", () => {
+    // Wicker: chairs Armed Services and sits ex officio on its seven subcommittees; co-chairs the
+    // Helsinki Commission (joint); ex officio on Intelligence.
+    const seats = memberSeats(memberStints("W000437"), CONGRESS_ROWS, FIRST, FIRST);
+    expect(seats.former).toEqual([]);
+    expect(seats.current.map((g) => [g.code, g.seat?.title ?? null])).toEqual([
+      ["ssas00", "chair"],
+      ["sscm00", null],
+      ["ssev00", null],
+      ["ssra00", null],
+      ["slin00", "ex_officio"],
+      ["jcse00", "co_chair"],
+    ]);
+    const armed = seats.current[0]!;
+    expect(armed.subcommittees).toHaveLength(7);
+    expect(armed.subcommittees.every((s) => s.title === "ex_officio" && s.parent?.code === "ssas00")).toBe(true);
+    // Within a committee, by name.
+    const names = armed.subcommittees.map((s) => s.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect(seats.current.find((g) => g.code === "sscm00")!.subcommittees.map((s) => s.code)).toEqual(["sscm36", "sscm38", "sscm34"].sort((a, b) =>
+      CONGRESS_ROWS.find((r) => r.code === a)!.name.localeCompare(CONGRESS_ROWS.find((r) => r.code === b)!.name),
+    ));
+  });
+
+  it("puts a subcommittee seat under its committee even without a seat on the committee (hlqj00 under hsju00)", () => {
+    const stints: StintRow[] = [
+      { committee_code: "hlqj00", bioguide_id: "L000583", side: "majority", rank: 2, title: null, first_seen: FIRST, last_seen: FIRST },
+      { committee_code: "hsii00", bioguide_id: "L000583", side: "majority", rank: 5, title: null, first_seen: FIRST, last_seen: FIRST },
+    ];
+    const rows: CommitteeCongressRow[] = [
+      { congress: 119, code: "hsju00", chamber: "house", name: "Judiciary Committee", type: "Standing", parent_code: null },
+      { congress: 119, code: "hlqj00", chamber: "house", name: "Select Subcommittee on January 6", type: "Subcommittee", parent_code: "hsju00" },
+      { congress: 119, code: "hsii00", chamber: "house", name: "Natural Resources Committee", type: "Standing", parent_code: null },
+    ];
+    const seats = memberSeats(stints, rows, FIRST, FIRST);
+    expect(seats.current.map((g) => [g.code, g.seat ? "seat" : "none", g.subcommittees.map((s) => s.code)])).toEqual([
+      ["hsii00", "seat", []],
+      ["hsju00", "none", ["hlqj00"]],
+    ]);
+  });
+
+  it("lists ended stints apart, newest first, and a rejoined committee once among the current", () => {
+    const later = "2026-12-20";
+    const stints: StintRow[] = [
+      { committee_code: "hsba00", bioguide_id: "K000397", side: "majority", rank: 17, title: null, first_seen: FIRST, last_seen: later },
+      { committee_code: "hsba10", bioguide_id: "K000397", side: "majority", rank: 7, title: null, first_seen: FIRST, last_seen: "2026-12-05" },
+      { committee_code: "hsfa05", bioguide_id: "K000397", side: "majority", rank: 1, title: "chair", first_seen: FIRST, last_seen: "2026-12-10" },
+      { committee_code: "hsfa05", bioguide_id: "K000397", side: "majority", rank: 2, title: null, first_seen: "2026-12-15", last_seen: later },
+      { committee_code: "hsfa00", bioguide_id: "K000397", side: "majority", rank: 10, title: null, first_seen: FIRST, last_seen: later },
+    ];
+    const seats = memberSeats(stints, CONGRESS_ROWS, later, FIRST);
+    expect(seats.current.map((g) => g.code)).toEqual(["hsba00", "hsfa00"].sort((a, b) =>
+      CONGRESS_ROWS.find((r) => r.code === a)!.name.localeCompare(CONGRESS_ROWS.find((r) => r.code === b)!.name),
+    ));
+    const fa = seats.current.find((g) => g.code === "hsfa00")!;
+    expect(fa.subcommittees.map((s) => [s.code, s.rank, s.since])).toEqual([["hsfa05", 2, "2026-12-15"]]);
+    expect(seats.current.find((g) => g.code === "hsba00")!.subcommittees).toEqual([]);
+    expect(seats.former.map((s) => [s.code, s.lastSeen, s.parent?.code])).toEqual([
+      ["hsfa05", "2026-12-10", "hsfa00"],
+      ["hsba10", "2026-12-05", "hsba00"],
+    ]);
+  });
+
+  it("counts stints seen after the snapshot day as running (a newer stints read than snapshot read)", () => {
+    // The snapshot read is cached at Dec 2; the stints read, a night newer, has last_seen Dec 3.
+    const newer = memberSeats(memberStints("K000383", FIRST, "2026-12-03"), CONGRESS_ROWS, FIRST, FIRST);
+    expect(newer.former).toEqual([]);
+    expect(newer.current.map((g) => g.code).sort()).toEqual(["slin00", "ssas00", "sseg00", "ssva00"]);
+    // A stints read older than the snapshot day can't be served (the day is in its address); if it
+    // were, every seat would read as ended.
+    const older = memberSeats(memberStints("K000383", FIRST, FIRST), CONGRESS_ROWS, "2026-12-03", FIRST);
+    expect(older.current).toEqual([]);
+    expect(older.former).toHaveLength(10);
+  });
+
+  it("knows none before the first roster", () => {
+    expect(memberSeats(memberStints("K000383"), CONGRESS_ROWS, null, null)).toEqual({ current: [], former: expect.any(Array) });
+  });
+
+  it("names a code the Congress doesn't list by its code", () => {
+    const seats = memberSeats([{ committee_code: "hszz00", bioguide_id: "X", side: null, rank: null, title: null, first_seen: FIRST, last_seen: FIRST }], [], FIRST, FIRST);
+    expect(seats.current[0]).toMatchObject({ code: "hszz00", name: "HSZZ00", listed: false, chamber: null });
+  });
+});
+
+describe("a seat in words", () => {
+  it("gives the title, side and rank, leaving out a leader's rank 1 and an ex officio seat's rank", () => {
+    expect(seatText({ side: "majority", rank: 1, title: "chair", chamber: "senate" })).toBe("Chair, majority side");
+    expect(seatText({ side: "minority", rank: 1, title: "ranking_member", chamber: "senate" })).toBe("Ranking Member, minority side");
+    expect(seatText({ side: "majority", rank: 3, title: null, chamber: "house" })).toBe("Majority side, rank 3");
+    expect(seatText({ side: "majority", rank: 8, title: "ex_officio", chamber: "senate" })).toBe("Ex officio, majority side");
+    expect(seatText({ side: "majority", rank: 2, title: "vice_chair", chamber: "senate" })).toBe("Vice Chair, majority side, rank 2");
+    expect(seatText({ side: null, rank: null, title: null, chamber: null })).toBe("No side or rank listed");
+  });
+
+  it("says whose rank it is on a joint committee", () => {
+    expect(seatText({ side: "majority", rank: 2, title: null, chamber: "joint" }, "house")).toBe("Majority side, rank 2 among House members");
+    expect(seatText({ side: "minority", rank: 3, title: null, chamber: "joint" }, "senate")).toBe("Minority side, rank 3 among senators");
+    expect(seatText({ side: "majority", rank: 1, title: "co_chair", chamber: "joint" }, "senate")).toBe("Co-Chair, majority side");
+  });
+});
+
+describe("why a member has no seats", () => {
+  const term = (start_date: string, end_date: string | null, chamber = "house") => ({ chamber, start_date, end_date });
+  it("tells a member not in the Congress (Gaetz left in the 118th)", () => {
+    expect(noSeatsReason([term("2023-01-03", "2024-11-13")], 119, FIRST)).toEqual({ kind: "not_in_congress" });
+  });
+  it("tells one who left before the first roster", () => {
+    expect(noSeatsReason([term("2025-01-03", "2025-03-31")], 119, FIRST)).toEqual({ kind: "left_before_records", chamber: "house", ended: "2025-03-31" });
+  });
+  it("tells a member who took office during the Congress", () => {
+    expect(noSeatsReason([term("2026-09-02", "2027-01-03")], 119, FIRST)).toEqual({ kind: "new_member", chamber: "house", started: "2026-09-02" });
+  });
+  it("tells one there throughout (the Speaker), even across a move between chambers", () => {
+    expect(noSeatsReason([term("2023-01-03", "2025-01-03"), term("2025-01-03", "2027-01-03")], 119, FIRST)).toEqual({ kind: "none", chamber: "house" });
+    expect(noSeatsReason([term("2025-01-03", "2025-06-01"), term("2025-06-02", null, "senate")], 119, FIRST)).toEqual({ kind: "none", chamber: "senate" });
+  });
+});
+
+describe("the list's rosters", () => {
+  it("keeps only running members, and drops a roster nobody is on now", () => {
+    const r = rostersByCode(stintsFor(["HSJU", "SLIA"]), membersFor(["HSJU", "SLIA"]), FIRST, FIRST);
+    const ended = rostersByCode(stintsFor(["SLIA"], FIRST, FIRST), membersFor(["SLIA"]), "2026-12-03", FIRST);
+    expect(runningRosters(r).get("hsju00")).toHaveLength(MEMBERSHIP.HSJU!.length);
+    expect(runningRosters(ended).size).toBe(0);
   });
 });
 
