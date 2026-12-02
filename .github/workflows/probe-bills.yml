@@ -6,6 +6,10 @@ name: Probe Congress.gov bills
 # to the database. The API key stays in the environment; saved URLs have api_key removed, and the
 # script fails before upload if the key appears in anything it saved.
 on:
+  # TEMP: run once on push so the probe can run before this file is on main. Reverted before review.
+  push:
+    branches: [claude/project-thread-rqcs7f]
+    paths: [.github/workflows/probe-bills.yml]
   workflow_dispatch:
     inputs:
       bills:
