@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isFullCommittee, isSystemCode, legislatorsIdsFor, normalizeCode, parentCodeOf, systemCodeFor, unmappedCodes } from "../src/committees/codes.js";
+import { isSystemCode, legislatorsIdsFor, normalizeCode, systemCodeFor, systemCodeForMembershipKey, unmappedCodes } from "../src/committees/codes.js";
+
+const endsIn00 = (code: string) => code.endsWith("00");
 
 /**
  * Every distinct committee code in bill_committees on Dec 2, 2026 (read from the live database,
@@ -18,7 +20,7 @@ describe("committee codes", () => {
     expect(new Set(STORED_DEC_2).size).toBe(69);
     const house = STORED_DEC_2.filter((c) => c.startsWith("h"));
     const senate = STORED_DEC_2.filter((c) => c.startsWith("s"));
-    expect([house.length, house.filter(isFullCommittee).length, senate.length, senate.filter(isFullCommittee).length]).toEqual([52, 21, 17, 14]);
+    expect([house.length, house.filter(endsIn00).length, senate.length, senate.filter(endsIn00).length]).toEqual([52, 21, 17, 14]);
   });
 
   it("maps every stored code from congress-legislators' committee and subcommittee IDs and back", () => {
@@ -54,13 +56,28 @@ describe("committee codes", () => {
     expect(legislatorsIdsFor("hsag3")).toBeNull();
   });
 
-  it("normalizes case and spaces, and finds a subcommittee's committee from its code", () => {
+  it("normalizes case and spaces", () => {
     expect(normalizeCode(" HSJU00 ")).toBe("hsju00");
     expect(normalizeCode("hsju")).toBeNull();
     expect(normalizeCode(null)).toBeNull();
-    expect(parentCodeOf("hsvr09")).toBe("hsvr00");
-    expect(parentCodeOf("hsvr00")).toBeNull();
-    expect(STORED_DEC_2.filter((c) => !isFullCommittee(c)).every((c) => STORED_DEC_2.includes(parentCodeOf(c)!))).toBe(true);
+    expect(normalizeCode(42)).toBeNull();
+  });
+
+  it("maps the two House select bodies whose Congress.gov code starts with hl, both ways", () => {
+    expect(systemCodeFor("HSZS")).toBe("hlzs00");
+    expect(systemCodeFor("HSQJ")).toBe("hlqj00");
+    expect(legislatorsIdsFor("hlzs00")).toEqual({ committeeId: "HSZS", subcommitteeId: null });
+    expect(legislatorsIdsFor("hlig09")).toEqual({ committeeId: "HLIG", subcommitteeId: "09" });
+  });
+
+  it("reads committee-membership-current.json's keys", () => {
+    expect(systemCodeForMembershipKey("HSAG")).toBe("hsag00");
+    expect(systemCodeForMembershipKey("HSAG03")).toBe("hsag03");
+    expect(systemCodeForMembershipKey("HSQJ")).toBe("hlqj00");
+    expect(systemCodeForMembershipKey("JSEC")).toBe("jsec00");
+    expect(systemCodeForMembershipKey("HSAG3")).toBeNull();
+    expect(systemCodeForMembershipKey("HSAG00")).toBeNull();
+    expect(systemCodeForMembershipKey("")).toBeNull();
   });
 
   it("lists the codes a source doesn't name", () => {

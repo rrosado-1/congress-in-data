@@ -75,8 +75,12 @@ create table if not exists committee_members (
   committee_code text not null,
   bioguide_id    text not null references members (bioguide_id) on delete cascade,
   side           text check (side in ('majority', 'minority')), -- the roster's side, not the member's party
-  rank           smallint check (rank > 0),                     -- within the side; null for ex officio members
-  title          text,                                          -- as the roster gives it, last seen (Chairman, Ranking Member, Ex Officio...)
+  rank           smallint check (rank > 0),                     -- within the side, as the roster gives it; null when it gives none
+  -- The roster's title, normalized and last seen: Chairman, Chairwoman and Chair are chair; Vice
+  -- Chairman and Vice Chair vice_chair; Cochairman co_chair; Ranking Member ranking_member; Ex
+  -- Officio ex_officio (packages/sync/src/committees/parse.ts). Null for most members, and for a
+  -- title the sync doesn't know (the run summary notes it).
+  title          text check (title in ('chair', 'vice_chair', 'co_chair', 'ranking_member', 'ex_officio')),
   first_seen     date not null,                                 -- the first snapshot that listed them
   last_seen      date not null,                                 -- the latest snapshot that listed them
   primary key (congress, committee_code, bioguide_id, first_seen),

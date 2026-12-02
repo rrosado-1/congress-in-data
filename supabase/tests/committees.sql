@@ -91,9 +91,9 @@ end $$;
 
 -- Stints: Ada on the committee twice (she left and came back), Bo on the subcommittee.
 insert into committee_members (congress, committee_code, bioguide_id, side, rank, title, first_seen, last_seen) values
-  (999, 'zzju00', 'Z000001', 'majority', 1, 'Chairman', '2031-01-20', '2031-03-01'),
+  (999, 'zzju00', 'Z000001', 'majority', 1, 'chair', '2031-01-20', '2031-03-01'),
   (999, 'zzju00', 'Z000001', 'majority', 2, null, '2031-04-10', '2031-06-30'),
-  (999, 'zzju01', 'Z000002', 'minority', null, 'Ex Officio', '2031-01-20', '2031-06-30');
+  (999, 'zzju01', 'Z000002', 'minority', null, 'ex_officio', '2031-01-20', '2031-06-30');
 insert into committee_snapshots (congress, read_on, committees, members, assignments, file_hash) values
   (999, '2031-06-30', 2, 2, 2, repeat('a', 64));
 
@@ -103,6 +103,12 @@ begin
     insert into committee_members (congress, committee_code, bioguide_id, side, first_seen, last_seen)
       values (999, 'zzju00', 'Z000002', 'both', '2031-01-20', '2031-01-20');
     raise exception 'an unknown side was accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into committee_members (congress, committee_code, bioguide_id, side, title, first_seen, last_seen)
+      values (999, 'zzju00', 'Z000002', 'minority', 'Chairman', '2031-01-20', '2031-01-20');
+    raise exception 'a title as the roster spells it was accepted';
   exception when check_violation then null;
   end;
   begin

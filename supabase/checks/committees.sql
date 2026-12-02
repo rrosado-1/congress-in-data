@@ -29,34 +29,43 @@ group by 1, 2, 4 order by 1, 2;
 
 -- 3. Names: how many came from each source, per Congress and chamber. Congress.gov should name
 --    nearly all; congress-legislators fills only codes Congress.gov's list lacks. The nightly run
---    lists the codes whose names differ between the two in sync_runs.summary.committees.
+--    lists the codes only one source has in sync_runs.summary.committees (onlyInCongressGov,
+--    onlyInLegislators).
 select congress, chamber, name_source, count(*) as committees,
        count(*) filter (where parent_code is null) as full_committees
 from committee_congresses group by 1, 2, 3 order by 1, 2, 3;
 
 -- 4. One chair and one ranking member per full committee, on the latest roster. Expect no rows,
---    except where a committee's titles differ (the Ethics and Intelligence committees, and joint
---    committees, use Vice Chair; read the titles before calling it wrong).
+--    except where a committee's titles differ. On the roster of Dec 2, 2026 (the fixture) these
+--    are: Senate Ethics, Intelligence and Indian Affairs (the minority's lead is Vice Chairman,
+--    vice_chair); the Senate narcotics caucus (a chair from each side); the joint committees on
+--    printing, taxation and the library (a majority vice chair, no ranking member); the Helsinki
+--    Commission (one co_chair). Read the titles before calling a row wrong. Committees with no
+--    roster at all aren't listed: Congress.gov lists commissions and joint committee codes that
+--    congress-legislators has no roster for (hotl00, jcpk00, jcuc00, jhje00, jjec00 on Dec 2).
 with latest as (select congress, max(read_on) as read_on from committee_snapshots group by congress
                 order by congress desc limit 1),
 running as (
   select m.* from committee_members m join latest l on l.congress = m.congress and m.last_seen = l.read_on
 )
 select cc.congress, cc.code, cc.name,
-       count(*) filter (where r.title in ('Chairman', 'Chairwoman', 'Chair')) as chairs,
-       count(*) filter (where r.title = 'Ranking Member') as ranking_members,
+       count(*) filter (where r.title = 'chair') as chairs,
+       count(*) filter (where r.title = 'ranking_member') as ranking_members,
        string_agg(distinct r.title, ', ') as titles
 from committee_congresses cc
 join latest l on l.congress = cc.congress
 left join running r on r.congress = cc.congress and r.committee_code = cc.code
 where cc.parent_code is null
 group by 1, 2, 3
-having count(*) filter (where r.title in ('Chairman', 'Chairwoman', 'Chair')) <> 1
-    or count(*) filter (where r.title = 'Ranking Member') <> 1
+having count(r.bioguide_id) > 0
+   and (count(*) filter (where r.title = 'chair') <> 1
+    or count(*) filter (where r.title = 'ranking_member') <> 1)
 order by 2;
 
 -- 5. Every senator, and every House member but the Speaker (delegates and the Resident
---    Commissioner included), is on at least one committee. Expect one row: the Speaker. Anyone
+--    Commissioner included), is on at least one committee. Expect one row: the Speaker. On the
+--    roster of Dec 2, 2026 the party leaders (Jeffries, Scalise, Clark) and Pelosi weren't on one
+--    either, nor two members sworn in shortly before (Wahab, Tedford): read the rows by hand. Anyone
 --    else is a member the roster leaves out, or one it names under an ID members doesn't hold
 --    (the nightly summary counts those: committees.unknownMembers).
 with latest as (select congress, max(read_on) as read_on from committee_snapshots group by congress

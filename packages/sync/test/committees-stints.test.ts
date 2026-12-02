@@ -23,7 +23,7 @@ describe("planStints", () => {
   });
 
   it("moves an unchanged roster's last_seen to today and reports no change", () => {
-    const roster = [row("zzju00", "A"), row("zzju00", "B", { side: "minority", title: "Ranking Member" })];
+    const roster = [row("zzju00", "A"), row("zzju00", "B", { side: "minority", title: "ranking_member" })];
     const plan = planStints({ running: roster.map((r) => stint(r, "2026-12-01", "2026-12-02")), roster, today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" });
     expect(plan.extend.map((e) => [e.bioguideId, e.firstSeen])).toEqual([["A", "2026-12-01"], ["B", "2026-12-01"]]);
     expect(plan.insert).toEqual([]);
@@ -57,7 +57,7 @@ describe("planStints", () => {
 
   it("keeps the stint through a change of rank, side or title, as last seen, and reports it", () => {
     const before = row("zzju00", "A", { rank: 2, title: null });
-    const after = row("zzju00", "A", { rank: 1, title: "Chairman" });
+    const after = row("zzju00", "A", { rank: 1, title: "chair" });
     const plan = planStints({ running: [stint(before, "2026-12-01", "2026-12-02")], roster: [after], today: "2026-12-03", openDay: "2026-12-02", previousDay: "2026-12-02" });
     expect(plan.insert).toEqual([]);
     expect(plan.extend).toEqual([{ ...after, firstSeen: "2026-12-01" }]);
@@ -123,7 +123,7 @@ describe("decideRoster: the new-Congress gate", () => {
 });
 
 describe("mergeCommittees: which name a committee gets", () => {
-  const cg = (code: string, name: string, parentCode: string | null = null): CongressGovCommittee => ({ code, chamber: "house", name, type: parentCode ? "Subcommittee" : "Standing", parentCode });
+  const cg = (code: string, name: string, parentCode: string | null = null): CongressGovCommittee => ({ code, chamber: "house", name, type: parentCode ? "Subcommittee" : "Standing", parentCode, listed: true });
   const leg = (code: string, name: string, parentCode: string | null = null): LegislatorsCommittee => ({ code, chamber: "house", name, parentCode, url: `https://example.test/${code}`, jurisdiction: null });
 
   it("prefers Congress.gov's name, falls back to congress-legislators', and lists what only one source has", () => {

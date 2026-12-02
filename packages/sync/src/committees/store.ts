@@ -8,7 +8,7 @@
  */
 import type { Queryable, Sql } from "../db.js";
 import { mergeCommittees, type CommitteeRecord, type MergedCommittees } from "./names.js";
-import type { CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "./parse.js";
+import type { CommitteeTitle, CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "./parse.js";
 import { decideRoster, dedupeRoster, planStints, type GateDecision, type RosterRow, type StintPlan, type StoredStint } from "./stints.js";
 
 export interface CommitteeWriteInput {
@@ -132,7 +132,7 @@ interface StintRow {
   bioguide_id: string;
   side: "majority" | "minority" | null;
   rank: number | null;
-  title: string | null;
+  title: CommitteeTitle | null;
   first_seen: string;
   last_seen: string;
 }

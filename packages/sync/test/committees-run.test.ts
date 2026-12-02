@@ -2,14 +2,14 @@
  * The nightly committees step end to end against a migrated Postgres (PGlite): reads through a
  * fake Congress.gov and congress-legislators, writes through the real store and migration.
  *
- * The real parsers wait for the probe's fixtures (src/committees/parse.ts), so these tests serve
- * already-parsed data and pass parsers that hand it through. Committee codes start zz (House) and
- * zs (Senate) and members are Q9000xx, all fictional.
+ * These tests serve already-parsed data and pass parsers that hand it through, so each night's
+ * sources are easy to change; test/committees-parse.test.ts runs the real parsers on the saved
+ * files. Committee codes start zz (House) and zs (Senate) and members are Q9000xx, all fictional.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { RequestBudget, RunStoppedError } from "../src/budget.js";
-import type { CommitteeParsers, CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "../src/committees/parse.js";
+import type { CommitteeParsers, CommitteeTitle, CongressGovCommittee, LegislatorsCommittee, RosterEntry } from "../src/committees/parse.js";
 import { COMMITTEES_TAG, committeeTags, MAX_COMMITTEE_TAGS, runCommittees } from "../src/committees/run.js";
 import type { JobContext } from "../src/jobs/context.js";
 import { RunGuard } from "../src/guard.js";
@@ -20,11 +20,11 @@ import { pgliteSql } from "./pglite-sql.js";
 
 /** Hands the fake's already-parsed documents through. */
 const passThrough: CommitteeParsers = {
-  legislatorsCommittees: (doc) => ({ items: (doc as { items: LegislatorsCommittee[] }).items, skipped: [] }),
-  membership: (doc) => ({ items: (doc as { items: RosterEntry[] }).items, skipped: [] }),
+  legislatorsCommittees: (doc) => ({ items: (doc as { items: LegislatorsCommittee[] }).items, skipped: [], notes: [] }),
+  membership: (doc) => ({ items: (doc as { items: RosterEntry[] }).items, skipped: [], notes: [] }),
   congressGovList: (doc) => {
     const d = doc as { items: CongressGovCommittee[]; count: number | null };
-    return { items: d.items, skipped: [], count: d.count };
+    return { items: d.items, skipped: [], notes: [], count: d.count, entries: d.items.length };
   },
 };
 
@@ -80,6 +80,7 @@ const cg = (code: string, name: string, parentCode: string | null = null, chambe
   name,
   type: parentCode ? "Subcommittee" : "Standing",
   parentCode,
+  listed: true,
 });
 const leg = (code: string, name: string, parentCode: string | null = null, chamber: "house" | "senate" | "joint" = "house"): LegislatorsCommittee => ({
   code,
@@ -89,7 +90,7 @@ const leg = (code: string, name: string, parentCode: string | null = null, chamb
   url: `https://example.test/${code}`,
   jurisdiction: parentCode ? null : `Jurisdiction of ${name}`,
 });
-const seat = (committeeCode: string, bioguideId: string, side: "majority" | "minority", rank: number | null, title: string | null = null): RosterEntry => ({
+const seat = (committeeCode: string, bioguideId: string, side: "majority" | "minority", rank: number | null, title: CommitteeTitle | null = null): RosterEntry => ({
   committeeCode,
   bioguideId,
   side,
@@ -124,11 +125,11 @@ function sources119(web: FakeSources, roster: RosterEntry[]): void {
 }
 
 const ROSTER_119 = [
-  seat("zzju00", "Q900001", "majority", 1, "Chairman"),
+  seat("zzju00", "Q900001", "majority", 1, "chair"),
   seat("zzju00", "Q900003", "majority", 2),
-  seat("zzju00", "Q900002", "minority", 1, "Ranking Member"),
-  seat("zzju01", "Q900003", "majority", 1, "Chairman"),
-  seat("zsfi00", "Q900005", "majority", 1, "Chairman"),
+  seat("zzju00", "Q900002", "minority", 1, "ranking_member"),
+  seat("zzju01", "Q900003", "majority", 1, "chair"),
+  seat("zsfi00", "Q900005", "majority", 1, "chair"),
 ];
 
 async function stints(db: PGlite, congress = 119): Promise<string[]> {
@@ -159,11 +160,11 @@ describe("the nightly committees step", () => {
     const result = await runCommittees(ctx, { parsers: passThrough });
     expect(result?.roster).toMatchObject({ written: true, gated: false, entries: 5, unknownMembers: 0, notServing: 0 });
     expect(await stints(db)).toEqual([
-      "zsfi00 Q900005 majority 1 Chairman 2026-12-03..2026-12-03",
-      "zzju00 Q900001 majority 1 Chairman 2026-12-03..2026-12-03",
-      "zzju00 Q900002 minority 1 Ranking Member 2026-12-03..2026-12-03",
+      "zsfi00 Q900005 majority 1 chair 2026-12-03..2026-12-03",
+      "zzju00 Q900001 majority 1 chair 2026-12-03..2026-12-03",
+      "zzju00 Q900002 minority 1 ranking_member 2026-12-03..2026-12-03",
       "zzju00 Q900003 majority 2 - 2026-12-03..2026-12-03",
-      "zzju01 Q900003 majority 1 Chairman 2026-12-03..2026-12-03",
+      "zzju01 Q900003 majority 1 chair 2026-12-03..2026-12-03",
     ]);
     expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5"]);
 
@@ -184,9 +185,12 @@ describe("the nightly committees step", () => {
       "committee:zsfi00", "committee:zzju00", "committee:zzju01", COMMITTEES_TAG,
       "member:Q900001", "member:Q900002", "member:Q900003", "member:Q900005",
     ]);
-    // Three list requests (joint answers 404: not listed), from the run's budget.
-    expect(ctx.summary.committees).toMatchObject({ congress: 119, today: "2026-12-03", requests: 3, notListed: ["joint"], committees: 3, changedCommittees: 3, stints: { running: 5, started: 5, ended: 0 } });
-    expect(web.requested.filter((p) => p.startsWith("/v3/committee/119/house"))).toEqual(["/v3/committee/119/house?limit=250&offset=0&format=json"]);
+    // Five list requests from the run's budget: two a chamber (a page, then an empty one), and joint's 404 (not listed).
+    expect(ctx.summary.committees).toMatchObject({ congress: 119, today: "2026-12-03", requests: 5, notListed: ["joint"], committees: 3, changedCommittees: 3, stints: { running: 5, started: 5, ended: 0 } });
+    expect(web.requested.filter((p) => p.startsWith("/v3/committee/119/house"))).toEqual([
+      "/v3/committee/119/house?limit=250&offset=0&format=json",
+      "/v3/committee/119/house?limit=250&offset=2&format=json",
+    ]);
   });
 
   it("moves last_seen on an unchanged night and sends no tags; records leaving, joining, rejoining and rank changes as stints", async () => {
@@ -206,10 +210,10 @@ describe("the nightly committees step", () => {
     web.roster = {
       items: [
         seat("zzju00", "Q900001", "majority", 3),
-        seat("zzju00", "Q900002", "minority", 1, "Ranking Member"),
+        seat("zzju00", "Q900002", "minority", 1, "ranking_member"),
         seat("zzju00", "Q900004", "minority", 2),
-        seat("zzju01", "Q900003", "majority", 1, "Chairman"),
-        seat("zsfi00", "Q900005", "majority", 1, "Chairman"),
+        seat("zzju01", "Q900003", "majority", 1, "chair"),
+        seat("zsfi00", "Q900005", "majority", 1, "chair"),
       ],
     };
     const changed = context(db, web, at("2026-12-05"));
@@ -222,13 +226,13 @@ describe("the nightly committees step", () => {
     await runCommittees(context(db, web, at("2026-12-06")), { parsers: passThrough });
 
     expect(await stints(db)).toEqual([
-      "zsfi00 Q900005 majority 1 Chairman 2026-12-03..2026-12-06",
+      "zsfi00 Q900005 majority 1 chair 2026-12-03..2026-12-06",
       "zzju00 Q900001 majority 3 - 2026-12-03..2026-12-06",
-      "zzju00 Q900002 minority 1 Ranking Member 2026-12-03..2026-12-06",
+      "zzju00 Q900002 minority 1 ranking_member 2026-12-03..2026-12-06",
       "zzju00 Q900003 majority 2 - 2026-12-03..2026-12-04",
       "zzju00 Q900003 majority 2 - 2026-12-06..2026-12-06",
       "zzju00 Q900004 minority 2 - 2026-12-05..2026-12-06",
-      "zzju01 Q900003 majority 1 Chairman 2026-12-03..2026-12-06",
+      "zzju01 Q900003 majority 1 chair 2026-12-03..2026-12-06",
     ]);
     expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5", "119 2026-12-04 3/4/5", "119 2026-12-05 3/5/5", "119 2026-12-06 3/5/6"]);
   });
@@ -281,13 +285,15 @@ describe("the nightly committees step", () => {
     expect((await stints(db)).every((s) => s.endsWith("2026-12-03..2026-12-05"))).toBe(true);
   });
 
-  it("records the real parsers as not written yet, without failing", async () => {
+  it("records a source file of the wrong shape as the night's error, and writes nothing", async () => {
     const db = await migratedDb();
     const web = new FakeSources();
     sources119(web, ROSTER_119);
     const ctx = context(db, web, at("2026-12-03"));
+    // The fake serves pre-parsed documents; the real parsers find committees-current.json isn't an array.
     await expect(runCommittees(ctx)).resolves.toBeNull();
-    expect((ctx.summary.committees as { error: string }).error).toMatch(/isn't written yet/);
+    expect((ctx.summary.committees as { error: string }).error).toMatch(/committees-current.json: not an array/);
+    expect(await db.query("select count(*)::int as n from committee_congresses")).toMatchObject({ rows: [{ n: 0 }] });
   });
 
   it("passes on a clean stop when the run's request budget is spent", async () => {
@@ -313,11 +319,11 @@ describe("the nightly committees step", () => {
     web.roster = { items: ROSTER_119.slice(1) };
     await runCommittees(context(db, web, () => new Date("2026-12-04T20:00:00Z")), { parsers: passThrough });
     expect(await stints(db)).toEqual([
-      "zsfi00 Q900005 majority 1 Chairman 2026-12-03..2026-12-04",
-      "zzju00 Q900001 majority 1 Chairman 2026-12-03..2026-12-03",
-      "zzju00 Q900002 minority 1 Ranking Member 2026-12-03..2026-12-04",
+      "zsfi00 Q900005 majority 1 chair 2026-12-03..2026-12-04",
+      "zzju00 Q900001 majority 1 chair 2026-12-03..2026-12-03",
+      "zzju00 Q900002 minority 1 ranking_member 2026-12-03..2026-12-04",
       "zzju00 Q900003 majority 2 - 2026-12-03..2026-12-04",
-      "zzju01 Q900003 majority 1 Chairman 2026-12-03..2026-12-04",
+      "zzju01 Q900003 majority 1 chair 2026-12-03..2026-12-04",
     ]);
     expect(await snapshots(db)).toEqual(["119 2026-12-03 3/4/5", "119 2026-12-04 3/3/4"]);
   });
@@ -332,7 +338,7 @@ describe("the nightly committees step", () => {
         ('Q900003', 'house', '2027-01-03', '2029-01-03', 'ZY', 1, 'Republican'),
         ('Q900006', 'house', '2027-01-03', '2029-01-03', 'ZZ', 1, 'Republican');`);
     const web = new FakeSources();
-    const stale = [seat("zzju00", "Q900001", "majority", 1, "Chairman"), seat("zzju00", "Q900003", "majority", 2), seat("zzju00", "Q900002", "minority", 1, "Ranking Member")];
+    const stale = [seat("zzju00", "Q900001", "majority", 1, "chair"), seat("zzju00", "Q900003", "majority", 2), seat("zzju00", "Q900002", "minority", 1, "ranking_member")];
     sources119(web, stale);
     await runCommittees(context(db, web, at("2026-12-31")), { parsers: passThrough });
 
@@ -348,7 +354,7 @@ describe("the nightly committees step", () => {
       if (iso === "2027-02-01") {
         web.legislators = { items: [leg("zzju00", "House Committee on the Judiciary"), leg("zzju02", "Immigration", "zzju00"), leg("zzhm00", "House Committee on Homeland Security")] };
         web.roster = {
-          items: [seat("zzju00", "Q900003", "majority", 1, "Chairman"), seat("zzju00", "Q900006", "majority", 2), seat("zzju00", "Q900002", "minority", 1, "Ranking Member"), seat("zzju02", "Q900006", "majority", 1, "Chairman"), seat("zzhm00", "Q900002", "minority", 1)],
+          items: [seat("zzju00", "Q900003", "majority", 1, "chair"), seat("zzju00", "Q900006", "majority", 2), seat("zzju00", "Q900002", "minority", 1, "ranking_member"), seat("zzju02", "Q900006", "majority", 1, "chair"), seat("zzhm00", "Q900002", "minority", 1)],
         };
       }
       const ctx = context(db, web, () => date);
@@ -367,17 +373,17 @@ describe("the nightly committees step", () => {
 
     // The 119th: last seen on January 2, untouched since.
     expect(await stints(db, 119)).toEqual([
-      "zzju00 Q900001 majority 1 Chairman 2026-12-31..2027-01-02",
-      "zzju00 Q900002 minority 1 Ranking Member 2026-12-31..2027-01-02",
+      "zzju00 Q900001 majority 1 chair 2026-12-31..2027-01-02",
+      "zzju00 Q900002 minority 1 ranking_member 2026-12-31..2027-01-02",
       "zzju00 Q900003 majority 2 - 2026-12-31..2027-01-02",
     ]);
     // The 120th: from the first roster congress-legislators published.
     expect(await stints(db, 120)).toEqual([
       "zzhm00 Q900002 minority 1 - 2027-02-01..2027-02-15",
-      "zzju00 Q900002 minority 1 Ranking Member 2027-02-01..2027-02-15",
-      "zzju00 Q900003 majority 1 Chairman 2027-02-01..2027-02-15",
+      "zzju00 Q900002 minority 1 ranking_member 2027-02-01..2027-02-15",
+      "zzju00 Q900003 majority 1 chair 2027-02-01..2027-02-15",
       "zzju00 Q900006 majority 2 - 2027-02-01..2027-02-15",
-      "zzju02 Q900006 majority 1 Chairman 2027-02-01..2027-02-15",
+      "zzju02 Q900006 majority 1 chair 2027-02-01..2027-02-15",
     ]);
     const snaps = await snapshots(db);
     expect(snaps.filter((s) => s.startsWith("119 "))).toEqual(["119 2026-12-31 1/3/3", "119 2027-01-01 1/3/3", "119 2027-01-02 1/3/3"]);

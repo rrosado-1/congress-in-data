@@ -3,7 +3,7 @@
  *
  * - reads congress-legislators' committees-current.json and committee-membership-current.json (no
  *   quota), and Congress.gov's /committee/{congress}/{chamber} for house, senate and joint, 250 a
- *   page (about 3 requests of the nightly job's 100);
+ *   page (about 6 requests of the nightly job's 100: two a chamber; see readList);
  * - parses them (parse.ts), then writes committees, their names for the current Congress, the
  *   membership stints and the snapshot in one transaction (store.ts);
  * - records what it did in sync_runs.summary.committees and adds the cache tags: `committees` when
@@ -34,8 +34,10 @@ export const COMMITTEES_TAG = "committees";
 /** committee:{code} and member:{id} tags per run; past this, member tags give way to `members`. */
 export const MAX_COMMITTEE_TAGS = 1_000;
 export const COMMITTEE_LIST_CHAMBERS: readonly CommitteeChamber[] = ["house", "senate", "joint"];
-/** Pages of one chamber's list; at 250 a page a chamber needs one or two. */
+/** Pages of one chamber's list; at 250 a page a chamber needs two or three (see readList). */
 export const MAX_LIST_PAGES = 4;
+/** Skipped or noted entries listed by place in the run summary (the rest are counted). */
+const MAX_EXAMPLES = 10;
 
 export interface CommitteeSources {
   congressGov: CongressGovCommittee[];
@@ -44,8 +46,16 @@ export interface CommitteeSources {
   membershipHash: string;
   /** Entries the parsers couldn't read, per file. */
   skipped: { congressGov: number; legislators: number; membership: number };
+  /** Roster entries kept with an unknown title or side left out. */
+  noted: { membership: number };
+  /** Where the first skipped and noted entries are, with why; never their content. */
+  examples: { file: string; reason: string; at: string }[];
   /** Chambers whose list Congress.gov doesn't have for this Congress yet (404 on the first page). */
   notListed: CommitteeChamber[];
+  /** What each chamber's list held. */
+  lists: Partial<Record<CommitteeChamber, Omit<ListRead, "items">>>;
+  /** Chambers whose pagination.count differs from the distinct codes listed. */
+  countMismatches: { chamber: CommitteeChamber; count: number; listed: number }[];
 }
 
 async function fetchText(ctx: JobContext, url: string): Promise<string> {
@@ -54,13 +64,39 @@ async function fetchText(ctx: JobContext, url: string): Promise<string> {
   return response.text();
 }
 
-/** Every page of one chamber's committee list; null when Congress.gov doesn't list the chamber for this Congress. */
-async function readList(api: BillApi, parsers: CommitteeParsers, congress: number, chamber: CommitteeChamber): Promise<{ items: CongressGovCommittee[]; skipped: number } | null> {
-  const items: CongressGovCommittee[] = [];
+/** What one chamber's list held, for the run summary. */
+export interface ListRead {
+  items: CongressGovCommittee[];
+  /** Distinct codes listed as entries of their own. */
+  listed: number;
+  /** Subcommittees only nested under their committee. */
+  nestedOnly: number;
+  /** pagination.count on the last page read; null when absent. */
+  count: number | null;
+  pages: number;
+  /** Listed entries whose code an earlier entry already had. */
+  duplicates: number;
+  skipped: number;
+}
+
+/**
+ * Every page of one chamber's committee list; null when Congress.gov doesn't list the chamber for
+ * this Congress (404 on the first page). Congress.gov's pages can come back short of `limit` with
+ * more to come, and pagination.count can disagree with what it lists (Dec 2, 2026: the House's
+ * first page held 136 of a count of 137, and offset 136 returned hsru00 again; the Senate's held
+ * 91 of 92, and offset 91 returned none). So it pages by offset until a page is empty or adds no
+ * code it hadn't listed, trusting neither count nor next; a count that differs from what was listed
+ * goes in the run summary, not an error.
+ */
+async function readList(api: BillApi, parsers: CommitteeParsers, congress: number, chamber: CommitteeChamber): Promise<ListRead | null> {
+  const byCode = new Map<string, CongressGovCommittee>();
   let skipped = 0;
+  let duplicates = 0;
+  let count: number | null = null;
   let offset = 0;
-  for (let page = 0; ; page++) {
-    if (page >= MAX_LIST_PAGES) throw new Error(`/committee/${congress}/${chamber} has more than ${MAX_LIST_PAGES} pages`);
+  let pages = 0;
+  for (;;) {
+    if (pages >= MAX_LIST_PAGES) throw new Error(`/committee/${congress}/${chamber} still had new entries after ${MAX_LIST_PAGES} pages`);
     let body;
     try {
       body = await api.get(`/committee/${congress}/${chamber}`, { limit: MAX_PAGE_SIZE, offset });
@@ -69,19 +105,24 @@ async function readList(api: BillApi, parsers: CommitteeParsers, congress: numbe
       if (error instanceof CongressGovHttpError && error.status === 404 && offset === 0) return null;
       throw error;
     }
+    pages++;
     const parsed = parsers.congressGovList(body);
-    items.push(...parsed.items);
+    count = parsed.count ?? count;
     skipped += parsed.skipped.length;
-    const read = parsed.items.length + parsed.skipped.length;
-    offset += read;
-    if (read === 0) break;
-    if (parsed.count === null) {
-      if (read >= MAX_PAGE_SIZE) throw new Error(`/committee/${congress}/${chamber}: a full page with no pagination.count`);
-      break;
+    let fresh = 0;
+    for (const item of parsed.items) {
+      const had = byCode.get(item.code);
+      if (had === undefined || (!had.listed && item.listed)) {
+        byCode.set(item.code, item);
+        if (item.listed) fresh++;
+      } else if (item.listed) duplicates++;
     }
-    if (offset >= parsed.count) break;
+    offset += parsed.entries;
+    if (parsed.entries === 0 || fresh === 0) break;
   }
-  return { items, skipped };
+  const items = [...byCode.values()];
+  const listed = items.filter((i) => i.listed).length;
+  return { items, listed, nestedOnly: items.length - listed, count, pages, duplicates, skipped };
 }
 
 export async function readCommitteeSources(ctx: JobContext, api: BillApi, congress: number, parsers: CommitteeParsers = committeeParsers): Promise<CommitteeSources> {
@@ -93,6 +134,9 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
   const membership = parsers.membership(JSON.parse(membershipText) as unknown);
   const congressGov: CongressGovCommittee[] = [];
   const notListed: CommitteeChamber[] = [];
+  const lists: CommitteeSources["lists"] = {};
+  const countMismatches: CommitteeSources["countMismatches"] = [];
+  const listSkipped: { reason: string; at: string }[] = [];
   let congressGovSkipped = 0;
   for (const chamber of COMMITTEE_LIST_CHAMBERS) {
     const list = await readList(api, parsers, congress, chamber);
@@ -100,16 +144,30 @@ export async function readCommitteeSources(ctx: JobContext, api: BillApi, congre
       notListed.push(chamber);
       continue;
     }
-    congressGov.push(...list.items);
+    const { items, ...stats } = list;
+    congressGov.push(...items);
     congressGovSkipped += list.skipped;
+    lists[chamber] = stats;
+    if (list.count !== null && list.count !== list.listed) countMismatches.push({ chamber, count: list.count, listed: list.listed });
+    if (list.skipped > 0) listSkipped.push({ reason: `${list.skipped} unreadable`, at: chamber });
   }
+  const examples = [
+    ...listSkipped.map((s) => ({ file: "congress_gov", ...s })),
+    ...legislators.skipped.map((s) => ({ file: "committees_current", ...s })),
+    ...membership.skipped.map((s) => ({ file: "membership", ...s })),
+    ...membership.notes.map((s) => ({ file: "membership", ...s })),
+  ].slice(0, MAX_EXAMPLES);
   return {
     congressGov,
     legislators: legislators.items,
     roster: membership.items,
     membershipHash: createHash("sha256").update(membershipText).digest("hex"),
     skipped: { congressGov: congressGovSkipped, legislators: legislators.skipped.length, membership: membership.skipped.length },
+    noted: { membership: membership.notes.length },
+    examples,
     notListed,
+    lists,
+    countMismatches,
   };
 }
 
@@ -159,7 +217,11 @@ export async function runCommittees(ctx: JobContext, options: CommitteesRunOptio
       rosterChangedCommittees: rosterChangedCommittees.length,
       rosterChangedMembers: rosterChangedMembers.length,
       skipped: sources.skipped,
+      noted: sources.noted,
+      examples: sources.examples,
       notListed: sources.notListed,
+      lists: sources.lists,
+      countMismatches: sources.countMismatches,
       tags: tags.length,
       requests: ctx.budget.requestsUsed - requestsBefore,
       ms: clock() - started,
