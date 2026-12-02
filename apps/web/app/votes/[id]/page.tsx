@@ -9,6 +9,7 @@ import {
   breakdownText,
   brokeWithGroup,
   candidateRows,
+  electionWinner,
   groupColor,
   groupLabel,
   groupName,
@@ -262,8 +263,7 @@ export default async function VotePage({ params }: { params: Params }) {
  */
 function ElectionPage({ vote: v, choices, synced }: { vote: VoteRow; choices: CandidateChoice[]; synced: string | null }) {
   const rows = candidateRows(choices, v.official_totals?.candidates);
-  const named = rows.filter((r) => !r.isAnswer);
-  const winner = named[0];
+  const winner = electionWinner(rows);
   const caucuses = sortGroups([...new Set(choices.map((c) => c.caucus_at_vote))].map((caucus) => ({ caucus })));
   const membersFor = (candidate: string) =>
     choices.filter((c) => c.candidate === candidate).sort((a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name));
@@ -286,11 +286,12 @@ function ElectionPage({ vote: v, choices, synced }: { vote: VoteRow; choices: Ca
       </p>
       <div className="result">
         {v.result ? <div className="word">{v.result}</div> : null}
-        {winner ? (
-          <div className="big">
-            {winner.candidate} {winner.total}
-          </div>
-        ) : null}
+        <div className="big">{winner ? `${winner.candidate} ${winner.total}` : "No winner"}</div>
+        <p className="note">
+          {winner
+            ? "A majority of the votes cast for a person by name."
+            : "Nobody had a majority of the votes cast for a person by name on this ballot."}
+        </p>
       </div>
       <div className="scroll" style={{ marginTop: 22 }}>
         <table>

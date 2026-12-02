@@ -154,6 +154,18 @@ export function candidateRows(choices: ElectionChoice[], official: CandidateTota
   return rows.sort((a, b) => Number(a.isAnswer) - Number(b.isAnswer) || b.total - a.total || a.candidate.localeCompare(b.candidate));
 }
 
+/**
+ * Who won, if anyone: the House elects its Speaker by a majority of the votes cast for a person
+ * by name (Present and Not Voting don't count). A ballot where nobody has that majority has no
+ * winner, and another ballot follows (as in January 2023).
+ */
+export function electionWinner(rows: CandidateRow[]): CandidateRow | null {
+  const named = rows.filter((r) => !r.isAnswer);
+  const cast = named.reduce((sum, r) => sum + r.total, 0);
+  const top = named[0];
+  return top && top.total * 2 > cast ? top : null;
+}
+
 /** "Democrats 215 · Republicans 1" for a candidate's row. */
 export function breakdownText(row: CandidateRow): string {
   return row.groups.map((g) => `${groupName(g.caucus)}${g.independents && g.caucus !== "I" ? "*" : ""} ${g.n}`).join(" · ");

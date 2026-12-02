@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, breakdownText, brokeWithGroup, candidateRows, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -68,5 +68,16 @@ describe("Speaker elections", () => {
     expect(rows.find((r) => r.candidate === "Johnson (LA)")!.total).toBe(4);
     expect(rows.find((r) => r.candidate === "Write-in")!.total).toBe(1);
     expect(candidateRows(choices, null).find((r) => r.candidate === "Jeffries")!.total).toBe(3);
+  });
+
+  it("names a winner only with a majority of the votes cast for a person", () => {
+    const won = [{ candidate: "Johnson (LA)", total: 218 }, { candidate: "Jeffries", total: 215 }, { candidate: "Emmer", total: 1 }, { candidate: "Present", total: 1 }];
+    expect(electionWinner(candidateRows([], won))?.candidate).toBe("Johnson (LA)");
+    // A ballot split several ways: the leader has 212 of 434, short of a majority.
+    const noWinner = [{ candidate: "Jeffries", total: 212 }, { candidate: "McCarthy", total: 203 }, { candidate: "Biggs", total: 10 }, { candidate: "Jordan", total: 6 }, { candidate: "Banks", total: 3 }];
+    expect(electionWinner(candidateRows([], noWinner))).toBeNull();
+    // Present doesn't count toward the votes cast: 216 of 431 named is a majority.
+    expect(electionWinner(candidateRows([], [{ candidate: "A", total: 216 }, { candidate: "B", total: 215 }, { candidate: "Present", total: 3 }]))?.candidate).toBe("A");
+    expect(electionWinner(candidateRows([], [{ candidate: "A", total: 1 }, { candidate: "B", total: 1 }]))).toBeNull();
   });
 });

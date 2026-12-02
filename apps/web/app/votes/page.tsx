@@ -4,7 +4,7 @@ import { Stamp } from "@/components/Stamp";
 import { TallyBar } from "@/components/TallyBar";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
-import { candidateRows, groupName } from "@/lib/vote-math";
+import { candidateRows, electionWinner, groupName } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 
 export const metadata: Metadata = { title: "Votes" };
@@ -100,7 +100,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                   };
                   const totals = v.official_totals;
                   const election = isElection(v);
-                  const leader = election ? candidateRows([], totals?.candidates).find((c) => !c.isAnswer) : undefined;
+                  const winner = election ? electionWinner(candidateRows([], totals?.candidates)) : null;
                   return (
                     <tr key={v.id}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
@@ -123,7 +123,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                         {groups.length > 0 ? <TallyBar groups={groups} /> : null}
                       </td>
                       <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
-                        {election ? (leader ? `${leader.candidate} ${leader.total}` : v.result) : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
+                        {election ? (winner ? `${winner.candidate} ${winner.total}` : "No winner") : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
                       </td>
                       <td data-l="Dem.* yea–nay" style={{ whiteSpace: "nowrap" }}>
                         {yn("D")}
