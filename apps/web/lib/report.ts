@@ -68,9 +68,54 @@ export async function verifyTurnstile(token: string, secret: string, ip: string 
   return (await response.json()) as TurnstileResult;
 }
 
-/** Turnstile passed, and if it says which widget it came from, it's ours. Cloudflare's test keys report no action. */
-export function turnstileAccepted(result: TurnstileResult): boolean {
-  return result.success === true && (result.action === undefined || result.action === "" || result.action === "report");
+/** Cloudflare's published test secrets (always pass, always fail, token already spent). */
+const TURNSTILE_TEST_SECRETS = new Set([
+  "1x0000000000000000000000000000000AA",
+  "2x0000000000000000000000000000000AA",
+  "3x0000000000000000000000000000000AA",
+]);
+
+export function isTurnstileTestSecret(secret: string): boolean {
+  return TURNSTILE_TEST_SECRETS.has(secret);
+}
+
+export interface TurnstileExpectation {
+  /** The action the form's widget sends. */
+  action: string;
+  /** Hostnames the widget may have been solved on (lower case, no port). */
+  hostnames: string[];
+  /** Cloudflare's test secrets answer with no action and a placeholder hostname; allow that. */
+  testSecret?: boolean;
+}
+
+/**
+ * Hostnames a token may come from: TURNSTILE_EXPECTED_HOSTNAME (comma-separated) when set,
+ * otherwise the host the report was posted to, which is the page's own host for this same-origin form.
+ */
+export function expectedHostnames(requestUrl: string, configured?: string): string[] {
+  const list = (configured ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.length > 0) return list;
+  try {
+    return [new URL(requestUrl).hostname.toLowerCase()];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Turnstile passed, for our form's action, on our site. A token solved for another action or on
+ * another hostname (say, a copy of the widget's site key used elsewhere) is refused.
+ */
+export function turnstileAccepted(result: TurnstileResult, expected: TurnstileExpectation): boolean {
+  if (result.success !== true) return false;
+  const action = result.action ?? "";
+  if (action !== expected.action && !(expected.testSecret && action === "")) return false;
+  if (expected.testSecret) return true;
+  const hostname = (result.hostname ?? "").toLowerCase();
+  return hostname !== "" && expected.hostnames.includes(hostname);
 }
 
 export type InsertOutcome = "stored" | "visitor_limit" | "busy" | "full" | "error";

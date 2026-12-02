@@ -4,7 +4,7 @@ A public site that shows what the US House and Senate do: every roll call, every
 
 A scheduled TypeScript job copies data from Congress.gov, the House Clerk, senate.gov and congress-legislators into Supabase Postgres. A pre-rendered Next.js site on Vercel reads only from that copy. Everything runs on free tiers.
 
-**Status:** Phase 1. Members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Bills, committees and party statistics come next.
+**Status:** Phase 2 under way. Phase 1 is live: members and every House and Senate roll call of the 119th Congress, with the votes list, vote pages and member pages. Phase 2's groundwork is in (a shared Congress.gov request ledger, a database size guard, a maintenance workflow and an hourly backfill resume); bills, the 120th Congress rollover and the activity feed come next, then committees and party statistics.
 
 ## Layout
 
@@ -20,6 +20,7 @@ packages/sync/            Sync job (run by GitHub Actions)
   src/sources/            House Clerk XML, senate.gov XML, congress-legislators
   src/jobs/               incremental, nightly, backfill, check
 supabase/migrations/      Database schema (SQL, applied in filename order)
+supabase/tests/           SQL checks CI runs after the migrations (reports lockdown, request ledger)
 .github/workflows/        CI, sync schedules, migrations
 ```
 
@@ -97,6 +98,8 @@ Visitors can't write to the database directly. The form sends a Cloudflare Turns
 | `TURNSTILE_SECRET_KEY` | Turnstile secret key | No |
 | `SUPABASE_SECRET_KEY` | Supabase secret key | No. It bypasses row-level security, so never prefix it with `NEXT_PUBLIC_` |
 
+The route only accepts a Turnstile token solved for the form's `report` action on the site's own hostname. If the site answers on more than one hostname (say a custom domain and `*.vercel.app`), list them in an optional `TURNSTILE_EXPECTED_HOSTNAME` variable, comma-separated; by default the hostname the report was posted to is expected.
+
 Until all three are set the form says reports aren't switched on yet. Read reports in the Supabase table editor (`data_reports`) and set `status` as you triage them.
 
 ## Local development
@@ -137,12 +140,25 @@ CI fails if `schema.ts` doesn't match the committed spec.
 | --- | --- | --- |
 | Sync (incremental) | Every 30 minutes at :07 and :37 | New and corrected roll calls from both chambers; bills changed since the last run |
 | Sync (nightly reconcile) | 3:17 a.m. Eastern | Members and committees from congress-legislators; House votes cross-checked against Congress.gov |
-| Sync (backfill) | By hand | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Re-running is safe: unchanged House files and Senate votes already published are skipped |
+| Sync (backfill) | By hand; an hourly schedule at :23 resumes one that stopped part way | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Re-running is safe: unchanged House files and Senate votes already published are skipped |
+| Sync maintenance | By hand | Reclaims dead space (`VACUUM FULL raw_payloads`, `REINDEX TABLE member_votes`), marks runs killed mid-way as failed, logs the database size before and after |
 | Sync check | By hand | Confirms secrets and every source |
 | Database migrations | On merge to `main`, or by hand | Applies new files in `supabase/migrations/` |
 | CI | Every PR | Typecheck, tests, site build, generated client up to date, migrations apply on a clean Postgres |
 
-Every run writes a row to `sync_runs`, which drives the site's "Updated" stamps and lets a backfill resume. Syncs never overlap. Congress.gov requests are capped at 4,500 per run (out of 5,000 an hour), the key goes in a header so it never shows in logs, and 429 or 5xx responses are retried with backoff. senate.gov and clerk.house.gov are fetched at about one request a second.
+Every run writes a row to `sync_runs`, which drives the site's "Updated" stamps (cache tag `sync-status`, refreshed after every run) and lets a backfill resume. The incremental and nightly syncs share one lane and never overlap; the backfill has its own lane (concurrency group `sync-backfill`), so a six-hour backfill doesn't hold up the 30-minute sync. The Congress.gov key goes in a header so it never shows in logs, 429 or 5xx responses are retried with backoff, and senate.gov and clerk.house.gov are fetched at about one request a second (senate.gov every 3 seconds).
+
+### Request ledger, time and size limits
+
+- **Shared hourly ledger.** The key allows 5,000 Congress.gov requests an hour. Every job takes requests from the `api_requests` table through `take_api_requests()`, 25 at a time, so jobs running side by side can't overspend between them. Shares per hour: backfill 3,500, incremental 1,400 (at most 700 a run), nightly 100. Unspent requests aren't lent to another job. When its share is spent, the backfill waits for the next hour if it has time left; the others stop and end as `partial`.
+- **Per-run ceiling.** Each job also has a per-run ceiling (backfill 21,000, incremental 700, nightly 100). `SYNC_REQUEST_BUDGET`, or the backfill workflow's input, replaces it.
+- **Time limit.** A run stops itself at 330 minutes (`SYNC_TIME_LIMIT_MINUTES`), before the workflow's 350-minute timeout kills it.
+- **Size guard.** Before each batch the backfill checks `database_size_bytes()` and stops at 430 MB (`SYNC_SIZE_LIMIT_MB`, also settable as a repository variable), leaving room under the free 500 MB. The nightly job records the size in its `sync_runs.summary`.
+- **Resume.** A run that stops on one of these limits ends as `partial` with the reason in `sync_runs.stop_reason`. Once an hour the backfill workflow asks the database `backfill_pending()` (a single `psql` query, before installing anything) and starts a backfill only if the latest one stopped that way; after a size stop it waits until the database is back under the limit. With no backfill pending, the scheduled run ends in seconds. Like the other schedules, it only runs while `SYNC_ENABLED` is `true`.
+
+### Maintenance
+
+Run Actions > **Sync maintenance** > **Run workflow** after a big load, or whenever the database grows faster than its data. It rewrites `raw_payloads` and rebuilds `member_votes`' indexes to give dead space back (both tables lock for a few seconds; the site's pages are cached, and a sync waits), marks any run still `running` 7 hours after it started as failed, and logs the database size before and after. It uses no Congress.gov requests. Locally: `npm run sync:maintenance` with `packages/sync/.env`.
 
 The sync connects to Postgres directly (not through Supabase's REST API) so a vote and all its member positions can be replaced in one transaction. The site reads with the anon key, which row-level security limits to published data. Votes that fail validation are kept but quarantined, and hidden from the site.
 
