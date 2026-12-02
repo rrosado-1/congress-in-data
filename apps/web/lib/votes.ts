@@ -31,7 +31,7 @@ export function isElection(v: Pick<VoteRow, "official_totals">): boolean {
   return Array.isArray(v.official_totals?.candidates);
 }
 
-const VOTE_COLUMNS =
+export const VOTE_COLUMNS =
   "id, chamber, congress, session, roll_number, voted_at, question, title, result, majority_required, bill_id, amendment_ref, nomination_ref, tie_breaker, official_totals, source_url";
 
 export type ChamberFilter = "all" | "house" | "senate";
@@ -65,7 +65,8 @@ export async function listVotes(congress: number, chamber: ChamberFilter, nomina
   return { votes, total: count ?? votes.length, tallies, talliesAvailable: available };
 }
 
-async function partyTallies(ids: string[]): Promise<{ tallies: Map<string, PartyTally[]>; available: boolean }> {
+/** Party tallies (vote_party_tallies) for these votes; `available` is false until the view exists. */
+export async function partyTallies(ids: string[]): Promise<{ tallies: Map<string, PartyTally[]>; available: boolean }> {
   const tallies = new Map<string, PartyTally[]>();
   const db = getSupabase(["votes"]);
   if (!db || ids.length === 0) return { tallies, available: true };

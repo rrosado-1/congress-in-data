@@ -1,8 +1,15 @@
+import { BILL_TYPES, congressGovBillUrl, parseBillId } from "./bill-view";
+
 const TZ = "America/New_York";
 
 /** "Jan 16" (Eastern). */
 export function shortDate(iso: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(iso));
+}
+
+/** "Jan 16, 2025" (Eastern). */
+export function mediumDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric", year: "numeric" }).format(new Date(iso));
 }
 
 /** "Thursday, Jan 16, 2025, 11:00 AM ET". */
@@ -30,22 +37,23 @@ export function chamberName(chamber: string): string {
 
 /** "H.R. 30" from "119-hr-30". */
 export function billLabel(billId: string): string {
+  const b = parseBillId(billId);
+  if (b) return `${BILL_TYPES[b.type].label} ${b.number}`;
   const [, type, number] = billId.split("-");
-  const names: Record<string, string> = {
-    hr: "H.R.", s: "S.", hres: "H.Res.", sres: "S.Res.", hjres: "H.J.Res.", sjres: "S.J.Res.", hconres: "H.Con.Res.", sconres: "S.Con.Res.",
-  };
-  return `${names[type ?? ""] ?? type?.toUpperCase()} ${number}`;
+  return `${type?.toUpperCase()} ${number}`;
 }
 
 /** congress.gov page for a bill, e.g. https://www.congress.gov/bill/119th-congress/house-bill/30 */
 export function billUrl(billId: string): string | null {
-  const [congress, type, number] = billId.split("-");
-  const paths: Record<string, string> = {
-    hr: "house-bill", s: "senate-bill", hres: "house-resolution", sres: "senate-resolution",
-    hjres: "house-joint-resolution", sjres: "senate-joint-resolution", hconres: "house-concurrent-resolution", sconres: "senate-concurrent-resolution",
-  };
-  const path = paths[type ?? ""];
-  return path && congress && number ? `https://www.congress.gov/bill/${ordinal(Number(congress))}-congress/${path}/${number}` : null;
+  const b = parseBillId(billId);
+  return b ? congressGovBillUrl(b.congress, b.type, b.number) : null;
+}
+
+/** "Jan 29, 2025" for a calendar date ("2025-01-29"), which has no time zone to convert. */
+export function dayDate(day: string, withYear = true): string {
+  const d = new Date(`${day.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return day;
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(d);
 }
 
 /**

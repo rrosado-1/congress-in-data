@@ -1,8 +1,344 @@
-import { Placeholder } from "@/lib/placeholder";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, permanentRedirect } from "next/navigation";
+import { StageTrack } from "@/components/StageTrack";
+import { Stamp } from "@/components/Stamp";
+import { TallyBar } from "@/components/TallyBar";
+import {
+  affiliationLabel,
+  affiliationOn,
+  BILL_TYPES,
+  billPath,
+  buildTimeline,
+  congressGovBillUrl,
+  countText,
+  groupCommittees,
+  parseBillRoute,
+  passageFromActions,
+  rollCallName,
+  splitCosponsors,
+  stageText,
+  stageTrack,
+  type Cosponsor,
+} from "@/lib/bill-view";
+import { getBill, type BillVote } from "@/lib/bills";
+import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "@/lib/format";
+import { groupName, type PartyTally } from "@/lib/vote-math";
+import { lastSynced } from "@/lib/votes";
 
-type Params = { congress: string; type: string; number: string };
+type Params = Promise<{ congress: string; type: string; number: string }>;
 
-export default async function BillPage({ params }: { params: Promise<Params> }) {
-  const { congress, type, number } = await params;
-  return <Placeholder title={`${type.toUpperCase()} ${number} (${congress}th Congress)`} />;
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const p = await params;
+  const route = parseBillRoute(p.congress, p.type, p.number);
+  if (!route?.canonical) return { title: "Bill" };
+  const label = billLabel(route.id);
+  const detail = await getBill(route.id);
+  const title = detail && typeof detail === "object" && detail.state === "ok" ? detail.bill.title : null;
+  return { title: title ? `${label}: ${title.length > 90 ? `${title.slice(0, 88).trimEnd()}…` : title}` : label };
+}
+
+export default async function BillPage({ params }: { params: Params }) {
+  const p = await params;
+  const route = parseBillRoute(p.congress, p.type, p.number);
+  if (!route) notFound();
+  if (!route.canonical) permanentRedirect(`/bills/${route.congress}/${route.type}/${route.number}`);
+  const [detail, synced] = await Promise.all([getBill(route.id), lastSynced()]);
+  if (detail === null) return <p className="note">The database isn&apos;t connected yet.</p>;
+  if (detail === "missing") notFound();
+  const label = billLabel(route.id);
+  const external = congressGovBillUrl(route.congress, route.type, route.number);
+  if (detail.state === "not_ready") {
+    return (
+      <>
+        <h1>{label}</h1>
+        <p className="lede" role="status">
+          Bills are still loading from Congress.gov. Until this one is here, see <a href={external}>{label} on Congress.gov</a>.
+        </p>
+      </>
+    );
+  }
+
+  const { bill: b, actions, committees, committeeNames, votes, tallies, talliesAvailable } = detail;
+  const type = BILL_TYPES[route.type];
+  const sponsor = b.sponsor;
+  const sponsorAff = sponsor ? affiliationOn(sponsor, b.introduced_date) : null;
+  const timeline = buildTimeline(actions, b.status_seq);
+  const setter = timeline.find((e) => e.setsStage);
+  const cos = splitCosponsors(detail.cosponsors);
+  const groups = groupCommittees(committees, committeeNames);
+  const ownVotes = votes.filter((v) => v.linked_bill_id === b.id);
+  const related = votes.filter((v) => v.linked_bill_id !== b.id);
+  const storedVotes = new Set(votes.map((v) => v.id));
+  const title = b.title?.trim() || label;
+  const laws = b.laws ?? [];
+
+  return (
+    <>
+      <div className="crumbs">
+        <span>
+          {type.name.replace(/s$/, "")} · {ordinal(b.congress)} Congress
+        </span>
+        {b.introduced_date ? <span>Introduced {dayDate(b.introduced_date)}</span> : null}
+        {b.origin_chamber ? <span>Started in the {chamberName(b.origin_chamber)}</span> : null}
+      </div>
+      <div className="tags">
+        {b.policy_area ? (
+          <Link href={`/bills?${new URLSearchParams({ policy: b.policy_area }).toString()}`} style={{ textDecoration: "none" }}>
+            <span>{b.policy_area}</span>
+          </Link>
+        ) : null}
+      </div>
+      <h1 className={title.length > 90 ? "long" : undefined}>
+        {label}
+        {b.title ? `: ${b.title}` : null}
+      </h1>
+      <p className="lede">
+        Sponsor:{" "}
+        {sponsor ? (
+          <>
+            {sponsor.is_stub ? (
+              <>
+                {sponsor.first_name} {sponsor.last_name}
+              </>
+            ) : (
+              <Link href={`/members/${sponsor.bioguide_id}`}>
+                {sponsor.first_name} {sponsor.last_name}
+              </Link>
+            )}{" "}
+            ({affiliationLabel(sponsorAff)})
+          </>
+        ) : (
+          "none on record"
+        )}
+        {" · "}
+        <a href={external}>See it on Congress.gov</a>
+      </p>
+      {sponsor?.is_stub ? (
+        <p className="note">The sponsor isn&apos;t in the member records yet; their party shows once congress-legislators lists them.</p>
+      ) : null}
+
+      <section className="sec" aria-labelledby="status">
+        <div className="result">
+          <h2 id="status" className="word" style={{ font: "inherit", fontWeight: 700, fontSize: 18, margin: 0 }}>
+            {stageText(b.status_stage, b.status_detail)}
+            {b.status_date ? <span className="note" style={{ fontWeight: 400 }}> · {dayDate(b.status_date)}</span> : null}
+          </h2>
+          <StageTrack steps={stageTrack(route.type, b.status_stage, b.title, b.status_detail, passageFromActions(actions, b.status_seq, ownVotes))} />
+          {laws.length ? (
+            <div className="laws" aria-label="Laws">
+              {laws.map((l) => (
+                <span key={l}>{l}</span>
+              ))}
+            </div>
+          ) : null}
+          <p className="note" style={{ marginTop: 12 }}>
+            {setter ? (
+              <>
+                Set by the action of {dayDate(setter.date)}: <a href={`#a${setter.seqs[0]}`}>{setter.text.replace(/\.$/, "")}</a>.{" "}
+              </>
+            ) : null}
+            {b.status_stage ? null : "The stage is derived from the bill's actions once they're stored. "}
+            <Link href="/methodology#stages">How stages are derived</Link>
+          </p>
+        </div>
+      </section>
+
+      {ownVotes.length || related.length ? (
+        <section className="sec" aria-labelledby="rollcalls">
+          <h2 id="rollcalls">Roll calls</h2>
+          {ownVotes.length ? (
+            <VoteTable votes={ownVotes} tallies={tallies} />
+          ) : (
+            <p className="note">No roll call is linked to this bill itself.</p>
+          )}
+          {related.length ? (
+            <>
+              <h3 style={{ marginTop: 22 }}>Related votes</h3>
+              <p className="note">
+                Roll calls this bill&apos;s actions cite that the roll call record files under another measure, such as the rule that brought it to the floor.
+              </p>
+              <VoteTable votes={related} tallies={tallies} showBill />
+            </>
+          ) : null}
+          {!talliesAvailable ? <p className="note">Party breakdowns appear once the site&apos;s database update is applied.</p> : null}
+        </section>
+      ) : null}
+
+      <section className="sec" aria-labelledby="timeline">
+        <h2 id="timeline">Actions</h2>
+        {timeline.length === 0 ? (
+          <p className="note">No actions are stored for this bill yet.</p>
+        ) : (
+          <>
+            <p className="note">
+              Oldest first. A step recorded by more than one office is shown once.
+              {detail.actionsCapped ? ` Only the first ${actions.length.toLocaleString("en-US")} stored actions are shown.` : null}
+            </p>
+            <ol className="tl">
+              {timeline.map((e) => (
+                <li key={e.seqs[0]} id={`a${e.seqs[0]}`} className={e.setsStage ? "set" : undefined}>
+                  <div className="tld">
+                    <time dateTime={e.date}>{dayDate(e.date)}</time>
+                    {e.chamber ? <span>{chamberName(e.chamber)}</span> : null}
+                    {e.setsStage ? <span className="setby">Stage: {stageText(b.status_stage, b.status_detail)}</span> : null}
+                  </div>
+                  <div className="txt">{e.text}</div>
+                  {e.voteIds.length ? (
+                    <div className="note">
+                      {e.voteIds.map((v, i) => (
+                        <span key={v}>
+                          {i > 0 ? ", " : null}
+                          {storedVotes.has(v) ? <Link href={`/votes/${v}`}>{rollCallName(v)}</Link> : rollCallName(v)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+
+      <div className="two sec">
+        <section aria-labelledby="cosponsors">
+          <h2 id="cosponsors">Cosponsors ({cos.current.length})</h2>
+          {cos.current.length ? (
+            <>
+              <p className="note">{countText(cos.groups)}. Party as of the day each signed on.</p>
+              <ul className="clist">
+                {cos.current.map((c) => (
+                  <CosponsorItem key={c.bioguide_id} c={c} />
+                ))}
+              </ul>
+            </>
+          ) : (b.cosponsor_count ?? 0) > 0 ? (
+            <p className="note">Congress.gov lists {b.cosponsor_count}; the list isn&apos;t stored yet.</p>
+          ) : (
+            <p className="note">None.</p>
+          )}
+          {cos.withdrawn.length ? (
+            <>
+              <h3 style={{ marginTop: 22 }}>Withdrawn ({cos.withdrawn.length})</h3>
+              <ul className="clist">
+                {cos.withdrawn.map((c) => (
+                  <CosponsorItem key={c.bioguide_id} c={c} />
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+        <section aria-labelledby="committees">
+          <h2 id="committees">Committees</h2>
+          {groups.length === 0 ? (
+            <p className="note">No committee activity recorded.</p>
+          ) : (
+            <ul className="clist">
+              {groups.map((g) => (
+                <li key={g.code} style={g.parent && groups.some((x) => x.code === g.parent) ? { paddingLeft: 18 } : undefined}>
+                  <b>{g.name ?? (g.parent ? "Subcommittee" : "Committee")}</b> <span className="pp">{g.code.toUpperCase()}</span>
+                  <div className="note">{g.activities.map((a) => `${a.activity} ${dayDate(a.date)}`).join(" · ")}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {groups.some((g) => !g.name) ? (
+            <p className="note">Committee names come with the committee pages; the actions above name each committee in full.</p>
+          ) : null}
+        </section>
+      </div>
+
+      <p className="note sec">
+        Latest action{b.latest_action_date ? ` (${dayDate(b.latest_action_date)})` : ""}: {b.latest_action_text ?? "none recorded"}
+      </p>
+      <p style={{ margin: "6px 0 0" }}>
+        <Stamp what="Bills" at={synced} />
+      </p>
+    </>
+  );
+}
+
+function CosponsorItem({ c }: { c: Cosponsor }) {
+  const linked = c.member && !c.member.is_stub;
+  return (
+    <li>
+      {linked ? <Link href={`/members/${c.bioguide_id}`}>{c.name}</Link> : c.name} <span className="pp">{affiliationLabel(c.affiliation)}</span>
+      <div className="note">
+        {c.withdrawn_date
+          ? `Withdrew ${dayDate(c.withdrawn_date)}${c.sponsorship_date ? ` (signed on ${dayDate(c.sponsorship_date)})` : ""}`
+          : c.is_original
+            ? "Original cosponsor"
+            : c.sponsorship_date
+              ? `Signed on ${dayDate(c.sponsorship_date)}`
+              : null}
+      </div>
+    </li>
+  );
+}
+
+function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; tallies: Map<string, PartyTally[]>; showBill?: boolean }) {
+  // The asterisk marks independents counted with the Democrats; shown only when a vote here has any.
+  const star = votes.some((v) => (tallies.get(v.id) ?? []).some((t) => t.caucus === "D" && t.independents > 0)) ? "*" : "";
+  return (
+    <>
+      <div className="scroll">
+        <table className="stack">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th className="l">Vote</th>
+              <th>Result</th>
+              <th>Dem.{star}</th>
+              <th>Rep.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {votes.map((v) => {
+              const groups = tallies.get(v.id) ?? [];
+              const g = (c: string) => groups.find((x) => x.caucus === c);
+              const others = groups.filter((x) => x.caucus !== "D" && x.caucus !== "R");
+              const yn = (c: string) => {
+                const t = g(c);
+                return t ? `${t.yea}–${t.nay}` : "";
+              };
+              const totals = v.official_totals;
+              const other = showBill && v.linked_bill_id ? billPath(v.linked_bill_id) : null;
+              return (
+                <tr key={v.id}>
+                  <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
+                    {mediumDate(v.voted_at)}
+                    <br />
+                    <span className="note">
+                      {chamberName(v.chamber)} {v.roll_number}
+                    </span>
+                  </td>
+                  <td data-l="" className="l">
+                    <Link href={`/votes/${v.id}`}>{v.question ?? voteTitle(v)}</Link>
+                    {showBill && v.linked_bill_id ? (
+                      <div className="note">
+                        On {other ? <Link href={other}>{billLabel(v.linked_bill_id)}</Link> : billLabel(v.linked_bill_id)}
+                      </div>
+                    ) : null}
+                    {others.length > 0 ? <div className="note">{others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}</div> : null}
+                    {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+                  </td>
+                  <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
+                    {`${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
+                  </td>
+                  <td data-l={`Dem.${star} yea–nay`} style={{ whiteSpace: "nowrap" }}>
+                    {yn("D")}
+                  </td>
+                  <td data-l="Rep. yea–nay" style={{ whiteSpace: "nowrap" }}>
+                    {yn("R")}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {star ? <p className="note">* Including independents who caucus with the Democrats.</p> : null}
+    </>
+  );
 }

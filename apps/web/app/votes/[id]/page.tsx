@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Roster, type RosterMember } from "@/components/Roster";
 import { Stamp } from "@/components/Stamp";
-import { billLabel, billUrl, chamberName, longDateTime, ordinal, voteTitle } from "@/lib/format";
+import { billLabel, billUrl, chamberName, dayDate, longDateTime, ordinal, voteTitle } from "@/lib/format";
 import {
   alignment,
   breakdownText,
@@ -20,6 +20,8 @@ import {
   tallyOf,
   type PartyTally,
 } from "@/lib/vote-math";
+import { billPath, shortTitle, stageText } from "@/lib/bill-view";
+import { getVoteBillLink, type VoteBillLink } from "@/lib/bills";
 import { getVote, isElection, lastSynced, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
 
 type Params = Promise<{ id: string }>;
@@ -55,7 +57,7 @@ const POS_CLASS = { yea: "y", nay: "n", present: "v", not_voting: "v" } as const
 export default async function VotePage({ params }: { params: Params }) {
   const { id } = await params;
   if (!VOTE_ID.test(id)) notFound();
-  const [detail, synced] = await Promise.all([getVote(id), lastSynced()]);
+  const [detail, synced, link] = await Promise.all([getVote(id), lastSynced(), getVoteBillLink(id)]);
   if (detail === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
   if (detail === null) notFound();
   if (isElection(detail.vote)) return <ElectionPage vote={detail.vote} choices={detail.choices} synced={synced} />;
@@ -79,7 +81,10 @@ export default async function VotePage({ params }: { params: Params }) {
   }));
   const isSenate = v.chamber === "senate";
   const dotSize = isSenate ? 14 : 8;
-  const bill = v.bill_id ? billUrl(v.bill_id) : null;
+  // The bill named in the lede: the linked bill (the vote file's, else the one whose actions cite
+  // this roll call), on its page here once it's stored, else on Congress.gov.
+  const billId = link?.linked_bill_id ?? v.bill_id;
+  const billHref = billId ? (link?.bill ? billPath(billId) : billUrl(billId)) : null;
 
   return (
     <>
@@ -100,15 +105,16 @@ export default async function VotePage({ params }: { params: Params }) {
       <p className="lede">
         {v.question}
         {v.amendment_ref ? ` · Amendment ${v.amendment_ref}` : null}
-        {v.bill_id ? (
+        {billId ? (
           <>
             {" · "}
-            {bill ? <a href={bill}>{billLabel(v.bill_id)}</a> : billLabel(v.bill_id)}
+            {billHref && link?.bill ? <Link href={billHref}>{billLabel(billId)}</Link> : billHref ? <a href={billHref}>{billLabel(billId)}</a> : billLabel(billId)}
           </>
         ) : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length <= 3 ? ` · ${v.nomination_ref}` : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length > 3 ? ` · ${v.nomination_ref.split(", ").length} nominations en bloc` : null}
       </p>
+      <BillLinkNote link={link} chamber={v.chamber} />
 
       <div className="vgrid">
         <div>
@@ -251,6 +257,41 @@ export default async function VotePage({ params }: { params: Params }) {
           <Roster members={roster} />
         </section>
       </div>
+    </>
+  );
+}
+
+/**
+ * The bill this roll call is on and the stage it's reached, and, when the roll call record and
+ * Congress.gov's bill actions name different measures (votes.bill_link = 'disagree', such as a
+ * vote on a rule the bill's actions also cite), both. The roll call's own record wins.
+ */
+function BillLinkNote({ link, chamber }: { link: VoteBillLink | null; chamber: "house" | "senate" }) {
+  if (!link?.linked_bill_id) return null;
+  const record = chamber === "senate" ? "Senate's roll call record" : "House Clerk's roll call record";
+  const ref = (id: string) => {
+    const path = id === link.bill?.id ? billPath(id) : null;
+    return path ? <Link href={path}>{billLabel(id)}</Link> : billLabel(id);
+  };
+  const other = link.bill_link === "disagree" ? link.bill_id_from_actions : null;
+  return (
+    <>
+      {link.bill ? (
+        <p className="note">
+          {ref(link.bill.id)}
+          {link.bill.title ? `, ${shortTitle(link.bill.title, 120)}` : ""}: {stageText(link.bill.status_stage)}
+          {link.bill.status_date ? ` (${dayDate(link.bill.status_date)})` : ""}.
+        </p>
+      ) : null}
+      {link.bill_link === "actions_only" ? (
+        <p className="note">The {record} names no bill; Congress.gov lists this roll call among {ref(link.linked_bill_id)}&apos;s actions.</p>
+      ) : null}
+      {other ? (
+        <p className="note">
+          The {record} names {ref(link.linked_bill_id)}, and this page follows it. Congress.gov lists this roll call among the actions of{" "}
+          {billPath(other) ? <Link href={billPath(other)!}>{billLabel(other)}</Link> : billLabel(other)} too, as it does when a vote on a rule brings a bill to the floor.
+        </p>
+      ) : null}
     </>
   );
 }
