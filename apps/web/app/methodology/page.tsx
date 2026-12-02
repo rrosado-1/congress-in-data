@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = { title: "Methodology" };
 
@@ -6,7 +7,7 @@ export default function MethodologyPage() {
   return (
     <>
       <h1>Methodology and definitions</h1>
-      <p className="lede">How the site counts votes, groups members by party and follows bills.</p>
+      <p className="lede">How the site counts votes, groups members by party, works out party statistics and follows bills.</p>
       <dl className="defs">
         <dt>Roll call vote</dt>
         <dd>
@@ -25,17 +26,12 @@ export default function MethodologyPage() {
           whichever party that is. An independent with no caucus on record is shown as their own group. A member who switches
           party mid-term is counted with their old party for votes before the switch and their new one after.
         </dd>
-        <dt>Party unity vote</dt>
-        <dd>A vote where most Democrats* voted one way and most Republicans voted the other.</dd>
-        <dt>Bipartisan</dt>
-        <dd>A vote where most Democrats* and most Republicans voted the same way.</dd>
-        <dt>Broke with their party</dt>
-        <dd>A member who voted yea or nay against the way most of their party group voted. Present and not voting don&apos;t count.</dd>
-        <dt>Senate nomination votes</dt>
+        <dt id="nominations">Senate nomination votes</dt>
         <dd>
           Votes on confirming nominees, including cloture on a nomination, are marked Nomination. They&apos;re left out of
           party statistics by default, because the Senate holds many of them along party lines; you can switch them on where
-          those statistics appear.
+          those statistics appear, such as the <Link href="/parties">Parties</Link> page. Missed votes always count them, since a
+          vote is missed whatever the question.
         </dd>
         <dt>Speaker elections</dt>
         <dd>
@@ -89,6 +85,91 @@ export default function MethodologyPage() {
         <dt>Times</dt>
         <dd>All dates and times are Eastern.</dd>
       </dl>
+
+      <section className="sec" id="party-statistics">
+        <h2>Party statistics</h2>
+        <p className="note">
+          The figures on the <Link href="/parties">Parties</Link> page. They count published roll calls only: votes held back by
+          the checks above and Speaker elections are left out. Members are grouped as above, so independents who caucus with a
+          party count with it and are marked *.
+        </p>
+        <dl className="defs">
+          <dt id="party-side">A party&apos;s side</dt>
+          <dd>
+            On each roll call, the way more of the party&apos;s members voted: yea if more of them voted yea than nay, nay if
+            more voted nay. Members who answered present or didn&apos;t vote aren&apos;t counted. If as many voted yea as nay,
+            or none voted either way, the party has no side on that vote. Only Democrats* and Republicans have a side; an
+            independent who caucuses with neither party is counted on their own, with no side and no unity score.
+          </dd>
+          <dt id="party-unity">Party unity vote</dt>
+          <dd>
+            A roll call where the Democrats&apos;* side and the Republicans&apos; side were opposite: most Democrats* voted yea
+            and most Republicans nay, or the other way round. This is the site&apos;s own rule, stated here in full; other
+            sources that publish party unity figures may draw the line differently, so their numbers can differ.
+          </dd>
+          <dt id="bipartisan">Bipartisan vote</dt>
+          <dd>
+            A roll call where both parties had a side and it was the same side. This includes lopsided and unanimous votes, so a
+            vote counts as bipartisan however few members of either party voted the other way.
+          </dd>
+          <dt id="neither">Neither</dt>
+          <dd>A roll call where at least one party had no side: its members split evenly, or none of them voted yea or nay.</dd>
+          <dt id="unity-score">Unity score</dt>
+          <dd>
+            How often a member voted with their party&apos;s side on party unity votes: their votes with the party divided by
+            all their yeas and nays on those votes. Present and not voting are left out. A member who changed caucus during a
+            Congress is counted with each caucus for the votes cast in it. The Speaker&apos;s score counts the votes the Speaker
+            cast, like anyone else&apos;s. A party&apos;s unity on the Parties page pools all its members: the share of all
+            their yeas and nays on party unity votes that went with the party&apos;s side.
+          </dd>
+          <dt id="against-party">Votes against the party</dt>
+          <dd>
+            A yea or nay opposite the member&apos;s own party&apos;s side, counted only on party unity votes. The Parties page
+            lists the members with the most of these and the latest ones.
+          </dd>
+          <dt id="broke-with-party">Broke with their party (vote pages)</dt>
+          <dd>
+            Each vote page lists who broke with their party on that roll call: anyone who voted yea or nay against the way most
+            of their own party group voted, whatever the other party did. Present and not voting don&apos;t count. This mark
+            is broader than the count above: on a bipartisan vote, or one where the other party had no side, a member can
+            break with their party on the vote page without it counting as a vote against the party in the statistics. The
+            vote-page mark also shows on nomination votes, even while the nomination switch leaves them out of the
+            statistics.
+          </dd>
+          <dt id="missed-votes">Missed votes</dt>
+          <dd>
+            The roll calls a member didn&apos;t vote in (listed as Not voting) divided by the roll calls the chamber&apos;s
+            record lists them on. Every sitting member is listed on every roll call, as Not voting if absent, so for nearly
+            every member this is every roll call in their chamber while they served: a member who joined or left during a
+            Congress is counted only for their time in office, and a vacant seat counts against no one. Nomination votes count;
+            Speaker elections don&apos;t.
+          </dd>
+          <dt id="speaker">The Speaker</dt>
+          <dd>
+            The House record lists the Speaker only on the roll calls the Speaker votes in, and never as Not voting, so the
+            record can&apos;t show a missed vote. The site gives the Speaker no missed-vote rate, only this note. The site
+            finds this from the record itself, not from a list of names. A member who was Speaker for only part of a Congress
+            is listed as Not voting at other times, so they do get a missed-vote rate, over the roll calls that list them.
+          </dd>
+          <dt id="delegates">Delegates and the Resident Commissioner</dt>
+          <dd>
+            The House&apos;s delegates and the Resident Commissioner of Puerto Rico are listed only on the roll calls they may
+            vote in, a small share of the House&apos;s roll calls. Their missed-vote rate is over those roll calls, not all of
+            them, and their votes count in party statistics like anyone else&apos;s.
+          </dd>
+          <dt id="nomination-switch">The nomination switch</dt>
+          <dd>
+            Senate nomination votes are left out of party unity votes, bipartisan votes, unity scores and votes against the
+            party unless you switch them on. The switch changes a chamber&apos;s figures only if it held nomination votes; so
+            far only the Senate has.
+          </dd>
+          <dt>Updates</dt>
+          <dd>
+            Party statistics are worked out again after each sync that stores new or changed votes, and once a night. If that
+            fails, the previous figures stay up until the next one succeeds.
+          </dd>
+        </dl>
+      </section>
 
       <section className="sec" id="feed">
         <h2>Activity feed</h2>
