@@ -7,10 +7,12 @@
  *   stored one, so a backfill and the 30-minute sync fetching the same bill can't undo each other.
  * - Sponsors and cosponsors missing from members get a stub row first (members.is_stub), so the
  *   foreign keys hold; a real row is never touched (on conflict do nothing).
- * - status_stage, status_date and status_detail are left alone: the derived-status step (PR 6)
- *   recomputes them from the stored actions.
+ * - The derived status (status_stage, status_date, status_detail, status_seq, status_unmapped;
+ *   see derive.ts) is computed from the actions just written, in the same transaction, so a bill's
+ *   stage never disagrees with its actions.
  */
-import type { Sql } from "../db.js";
+import type { Queryable, Sql } from "../db.js";
+import { rollCallResults, statusFromRows, storedUnmapped, type StatusBill, type StatusRow, type StoredStatus } from "./derive.js";
 import type { BillActionRow, BillCommitteeRow, MemberRef, ParsedBill, ParsedCosponsor } from "./parse.js";
 
 export interface FetchedBill {
@@ -49,7 +51,26 @@ export function stubRows(fetched: FetchedBill): { bioguide_id: string; first_nam
   }));
 }
 
-export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date): Promise<StoreBillOutcome> {
+/**
+ * Derives a bill's status from its action rows and the stored roll calls they cite, and writes it
+ * to the bill. storeBill calls it in its transaction, after the actions.
+ */
+export async function writeBillStatus(sql: Queryable, bill: StatusBill, rows: readonly StatusRow[]): Promise<StoredStatus> {
+  const status = statusFromRows(bill, rows, await rollCallResults(sql, rows.flatMap((r) => r.vote_ids ?? [])));
+  const unmapped = storedUnmapped(status.unmapped);
+  await sql`
+    update bills set status_stage = ${status.stage}, status_date = ${status.date}, status_detail = ${status.detail},
+      status_seq = ${status.seq}, status_unmapped = ${unmapped === null ? null : pgTextArray(unmapped)}::text[]
+    where id = ${bill.id}`;
+  return status;
+}
+
+export interface StoreBillOptions {
+  /** Called with the status written for the bill (not for a stale copy). */
+  onStatus?: (status: StoredStatus) => void;
+}
+
+export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date, options: StoreBillOptions = {}): Promise<StoreBillOutcome> {
   const b = fetched.bill;
   return sql.begin(async (tx) => {
     const stubs = stubRows(fetched);
@@ -85,6 +106,8 @@ export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date)
       }));
       await tx`insert into bill_actions ${tx(rows, "bill_id", "seq", "action_date", "action_time", "source_system", "action_code", "type", "text", "vote_ids", "committee_codes")}`;
     }
+    const status = await writeBillStatus(tx, b, fetched.actions);
+    options.onStatus?.(status);
 
     await tx`delete from bill_cosponsors where bill_id = ${b.id}`;
     for (let i = 0; i < fetched.cosponsors.length; i += CHUNK) {

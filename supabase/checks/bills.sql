@@ -61,3 +61,32 @@ select relname, pg_size_pretty(pg_total_relation_size(oid)) as total
 from pg_class where relname in ('bills', 'bill_actions', 'bill_cosponsors', 'bill_committees')
 union all
 select 'database', pg_size_pretty(database_size_bytes());
+
+-- 9. Derived status (PR 6): bills per stage. Expect every bill to have one (no null row), and
+--    'introduced' or 'referred' to hold most of them.
+select coalesce(status_stage, '(none)') as stage, count(*) from bills where congress = 119 group by 1 order by 2 desc;
+
+-- 10. Every bill Congress.gov lists as a law is at Became law. Expect no rows. The nightly also
+--     checks against /law/119 itself (sync_runs.summary.law_check).
+select id, status_stage, status_detail, laws from bills
+where congress = 119 and cardinality(laws) > 0 and status_stage is distinct from 'became_law'
+order by id limit 20;
+
+-- 11. Actions the status patterns couldn't place: how many bills and actions, then the most common
+--     wordings (numbers folded). Expect a small share of bills; each wording here is a pattern to add
+--     in packages/sync/src/bills/status.ts (after which `npm run sync:status` recomputes).
+select count(*) as bills_with_unmapped, coalesce(sum(cardinality(status_unmapped)), 0) as unmapped_actions,
+       round(100.0 * count(*) / nullif((select count(*) from bills where congress = 119), 0), 2) as pct_of_bills
+from bills where congress = 119 and status_unmapped is not null;
+select regexp_replace(left(u.text, 160), '[0-9]+', '#', 'g') as wording, count(distinct b.id) as bills, min(b.id) as example
+from bills b cross join lateral unnest(b.status_unmapped) as u(text)
+where b.congress = 119
+group by 1 order by 2 desc, 1 limit 25;
+
+-- 12. The status points at a real action: status_seq within the bill's actions and status_date that
+--     action's date. Expect no rows.
+select b.id, b.status_seq, b.status_date, a.action_date
+from bills b left join bill_actions a on a.bill_id = b.id and a.seq = b.status_seq
+where b.congress = 119 and b.status_stage is not null and b.status_seq is not null
+  and a.action_date is distinct from b.status_date
+order by b.id limit 20;

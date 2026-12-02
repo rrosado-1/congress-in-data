@@ -1,7 +1,7 @@
 /**
  * Bills in the 30-minute sync: the window from the watermark, listed per Congress, the watermark
- * moving only when a window is finished, a stopped run keeping its window and page, failed bills
- * retried on later runs, and the step's time limit.
+ * moving only when a window is finished, a stopped run keeping its window and page, a listing
+ * that moves between its pages, failed bills retried on later runs, and the step's time limit.
  */
 import { describe, expect, it } from "vitest";
 import { RequestBudget, RunStoppedError } from "../src/budget.js";
@@ -122,7 +122,8 @@ describe("syncRecentBills", () => {
     const listing = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
     const run = setup(listing, { pageSize: 8 });
     const { stats } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
-    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
+    // Each later page starts on the last entry already read (8 a page: offsets 0, 7, 14).
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "7", "14"]);
     expect(stats.fetched).toBe(20);
   });
 
@@ -166,7 +167,7 @@ describe("syncRecentBills", () => {
     const second = setup(listing, { db: first.db, now: later, pageSize: 8 });
     const { cursor, stats } = await syncRecentBills(second.ctx, kept, { save: second.save });
     const lists = second.web.requested.filter((r) => r.path === "/bill/119");
-    expect(lists.map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
+    expect(lists.map((r) => r.query.get("offset"))).toEqual(["0", "7", "14"]);
     expect(lists[0]!.query.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
     // Bills read by the first run are skipped without a request.
     expect(stats.skipped).toBe(readFirst);
@@ -191,7 +192,7 @@ describe("syncRecentBills", () => {
     await syncRecentBills(second.ctx, kept, { save: second.save });
     // H.R. 9 is now 8th in the listing: an offset of 8 would have skipped it.
     for (let n = 1; n <= 20; n++) expect(first.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
-    expect(second.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
+    expect(second.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "7", "14"]);
   });
 
   it("reads a listing again from the start when its count changes between its pages in one run", async () => {
@@ -206,8 +207,51 @@ describe("syncRecentBills", () => {
       return page;
     };
     await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
-    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "0", "8", "16"]);
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "7", "0", "7", "14"]);
     for (let n = 1; n <= 20; n++) expect(run.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
+  });
+
+  it("reads a listing again from the start when an entry leaves and another arrives between its pages (the count stays the same)", async () => {
+    // The reviewer's case: after page 1, H.R. 3 leaves the listing and H.R. 21 arrives at its end.
+    // The count is still 20, but every entry after H.R. 3 moved up one place.
+    const all = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
+    const swapped = [...all.filter((e) => e.number !== "3"), listEntry(119, "hr", 21, "2026-12-02")];
+    let entries = all;
+    const run = setup([], { pageSize: 8, routes: syntheticBill(119, "hr", 21, "2026-12-02T10:00:00Z") });
+    run.web.routes["/bill/119"] = (q: URLSearchParams) => {
+      const offset = Number(q.get("offset"));
+      const page = { bills: entries.slice(offset, offset + 8), pagination: { count: entries.length } };
+      if (offset === 0) entries = swapped;
+      return page;
+    };
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    // Page 2 started at 7 found H.R. 9 where H.R. 8 was, so the listing was read again from 0.
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "7", "0", "7", "14"]);
+    expect(run.db.bills.has("119-hr-9")).toBe(true);
+    for (let n = 1; n <= 21; n++) expect(run.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
+    expect(cursor.window).toBeNull();
+  });
+
+  it("stops cleanly, keeping its window, when a listing moves again after it was read again", async () => {
+    const all = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
+    let entries = all;
+    let firstPages = 0;
+    const run = setup([], { pageSize: 8 });
+    run.web.routes["/bill/119"] = (q: URLSearchParams) => {
+      const offset = Number(q.get("offset"));
+      const page = { bills: entries.slice(offset, offset + 8), pagination: { count: entries.length } };
+      // Each time the first page is listed, the listing's earliest remaining entry leaves it.
+      if (offset === 0) entries = entries.slice(1).concat(listEntry(119, "hr", 100 + ++firstPages, "2026-12-02"));
+      return page;
+    };
+    const stop = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save }).catch((e: unknown) => e);
+    expect(stop).toBeInstanceOf(RunStoppedError);
+    expect((stop as RunStoppedError).reason).toBe("time_limit");
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "7", "0", "7"]);
+    const kept = run.saved.at(-1)!;
+    expect(kept.watermark).toBe("2026-12-02T11:00:00.000Z");
+    expect(kept.window).toMatchObject({ from: "2026-12-02T10:00:00.000Z", congressIndex: 0 });
+    expect(run.ctx.fetchFailures).toEqual([]);
   });
 
   it("stops itself at the bill step's time limit, keeping its window and page", async () => {
@@ -217,7 +261,7 @@ describe("syncRecentBills", () => {
     const route = run.web.routes["/bill/119"] as (q: URLSearchParams) => unknown;
     run.web.routes["/bill/119"] = (q: URLSearchParams) => {
       // The second page is listed 16 minutes in: none of its bills is started.
-      if (q.get("offset") === "8") clock += BILL_STEP_MS + 60_000;
+      if (q.get("offset") === "7") clock += BILL_STEP_MS + 60_000;
       return route(q);
     };
     const stop = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save }).catch((e: unknown) => e);

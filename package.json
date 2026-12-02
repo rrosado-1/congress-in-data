@@ -19,6 +19,7 @@
     "sync:incremental": "npm run incremental -w @cid/sync",
     "sync:nightly": "npm run nightly -w @cid/sync",
     "sync:backfill": "npm run backfill -w @cid/sync",
-    "sync:maintenance": "npm run maintenance -w @cid/sync"
+    "sync:maintenance": "npm run maintenance -w @cid/sync",
+    "sync:status": "npm run status -w @cid/sync"
   }
 }

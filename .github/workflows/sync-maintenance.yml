@@ -4,8 +4,17 @@ name: Sync maintenance
 # Rewrites raw_payloads (VACUUM FULL) and rebuilds member_votes' indexes (REINDEX CONCURRENTLY) to give dead
 # space back toward the free plan's 500 MB, marks runs left 'running' by killed jobs as failed,
 # and logs the database size before and after. Uses no Congress.gov requests.
+# With task "status", instead recomputes every stored bill's derived status from its stored actions
+# (after the status patterns change); also no Congress.gov requests.
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        description: maintenance (VACUUM, REINDEX) or status (recompute bill status)
+        required: true
+        type: choice
+        options: [maintenance, status]
+        default: maintenance
 
 concurrency:
   group: sync-maintenance
@@ -18,5 +27,5 @@ jobs:
   maintenance:
     uses: ./.github/workflows/_sync.yml
     with:
-      command: maintenance
+      command: ${{ inputs.task }}
     secrets: inherit

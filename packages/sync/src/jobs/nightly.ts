@@ -11,11 +11,19 @@
  * Phase 2: records the database size in the run summary, so growth toward the free 500 MB is visible,
  * and re-links every vote to the bills whose actions cite it, listing disagreements between a
  * vote file's bill and the actions', roll calls cited by actions but not stored, and votes naming
- * a bill that isn't stored (sync_runs.summary.vote_bill_links). Uses no Congress.gov requests.
+ * a bill that isn't stored (sync_runs.summary.vote_bill_links). Then recomputes the derived status
+ * of bills whose actions cite a roll call, from the stored actions and roll calls (summary.bill_status;
+ * a roll call stored after its bill can change a result), and checks that every law Congress.gov lists for the
+ * current Congress is stored at Became law (summary.law_check: one request per 250 laws, the
+ * only Congress.gov requests in Phase 2's part).
  * Later phases: committees, /member?fromDateTime.
  */
 import { databaseSizeBytes, formatMb } from "../guard.js";
+import { RunStoppedError } from "../budget.js";
+import { createBillApi } from "../bills/api.js";
 import { linkVotesToBills } from "../bills/link.js";
+import { checkLaws, recomputeForRun } from "../bills/status-run.js";
+import { currentCongress } from "../normalize.js";
 import { failStaleRuns } from "../sync-runs.js";
 import { log } from "../log.js";
 import { indexFromData, loadMembers } from "../members.js";
@@ -40,5 +48,15 @@ export async function runNightly(ctx: JobContext): Promise<{ cursor?: unknown }>
     throw error;
   }
   await linkVotesToBills(ctx);
+  await recomputeForRun(ctx);
+  try {
+    await checkLaws(ctx, createBillApi(ctx), currentCongress(ctx.now()).congress);
+  } catch (error) {
+    // The check reports; a failed read of the list shouldn't fail the night's other work.
+    if (error instanceof RunStoppedError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.summary.law_check = { error: message };
+    log("warn", "law check failed", { error: message });
+  }
   return {};
 }
