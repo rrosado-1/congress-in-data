@@ -4,6 +4,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { classifyProbe } from "../src/jobs/check.js";
+import { retryQuarantined } from "../src/jobs/votes.js";
+import { parseSenateVoteMenu } from "../src/sources/senate.js";
+import { crossCheckHouseSession, listHouseVotes } from "../src/votes/crosscheck.js";
 import { describeMaintenanceError, MAINTENANCE_STATEMENTS } from "../src/jobs/maintenance.js";
 import { houseRollCallUrl } from "../src/sources/house-clerk.js";
 import { HOUSE_END_AFTER_MISSING_COMPLETE, ingestHouseSession, ingestHouseYear } from "../src/votes/ingest.js";
@@ -59,6 +62,15 @@ describe("House year walk", () => {
     expect([...db.votes.keys()].sort()).toEqual(["h-119-2-1", "h-119-2-2", "h-119-2-8"]);
     expect(stats.skipped).toEqual([3, 4, 5].map((n) => houseRollCallUrl(2026, n)));
     expect(web.requested).toEqual([1, 2, 3, 4, 5, 8, 9, 10, 11].map((n) => houseRollCallUrl(2026, n)));
+  });
+
+  it("a server error in the middle of the numbering is a gap: listed as skipped, and still a failure for this run", async () => {
+    const web = clerk([1, 3, 4], { [houseRollCallUrl(2026, 2)]: { status: 503, body: "busy" } });
+    const ctx = fakeContext(new FakeDb(), web, NOW);
+    const stats = await ingestHouseYear(ctx, indexFromFixture(), 2026);
+    expect(stats.skipped).toEqual([houseRollCallUrl(2026, 2)]);
+    expect(ctx.fetchFailures).toEqual([houseRollCallUrl(2026, 2)]);
+    expect(ctx.summary.skipped_files).toEqual([houseRollCallUrl(2026, 2)]);
   });
 
   it("an empty new year: three 'Error sanitizing' pages mean no votes yet, not a failure", async () => {
@@ -118,5 +130,52 @@ describe("maintenance", () => {
     const timeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
     expect(describeMaintenanceError("vacuum full raw_payloads", timeout).hint).toMatch(/long-running transaction elsewhere/);
     expect(describeMaintenanceError("x", new Error("disk full")).hint).toBeUndefined();
+  });
+});
+
+describe("year-boundary edges", () => {
+  it("dates a Senate vote on January 1 or 2 in the next year, from the menu's numbering", () => {
+    const menu = `<vote_summary><congress>119</congress><session>2</session><congress_year>2026</congress_year><votes>
+      <vote><vote_number>00002</vote_number><vote_date>02-Jan</vote_date></vote>
+      <vote><vote_number>00001</vote_number><vote_date>30-Dec</vote_date></vote>
+      <vote><vote_number>00000</vote_number><vote_date>05-Jan</vote_date></vote>
+    </votes></vote_summary>`;
+    const parsed = parseSenateVoteMenu(menu)!;
+    const byNumber = Object.fromEntries(parsed.votes.map((v) => [v.voteNumber, v.isoDate]));
+    expect(byNumber).toEqual({ 0: "2026-01-05", 1: "2026-12-30", 2: "2027-01-02" });
+  });
+
+  it("retries a quarantined House vote from the file it was stored from, not one rebuilt from its session", async () => {
+    const db = new FakeDb();
+    // A 119-2 vote cast on January 2, 2027, filed in the Clerk's 2027 directory.
+    const url = houseRollCallUrl(2027, 1);
+    db.addVote({ id: "h-119-2-1", chamber: "house", congress: 119, session: 2, roll_number: 1, voted_at: new Date("2027-01-02T17:00:00Z"), source_url: url, status: "quarantined", quarantine_reason: "no member record for 1 voter(s)" });
+    db.membersUpdatedAt = db.stamp();
+    const web = new FakeWeb({ [url]: ERROR_PAGE });
+    await retryQuarantined(fakeContext(db, web, NOW), indexFromFixture(), { limit: 10 });
+    expect(web.requested).toEqual([url]);
+  });
+});
+
+describe("House cross-check", () => {
+  it("spends no request on a session with nothing stored", async () => {
+    const db = new FakeDb();
+    db.answer = ((text: string) => {
+      if (/official_totals -> 'congress_gov' as check/.test(text)) return [];
+      throw new Error(`unexpected query: ${text}`);
+    }) as FakeDb["answer"];
+    const ctx = fakeContext(db, new FakeWeb(), NOW);
+    let calls = 0;
+    ctx.congressGov = { GET: async () => (calls++, { response: new Response(null, { status: 404 }) }) } as unknown as typeof ctx.congressGov;
+    expect(await crossCheckHouseSession(ctx, 120, 1)).toMatchObject({ checked: 0, notListed: 0 });
+    expect(calls).toBe(0);
+  });
+
+  it("reads a listing Congress.gov doesn't have yet (404) as empty, and other errors as errors", async () => {
+    const ctx = fakeContext(new FakeDb(), new FakeWeb(), NOW);
+    ctx.congressGov = { GET: async () => ({ response: new Response(null, { status: 404 }), error: {} }) } as unknown as typeof ctx.congressGov;
+    expect(await listHouseVotes(ctx, 120, 1)).toEqual([]);
+    ctx.congressGov = { GET: async () => ({ response: new Response(null, { status: 500 }), error: {} }) } as unknown as typeof ctx.congressGov;
+    await expect(listHouseVotes(ctx, 120, 1)).rejects.toThrow(/HTTP 500/);
   });
 });

@@ -7,7 +7,7 @@
 import { fetchWithRetry, userAgent } from "../http.js";
 import { log } from "../log.js";
 import { sessionYear } from "../normalize.js";
-import { houseRollCallUrl, parseHouseRollCall } from "../sources/house-clerk.js";
+import { HOUSE_CLERK_BASE_URL, houseRollCallUrl, parseHouseRollCall } from "../sources/house-clerk.js";
 import { parseSenateVote, parseSenateVoteMenu, senateVoteMenuUrl, senateVoteUrl } from "../sources/senate.js";
 import type { JobContext } from "../jobs/context.js";
 import { buildVote, type MemberIndex } from "./build.js";
@@ -25,8 +25,9 @@ export interface IngestStats {
   conflicts: number;
   quarantinedIds: string[];
   /**
-   * Files missing inside a range that continued past them (a House roll number with later ones
-   * present, a Senate vote the menu lists): skipped, and listed in the run summary.
+   * Files missing or failing inside a range that continued past them (a House roll number with
+   * later ones present, a Senate vote the menu lists): skipped, and listed in the run summary.
+   * House gaps are asked for again on later runs (see syncRecentVotes).
    */
   skipped: string[];
 }
@@ -69,6 +70,11 @@ const SENATE_BACKOFF_MS = [60_000, 180_000, 300_000, 600_000];
 
 /** A source answered with a server error even after retries. One bad file shouldn't stop a run. */
 export class SourceError extends Error {}
+
+/** A 4xx other than 404 (a 403 senate.gov keeps sending after the backoff): we're blocked. */
+export function isBlocked(error: unknown): boolean {
+  return error instanceof SourceError && /HTTP 4\d\d/.test(error.message);
+}
 
 /**
  * A source file's body, or "" when it doesn't exist (HTTP 404). The House Clerk answers a missing
@@ -168,7 +174,11 @@ export interface HouseYearStats extends IngestStats {
 export interface HouseWalkOptions extends IngestOptions {
   /** First roll number to ask for (default 1). */
   startAt?: number;
-  /** Roll numbers before startAt to fetch again (recent votes, for corrections). */
+  /**
+   * Roll numbers before startAt to fetch again: recent votes (for corrections) and gaps (numbers
+   * below the highest stored one that aren't stored). One that's still missing or failing is
+   * listed as skipped.
+   */
   alsoRefetch?: number[];
   /** Roll numbers already stored that needn't be fetched (the backfill). */
   skip?: Set<number>;
@@ -192,17 +202,20 @@ export async function ingestHouseYear(ctx: JobContext, index: MemberIndex, year:
   const knownLast = options.knownLast ?? 0;
   const ingest = (roll: number) => ingestOne(ctx, index, "house-clerk", houseRollCallUrl(year, roll), parseHouseRollCall, { force: options.force }, stats);
 
-  for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) await ingest(roll);
+  for (const roll of [...refetch].filter((r) => r < start).sort((a, b) => a - b)) {
+    const outcome = await ingest(roll);
+    if (outcome === "missing" || outcome === "failed") stats.skipped.push(houseRollCallUrl(year, roll));
+  }
 
   // The Clerk has answered both ways for a roll number past the end of a session: a 200 error
   // page (on Dec 1, 2026 in the morning) and HTTP 500 (that afternoon). So the walk ends after
-  // several in a row that are missing or failing. Misses followed by a vote are gaps: skipped and
-  // listed in the summary. The trailing ones aren't counted.
+  // several in a row that are missing or failing. Misses and failures followed by a vote are
+  // gaps: skipped, listed in the summary, and asked for again on later runs. The trailing ones
+  // aren't counted.
   let trailing: { roll: number; outcome: "missing" | "failed"; url: string }[] = [];
   let lastRoll = start - 1;
   const closeGap = () => {
-    const gap = trailing.filter((t) => t.outcome === "missing").map((t) => t.url);
-    stats.skipped.push(...gap);
+    stats.skipped.push(...trailing.map((t) => t.url));
     trailing = [];
   };
   for (let roll = start; trailing.length < endAfter || roll <= knownLast; roll++) {
@@ -301,14 +314,26 @@ export async function ingestSenateSession(
   return { ...stats, menuCount: menu.votes.length, empty: menu.votes.length === 0 };
 }
 
-/** Re-ingest specific stored votes (e.g. quarantined ones after a member data update). */
-export async function reingestVotes(ctx: JobContext, index: MemberIndex, ids: string[], options: IngestOptions = { force: true }): Promise<IngestStats> {
+/**
+ * Re-ingest specific stored votes (e.g. quarantined ones after a member data update). A House
+ * vote is fetched from the file it was stored from, when given: the year directory it came from
+ * isn't always its session's year (a vote on January 1 or 2 of the next year).
+ */
+export async function reingestVotes(
+  ctx: JobContext,
+  index: MemberIndex,
+  votes: (string | { id: string; sourceUrl: string | null })[],
+  options: IngestOptions = { force: true },
+): Promise<IngestStats> {
   const stats = emptyStats();
-  for (const id of ids) {
+  for (const vote of votes) {
+    const id = typeof vote === "string" ? vote : vote.id;
+    const stored = typeof vote === "string" ? null : vote.sourceUrl;
     const [chamberCode, c, s, n] = id.split("-");
     const congress = Number(c), session = Number(s), number = Number(n);
     if (chamberCode === "h") {
-      await ingestOne(ctx, index, "house-clerk", houseRollCallUrl(sessionYear(congress, session), number), parseHouseRollCall, options, stats);
+      const url = stored?.startsWith(`${HOUSE_CLERK_BASE_URL}/`) ? stored : houseRollCallUrl(sessionYear(congress, session), number);
+      await ingestOne(ctx, index, "house-clerk", url, parseHouseRollCall, options, stats);
     } else {
       await ingestOne(ctx, index, "senate", senateVoteUrl(congress, session, number), parseSenateVote, options, stats);
     }

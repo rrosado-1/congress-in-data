@@ -187,8 +187,12 @@ describe("incremental sync over the rollover", () => {
     expect(w.requested).toContain(houseRollCallUrl(2026, 100));
     expect(w.requested).toContain(senateVoteUrl(119, 2, 114));
     expect(w.requested).not.toContain(senateVoteUrl(119, 2, 110)); // 10 days before the last vote
-    // And the 2026 directory is still walked for any later roll.
-    expect(only(w.requested, "/evs/2026/")).toEqual([100, 101, 102, 103].map((r) => houseRollCallUrl(2026, r)));
+    // And the 2026 directory is still walked for any later roll. (Only roll 100 of 2026 is stored
+    // here, so 1-99 look like gaps: the newest 20 are asked for again, and listed as skipped.)
+    const gaps = Array.from({ length: 20 }, (_, i) => 80 + i);
+    expect(only(w.requested, "/evs/2026/")).toEqual([...gaps, 100, 101, 102, 103].map((r) => houseRollCallUrl(2026, r)));
+    expect(ctx.summary.house_gaps_asked).toBe(20);
+    expect(ctx.summary.skipped_files).toEqual(gaps.map((r) => houseRollCallUrl(2026, r)));
     expect(db.written.votes ?? []).toEqual([]); // unchanged files aren't rewritten
   });
 
@@ -212,7 +216,7 @@ describe("incremental sync over the rollover", () => {
     expect(ctx.summary.members_refreshed).toBe(0);
     expect(ctx.summary.empty_indexes).toEqual(["senate 120-1"]);
 
-    // 3:37 p.m.: the file now lists them, but members were refreshed under a day ago: no new fetch.
+    // 3:37 p.m.: the file now lists them, but members were refreshed under 3 hours ago: no new fetch.
     let w = web({ speakerElection: true, legislatorsListNewMember: true });
     ctx = await run(jan2027(3, 15, 37), w);
     expect(ctx.summary.members_refreshed).toBeUndefined();
@@ -220,9 +224,9 @@ describe("incremental sync over the rollover", () => {
     expect(db.votes.get("h-120-1-2")!.status).toBe("quarantined");
     expect(ctx.summary.quarantine_retry).toMatchObject({ considered: 0 });
 
-    // Jan 4, 3:10 p.m.: a day on, members are refreshed again; the vote is retried and published.
+    // 6:10 p.m.: over 3 hours on, members are refreshed again; the vote is retried and published.
     w = web({ speakerElection: true, legislatorsListNewMember: true });
-    ctx = await run(jan2027(4, 15, 10), w);
+    ctx = await run(jan2027(3, 18, 10), w);
     expect(ctx.summary.members_refreshed).toBe(1);
     expect(db.votes.get("h-120-1-2")).toMatchObject({ kind: "election", status: "published", quarantine_reason: null });
     expect(db.votes.get("h-120-1-1")).toMatchObject({ kind: "roll_call", status: "published" });
@@ -234,6 +238,29 @@ describe("incremental sync over the rollover", () => {
     expect(positions.some((r) => r.vote_id === "h-120-1-2")).toBe(false);
     expect(positions.some((r) => r.vote_id === "h-120-1-1")).toBe(true);
     expect(ctx.changedTags.has("vote:h-120-1-2")).toBe(true);
+    // The overlap week's retries follow member refreshes, so they don't use up the nightly retry cap.
+    expect(db.votes.get("h-120-1-2")!.retries).toBe(0);
+  });
+
+  it("recovers a House roll that failed while a later one loaded: listed as skipped, then asked for again", async () => {
+    const db = seededDb();
+    const down = { status: 503, body: "busy" };
+    let w = web({ speakerElection: true, overrides: { [houseRollCallUrl(2027, 1)]: down } });
+    let ctx = fakeContext(db, w, jan2027(3, 15));
+    await runIncremental(ctx); // a partial run: fetchFailures is what makes it partial
+    expect(ctx.fetchFailures).toEqual([houseRollCallUrl(2027, 1)]);
+    expect(ctx.summary.skipped_files).toContain(houseRollCallUrl(2027, 1));
+    expect(db.votes.has("h-120-1-2")).toBe(true);
+    expect(db.votes.has("h-120-1-1")).toBe(false);
+
+    // Next run: roll 2 is the highest stored, so the walk starts at 3, and roll 1 is asked for again.
+    w = web({ speakerElection: true });
+    ctx = fakeContext(db, w, jan2027(3, 15, 37));
+    await runIncremental(ctx);
+    expect(ctx.fetchFailures).toEqual([]);
+    expect(w.requested).toContain(houseRollCallUrl(2027, 1));
+    expect(db.votes.get("h-120-1-1")).toMatchObject({ kind: "roll_call", source_url: houseRollCallUrl(2027, 1) });
+    expect(ctx.summary.skipped_files ?? []).not.toContain(houseRollCallUrl(2027, 1));
   });
 
   it("Jan 4 and 5: still both sessions; Jan 10: the 120th only", async () => {
@@ -253,11 +280,32 @@ describe("incremental sync over the rollover", () => {
     expect(ctx.summary.vote_sessions).toEqual(["120-1"]);
   });
 
-  it("still reports a real outage: a 5xx on the new menu fails the run, after the other sources were read", async () => {
+  it("still reports a real outage: a 5xx on the new menu fails the run, after the other sources and the retries", async () => {
     const w = web({ overrides: { [senateVoteMenuUrl(120, 1)]: { status: 503, body: "down" } } });
     const ctx = fakeContext(seededDb(), w, jan2027(3, 15));
     await expect(runIncremental(ctx)).rejects.toThrow(/HTTP 503/);
     expect(w.requested).toContain(senateVoteMenuUrl(119, 2));
+    expect(ctx.summary.quarantine_retry).toBeDefined(); // new members' votes were still retried
+  });
+
+  it("a Senate menu that's missing or HTML for a session with stored votes fails the run; it isn't 'no votes yet'", async () => {
+    const db = seededDb();
+    db.addVote({ id: "s-120-1-1", chamber: "senate", congress: 120, session: 1, roll_number: 1, voted_at: new Date("2027-01-06T18:00:00Z"), source_url: senateVoteUrl(120, 1, 1) });
+    const w = web(); // the 120-1 menu answers with senate.gov's HTML page
+    const ctx = fakeContext(db, w, jan2027(8, 10));
+    await expect(runIncremental(ctx)).rejects.toThrow(/vote menu for 120-1 is missing, unreadable or empty, but votes of this session are already stored/);
+    expect(ctx.summary.empty_indexes ?? []).not.toContain("senate 120-1");
+    expect(w.requested).toContain(senateVoteMenuUrl(119, 2)); // the other session was still read
+    expect(only(w.requested, "/evs/2027/").length).toBeGreaterThan(0);
+  });
+
+  it("a senate.gov block (403 after the backoff) ends the Senate part of the run, not the next menu after another backoff", async () => {
+    const w = web({ overrides: { [senateVoteMenuUrl(120, 1)]: { status: 403, body: "Forbidden" } } });
+    const ctx = fakeContext(seededDb(), w, jan2027(3, 15));
+    await expect(runIncremental(ctx)).rejects.toThrow(/HTTP 403/);
+    expect(only(w.requested, "vote_menu").every((u) => u === senateVoteMenuUrl(120, 1))).toBe(true);
+    expect(w.requested).not.toContain(senateVoteMenuUrl(119, 2));
+    expect(ctx.summary.senate_blocked).toBe(true);
   });
 
   it("still reports a real outage: the Clerk answering 5xx for a new year's first rolls leaves failures (a partial run)", async () => {

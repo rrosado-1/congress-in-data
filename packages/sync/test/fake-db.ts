@@ -108,16 +108,10 @@ export class FakeDb {
     if (q(/^select bioguide_id, lis_id from members$/)) return [...this.members.values()];
     if (q(/from party_periods$/)) return this.periods;
 
-    if (q(/^select max\(roll_number\) as max, max\(voted_at\) as last from votes where chamber = 'house' and starts_with\(source_url, \?\)$/)) {
-      const mine = votes.filter((v) => v.chamber === "house" && v.source_url.startsWith(values[0] as string));
-      if (mine.length === 0) return [{ max: null, last: null }];
-      return [{ max: Math.max(...mine.map((v) => v.roll_number)), last: new Date(Math.max(...mine.map((v) => v.voted_at.getTime()))) }];
-    }
-    if (q(/^select roll_number from votes where chamber = 'house' and starts_with\(source_url, \?\) and voted_at >= \?$/)) {
-      const since = values[1] as Date;
+    if (q(/^select roll_number, voted_at from votes where chamber = 'house' and starts_with\(source_url, \?\)$/)) {
       return votes
-        .filter((v) => v.chamber === "house" && v.source_url.startsWith(values[0] as string) && v.voted_at >= since)
-        .map((v) => ({ roll_number: v.roll_number }));
+        .filter((v) => v.chamber === "house" && v.source_url.startsWith(values[0] as string))
+        .map((v) => ({ roll_number: v.roll_number, voted_at: v.voted_at }));
     }
     if (q(/^select roll_number from votes where chamber = \? and congress = \? and session = \? and status = 'published'$/)) {
       return votes
@@ -178,15 +172,16 @@ export class FakeDb {
     if (q(/^select count\(\*\)::int as n from sync_runs where job = 'incremental' and summary ->> 'members_refreshed' is not null and started_at > \?$/)) {
       return [{ n: this.incrementalMemberRefreshes.filter((at) => at > (values[0] as Date)).length }];
     }
-    if (q(/^select v\.id from votes v where v\.status = 'quarantined'/)) {
-      const [max, all, keys, limit] = values as [number, boolean, number[], number];
+    if (q(/^select v\.id, v\.source_url from votes v where v\.status = 'quarantined'/)) {
+      const [max, all, keys, anyChamber, limit] = values as [number, boolean, number[], boolean, number];
       return votes
         .filter((v) => v.status === "quarantined" && !(v.quarantine_reason ?? "").startsWith("Congress.gov disagrees") && v.retries < max)
         .filter((v) => v.updated_at < this.membersUpdatedAt)
         .filter((v) => all || keys.includes(v.congress * 10 + v.session))
+        .filter((v) => anyChamber || v.chamber === "house")
         .sort((a, b) => b.voted_at.getTime() - a.voted_at.getTime())
         .slice(0, limit)
-        .map((v) => ({ id: v.id }));
+        .map((v) => ({ id: v.id, source_url: v.source_url }));
     }
     if (q(/^update votes set quarantine_retries = quarantine_retries \+ 1/)) {
       const out: { id: string; retries: number }[] = [];

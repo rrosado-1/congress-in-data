@@ -6,7 +6,8 @@ import { log } from "../log.js";
 import { indexFromData, loadMemberIndex, loadMembers, refreshCurrentMembers } from "../members.js";
 import { currentCongress, sessionYear } from "../normalize.js";
 import { planVoteSync, sessionLabel, type SessionRef, type VotePlan } from "../sessions.js";
-import { HOUSE_CLERK_BASE_URL } from "../sources/house-clerk.js";
+import { HOUSE_CLERK_BASE_URL, houseRollCallUrl } from "../sources/house-clerk.js";
+import { senateVoteMenuUrl } from "../sources/senate.js";
 import { crossCheckHouseSession, type CrossCheckStats } from "../votes/crosscheck.js";
 import {
   addStats,
@@ -15,7 +16,9 @@ import {
   ingestHouseSession,
   ingestHouseYear,
   ingestSenateSession,
+  isBlocked,
   reingestVotes,
+  SourceError,
   type IngestStats,
 } from "../votes/ingest.js";
 import { pruneRawPayloads } from "../votes/store.js";
@@ -25,10 +28,11 @@ import type { JobContext } from "./context.js";
 export const SESSIONS = [1, 2] as const;
 
 /**
- * A quarantined vote is retried (re-fetched and rebuilt against fresh member data) at most this
- * many times; after that it stays quarantined until its source file changes, which starts the
- * count over. About a month of nightly retries, so a vote that can't be published (a source
- * error the Clerk never fixes) isn't fetched again forever. To retry one by hand afterwards:
+ * A quarantined vote is retried (re-fetched and rebuilt against fresh member data) by the
+ * nightly job at most this many times: about a month, so a vote that can't be published (a source
+ * error the Clerk never fixes) isn't fetched again forever. A new version of its file found by the
+ * usual re-fetch window starts the count over, but by then the vote is a month old and outside
+ * that window, so in practice the count is reset by hand:
  *   update votes set quarantine_retries = 0 where id = '...';
  */
 export const MAX_QUARANTINE_RETRIES = 30;
@@ -110,56 +114,86 @@ export interface RecentVotes {
   plan: VotePlan;
   house: IngestStats;
   senate: IngestStats;
+  /**
+   * Errors from sources that couldn't be read, in order. Returned rather than thrown, so the run's
+   * other steps (retries, the cross-check) still happen; the caller throws the first at the end,
+   * so the run still ends failed.
+   */
+  errors: unknown[];
+  /** senate.gov kept refusing us (a 403 after the backoff): nothing more is asked of it this run. */
+  senateBlocked: boolean;
 }
+
+/** House roll numbers re-requested per year directory and run: gaps below the highest stored roll. */
+export const HOUSE_GAP_RETRIES_INCREMENTAL = 20;
+export const HOUSE_GAP_RETRIES_NIGHTLY = 1000;
 
 /**
  * New roll calls, plus a re-fetch of the last few days' votes (the window in which the
  * unitedstates scraper finds most corrections), for each session in the plan: the current one,
  * and during the week after a session boundary the one that just ended too (see sessions.ts).
- * A House year directory or Senate menu that doesn't exist yet means "no votes yet" and is noted
- * in the run summary; a server error in one source doesn't keep the others from being read, but
- * still fails the run, as before.
+ *
+ * - House, per year directory: the walk starts after the highest stored roll number, and gaps
+ *   below it (roll numbers that were missing or failing when the walk passed them) are asked for
+ *   again, the newest `gapRetries` of them.
+ * - A House year directory or Senate menu that doesn't exist yet means "no votes yet" and is noted
+ *   in the run summary. A Senate menu that's missing or unreadable for a session that already has
+ *   stored votes is an error.
+ * - A server error in one source doesn't keep the others from being read; a senate.gov block
+ *   (403 after the backoff) ends the Senate part of the run.
  */
-export async function syncRecentVotes(ctx: JobContext, index: MemberIndex, now = ctx.now(), recentDays = 3): Promise<RecentVotes> {
+export async function syncRecentVotes(
+  ctx: JobContext,
+  index: MemberIndex,
+  now = ctx.now(),
+  recentDays = 3,
+  gapRetries = HOUSE_GAP_RETRIES_INCREMENTAL,
+): Promise<RecentVotes> {
   const plan = planVoteSync(now);
   ctx.summary.vote_sessions = plan.sessions.map(sessionLabel);
   ctx.summary.house_years = plan.houseYears;
   if (plan.overlap) ctx.summary.overlap_week = true;
   const empty: string[] = [];
   const errors: unknown[] = [];
+  let senateBlocked = false;
   const attempt = async (what: string, step: () => Promise<void>) => {
     try {
       await step();
     } catch (error) {
       if (error instanceof RunStoppedError) throw error;
+      if (what.startsWith("Senate") && isBlocked(error)) senateBlocked = true;
       log("error", `${what}: failed; going on with the other sources`, { error: error instanceof Error ? error.message : String(error) });
       errors.push(error);
     }
   };
 
   let house = emptyStats();
+  const gapsAsked: string[] = [];
   for (const year of plan.houseYears) {
     await attempt(`House ${year}`, async () => {
       const prefix = `${HOUSE_CLERK_BASE_URL}/${year}/`;
-      const [stored] = await ctx.sql<{ max: number | null; last: Date | null }[]>`
-        select max(roll_number) as max, max(voted_at) as last from votes
+      const stored = await ctx.sql<{ roll_number: number; voted_at: Date }[]>`
+        select roll_number, voted_at from votes
         where chamber = 'house' and starts_with(source_url, ${prefix})`;
+      const rolls = new Set(stored.map((r) => r.roll_number));
+      const max = stored.reduce((m, r) => Math.max(m, r.roll_number), 0);
+      const last = stored.reduce<Date | null>((m, r) => (m && m >= r.voted_at ? m : r.voted_at), null);
       const outgoing = plan.sessions.some((s) => s.outgoing && s.year === year);
-      const since = refetchSince(now, recentDays, outgoing, stored?.last ?? null);
-      const recent = await ctx.sql<{ roll_number: number }[]>`
-        select roll_number from votes
-        where chamber = 'house' and starts_with(source_url, ${prefix}) and voted_at >= ${since}`;
-      const stats = await ingestHouseYear(ctx, index, year, {
-        startAt: (stored?.max ?? 0) + 1,
-        alsoRefetch: recent.map((r) => r.roll_number),
-      });
+      const since = refetchSince(now, recentDays, outgoing, last);
+      const recent = stored.filter((r) => r.voted_at >= since).map((r) => r.roll_number);
+      const gaps: number[] = [];
+      for (let n = max - 1; n >= 1 && gaps.length < gapRetries; n--) if (!rolls.has(n)) gaps.push(n);
+      gapsAsked.push(...gaps.map((n) => houseRollCallUrl(year, n)));
+      const stats = await ingestHouseYear(ctx, index, year, { startAt: max + 1, alsoRefetch: [...recent, ...gaps] });
       if (stats.empty) empty.push(`house ${year}`);
       house = addStats(house, stats);
     });
   }
+  if (gapsAsked.length > 0) ctx.summary.house_gaps_asked = gapsAsked.length;
 
   let senate = emptyStats();
   for (const s of plan.sessions) {
+    if (senateBlocked) break;
     await attempt(`Senate ${sessionLabel(s)}`, async () => {
       const storedSenate = await storedRolls(ctx, "senate", s.congress, s.session);
       const [last] = await ctx.sql<{ at: Date | null }[]>`
@@ -168,14 +202,23 @@ export async function syncRecentVotes(ctx: JobContext, index: MemberIndex, now =
       const stats = await ingestSenateSession(ctx, index, s.congress, s.session, {
         want: (n, isoDate) => !storedSenate.has(n) || isoDate >= cutoff,
       });
-      if (stats.empty) empty.push(`senate ${sessionLabel(s)}`);
       senate = addStats(senate, stats);
+      if (stats.empty) {
+        // "No votes yet" only for a session with nothing stored. Otherwise the menu moved, broke or
+        // is down behind an HTML page, and new votes would stop arriving without a failed run.
+        if (last?.at) {
+          throw new SourceError(
+            `the senate.gov vote menu for ${sessionLabel(s)} is missing, unreadable or empty, but votes of this session are already stored (${senateVoteMenuUrl(s.congress, s.session)})`,
+          );
+        }
+        empty.push(`senate ${sessionLabel(s)}`);
+      }
     });
   }
+  if (senateBlocked) ctx.summary.senate_blocked = true;
 
   if (empty.length > 0) ctx.summary.empty_indexes = empty;
-  if (errors.length > 0) throw errors[0];
-  return { plan, house, senate };
+  return { plan, house, senate, errors, senateBlocked };
 }
 
 export interface RetryStats extends IngestStats {
@@ -190,21 +233,33 @@ export interface RetryStats extends IngestStats {
  * MAX_QUARANTINE_RETRIES times each, and never those Congress.gov's cross-check disagrees with
  * (the cross-check clears those itself).
  */
-export async function retryQuarantined(ctx: JobContext, index: MemberIndex, options: { sessions?: SessionRef[]; limit: number }): Promise<RetryStats> {
+export async function retryQuarantined(
+  ctx: JobContext,
+  index: MemberIndex,
+  options: {
+    sessions?: SessionRef[];
+    limit: number;
+    /** Leave Senate votes out (senate.gov is refusing us this run). */
+    houseOnly?: boolean;
+    /** Count the retry toward MAX_QUARANTINE_RETRIES (default true; the overlap week's don't). */
+    count?: boolean;
+  },
+): Promise<RetryStats> {
   const keys = options.sessions?.map((s) => s.congress * 10 + s.session) ?? null;
-  const rows = await ctx.sql<{ id: string }[]>`
-    select v.id from votes v
+  const rows = await ctx.sql<{ id: string; source_url: string | null }[]>`
+    select v.id, v.source_url from votes v
     where v.status = 'quarantined'
       and coalesce(v.quarantine_reason, '') not like 'Congress.gov disagrees%'
       and v.quarantine_retries < ${MAX_QUARANTINE_RETRIES}
       and v.updated_at < (select max(m.updated_at) from members m)
       and (${keys === null}::boolean or (v.congress * 10 + v.session) = any(${keys ?? []}::int[]))
+      and (${!options.houseOnly}::boolean or v.chamber = 'house')
     order by v.voted_at desc
     limit ${options.limit}`;
-  const ids = rows.map((r) => r.id);
-  const stats = ids.length > 0 ? await reingestVotes(ctx, index, ids) : emptyStats();
+  const votes = rows.map((r) => ({ id: r.id, sourceUrl: r.source_url }));
+  const stats = votes.length > 0 ? await reingestVotes(ctx, index, votes) : emptyStats();
   let gaveUp: string[] = [];
-  if (stats.quarantinedIds.length > 0) {
+  if (stats.quarantinedIds.length > 0 && options.count !== false) {
     const counted = await ctx.sql<{ id: string; retries: number }[]>`
       update votes set quarantine_retries = quarantine_retries + 1
       where id = any(${stats.quarantinedIds}::text[]) and status = 'quarantined'
@@ -217,13 +272,17 @@ export async function retryQuarantined(ctx: JobContext, index: MemberIndex, opti
       });
     }
   }
-  return { ...stats, considered: ids.length, gaveUp };
+  return { ...stats, considered: votes.length, gaveUp };
 }
+
+/** How often the 30-minute sync may refresh current members during the overlap week. */
+export const MEMBER_REFRESH_INTERVAL_MS = 3 * 3600_000;
 
 /**
  * During the overlap week, new members' first votes can arrive before congress-legislators lists
- * them. The 30-minute sync then refreshes the current members (one small file, no API quota) when
- * a vote in the overlap sessions is quarantined for an unknown voter, at most once a day.
+ * them. The 30-minute sync then refreshes the current members (one small file on GitHub Pages, no
+ * API quota) when a vote in the overlap sessions is quarantined for an unknown voter, at most once
+ * every MEMBER_REFRESH_INTERVAL_MS.
  */
 export async function shouldRefreshMembers(ctx: JobContext, sessions: SessionRef[], now: Date): Promise<boolean> {
   const keys = sessions.map((s) => s.congress * 10 + s.session);
@@ -236,7 +295,7 @@ export async function shouldRefreshMembers(ctx: JobContext, sessions: SessionRef
   const [recent] = await ctx.sql<{ n: number }[]>`
     select count(*)::int as n from sync_runs
     where job = 'incremental' and summary ->> 'members_refreshed' is not null
-      and started_at > ${new Date(now.getTime() - DAY)}`;
+      and started_at > ${new Date(now.getTime() - MEMBER_REFRESH_INTERVAL_MS)}`;
   return !recent || recent.n === 0;
 }
 
@@ -244,7 +303,7 @@ export async function shouldRefreshMembers(ctx: JobContext, sessions: SessionRef
  * The 30-minute sync's extra step in the overlap week: refresh members if new ones are missing,
  * then retry the quarantined votes of the overlap sessions. Returns the index to use afterwards.
  */
-export async function retryNewMembersVotes(ctx: JobContext, index: MemberIndex, plan: VotePlan): Promise<RetryStats | null> {
+export async function retryNewMembersVotes(ctx: JobContext, index: MemberIndex, plan: VotePlan, options: { houseOnly?: boolean } = {}): Promise<RetryStats | null> {
   if (!plan.overlap) return null;
   let current = index;
   if (await shouldRefreshMembers(ctx, plan.sessions, ctx.now())) {
@@ -259,25 +318,46 @@ export async function retryNewMembersVotes(ctx: JobContext, index: MemberIndex, 
       log("warn", "couldn't refresh current members; quarantined votes wait for the next try", { error: message });
     }
   }
-  const retried = await retryQuarantined(ctx, current, { sessions: plan.sessions, limit: 50 });
+  // These retries follow member refreshes, up to 8 a day for a week, so they don't count toward
+  // the retry cap; the nightly ones do.
+  const retried = await retryQuarantined(ctx, current, { sessions: plan.sessions, limit: 50, houseOnly: options.houseOnly, count: false });
   ctx.summary.quarantine_retry = { considered: retried.considered, published: retried.published, quarantined: retried.quarantined, gaveUp: retried.gaveUp };
   return retried;
 }
 
-/** Nightly: re-fetch the last week, retry quarantined votes against fresh member data, cross-check the House. */
+/**
+ * Nightly: re-fetch the last week (and every House gap), retry quarantined votes against fresh
+ * member data, cross-check the House. Each step and each session's cross-check runs even when an
+ * earlier one failed (an empty new session mustn't stop the old one being checked); the first
+ * error is thrown at the end, so the run still ends failed.
+ */
 export async function reconcileVotes(ctx: JobContext, index: MemberIndex, now = ctx.now()): Promise<void> {
-  const recent = await syncRecentVotes(ctx, index, now, 7);
-  const retried = await retryQuarantined(ctx, index, { limit: 200 });
-  ctx.summary.quarantine_retry = { considered: retried.considered, published: retried.published, quarantined: retried.quarantined, gaveUp: retried.gaveUp };
-  const checks: CrossCheckStats[] = [];
-  for (const s of recent.plan.sessions) checks.push(await crossCheckHouseSession(ctx, s.congress, s.session));
-  const pruned = await pruneRawPayloads(ctx.sql);
+  const recent = await syncRecentVotes(ctx, index, now, 7, HOUSE_GAP_RETRIES_NIGHTLY);
+  const errors = [...recent.errors];
+  const step = async <T>(what: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error instanceof RunStoppedError) throw error;
+      log("error", `${what}: failed; going on with the other steps`, { error: error instanceof Error ? error.message : String(error) });
+      errors.push(error);
+      return null;
+    }
+  };
+  const retried = await step("quarantine retry", () => retryQuarantined(ctx, index, { limit: 200, houseOnly: recent.senateBlocked }));
+  if (retried) ctx.summary.quarantine_retry = { considered: retried.considered, published: retried.published, quarantined: retried.quarantined, gaveUp: retried.gaveUp };
+  const checks: Record<string, CrossCheckStats | null> = {};
+  for (const s of recent.plan.sessions) {
+    checks[sessionLabel(s)] = await step(`cross-check ${sessionLabel(s)}`, () => crossCheckHouseSession(ctx, s.congress, s.session));
+  }
+  const pruned = await step("prune raw payloads", () => pruneRawPayloads(ctx.sql));
   log("info", "nightly votes reconcile", {
     sessions: recent.plan.sessions.map(sessionLabel),
     house: brief(recent.house),
     senate: brief(recent.senate),
-    retriedQuarantined: { ...brief(retried, 50), considered: retried.considered, gaveUp: retried.gaveUp },
+    retriedQuarantined: retried ? { ...brief(retried, 50), considered: retried.considered, gaveUp: retried.gaveUp } : null,
     checks,
     prunedPayloads: pruned,
   });
+  if (errors.length > 0) throw errors[0];
 }

@@ -42,7 +42,7 @@ function documentKind(documentType: string): string {
 
 export interface SenateMenuEntry {
   voteNumber: number;
-  /** "18-Dec" as printed; the year comes from congress_year. */
+  /** "18-Dec" as printed; the year comes from congress_year (the next year for votes after December). */
   date: string;
   /** YYYY-MM-DD */
   isoDate: string;
@@ -56,12 +56,22 @@ export function parseSenateVoteMenu(body: string): { congress: number; session: 
   const year = int(root["congress_year"]);
   const votes = asArray(((root["votes"] ?? {}) as Node)["vote"] as Node[]).map((v) => {
     const date = text(v["vote_date"]);
-    const dm = date.match(/^(\d{1,2})-([A-Za-z]{3})$/);
-    const isoDate = dm ? `${year}-${String(monthNumber(dm[2]!)).padStart(2, "0")}-${dm[1]!.padStart(2, "0")}` : "";
     const tally = (v["vote_tally"] ?? {}) as Node;
     const num = (n: unknown) => (text(n) === "" ? null : int(n));
-    return { voteNumber: int(v["vote_number"]), date, isoDate, yeas: num(tally["yeas"]), nays: num(tally["nays"]) };
+    return { voteNumber: int(v["vote_number"]), date, isoDate: "", yeas: num(tally["yeas"]), nays: num(tally["nays"]) };
   });
+  // Menu dates have no year. Votes are numbered in date order, so a month earlier than the
+  // previous vote's means the session ran into the next year (a vote on January 1 or 2).
+  let carry = 0;
+  let previousMonth = 0;
+  for (const v of [...votes].sort((a, b) => a.voteNumber - b.voteNumber)) {
+    const dm = v.date.match(/^(\d{1,2})-([A-Za-z]{3})$/);
+    if (!dm) continue;
+    const month = monthNumber(dm[2]!);
+    if (month < previousMonth) carry += 1;
+    previousMonth = month;
+    v.isoDate = `${year + carry}-${String(month).padStart(2, "0")}-${dm[1]!.padStart(2, "0")}`;
+  }
   return { congress: int(root["congress"]), session: int(root["session"]), year, votes };
 }
 
