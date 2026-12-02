@@ -1,5 +1,5 @@
 /**
- * Reads for the bill pages. Every read is cached by Next.js under the tags the sync revalidates
+ * Reads for the bill pages. Every read but a bills search is cached by Next.js under the tags the sync revalidates
  * (packages/sync/src/bills/ingest.ts addBillTags, bills/link.ts): "bills" for any bill written,
  * "bill:{id}" for each one (the first 1,000 a run; past that only "bills", so every bill read
  * carries both), "votes" and "vote:{id}" for roll calls, "members" when congress-legislators
@@ -64,14 +64,16 @@ export type BillList =
   | { state: "not_ready" };
 
 export async function listBills(s: BillListState): Promise<BillList | null> {
-  const db = getSupabase(["bills", "members"]);
+  const search = parseBillSearch(s.q);
+  // Filter-only lists are a small set of addresses and are cached under the sync's tags; a
+  // search's free text would add a data-cache entry per search, so searches read uncached.
+  const db = getSupabase(["bills", "members"], { cache: !search });
   if (!db) return null;
   let query = db.from("bills").select(LIST_COLUMNS, { count: "exact" }).eq("congress", s.congress);
   if (s.type !== "all") query = query.eq("bill_type", s.type);
   if (s.stage !== "all") query = query.eq("status_stage", s.stage);
   if (s.chamber !== "all") query = query.eq("origin_chamber", s.chamber);
   if (s.policy) query = query.eq("policy_area", s.policy);
-  const search = parseBillSearch(s.q);
   if (search?.kind === "number") {
     query = query.eq("number", search.number);
     if (search.type) query = query.eq("bill_type", search.type);
