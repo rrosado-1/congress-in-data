@@ -193,7 +193,7 @@ describe("the nightly committees step", () => {
     ]);
   });
 
-  it("moves last_seen on an unchanged night and sends no tags; records leaving, joining, rejoining and rank changes as stints", async () => {
+  it("moves last_seen on an unchanged night and sends only the committees tag; records leaving, joining, rejoining and rank changes as stints", async () => {
     const db = await migratedDb();
     await seed(db);
     const web = new FakeSources();
@@ -202,7 +202,8 @@ describe("the nightly committees step", () => {
 
     const unchanged = context(db, web, at("2026-12-04"));
     await runCommittees(unchanged, { parsers: passThrough });
-    expect(unchanged.changedTags.size).toBe(0);
+    // The snapshot day and last_seen moved, so the committee pages are refreshed together.
+    expect([...unchanged.changedTags]).toEqual([COMMITTEES_TAG]);
     expect(unchanged.summary.committees).toMatchObject({ stints: { running: 5, started: 0, ended: 0, changed: 0 }, changedCommittees: 0 });
     expect((await stints(db)).every((s) => s.endsWith("2026-12-03..2026-12-04"))).toBe(true);
 
@@ -428,8 +429,10 @@ describe("the nightly committees step", () => {
 });
 
 describe("committee cache tags", () => {
-  it("sends nothing when nothing changed, and swaps member tags for `members` past the cap", () => {
+  it("sends nothing when nothing was written, `committees` alone for an unchanged roster, and swaps member tags for `members` past the cap", () => {
     expect(committeeTags({ changedCommittees: [], rosterChangedCommittees: [], rosterChangedMembers: [] })).toEqual([]);
+    expect(committeeTags({ changedCommittees: [], rosterChangedCommittees: [], rosterChangedMembers: [], roster: { written: false } })).toEqual([]);
+    expect(committeeTags({ changedCommittees: [], rosterChangedCommittees: [], rosterChangedMembers: [], roster: { written: true } })).toEqual([COMMITTEES_TAG]);
     expect(committeeTags({ changedCommittees: ["zzju00"], rosterChangedCommittees: [], rosterChangedMembers: [] })).toEqual([COMMITTEES_TAG, "committee:zzju00"]);
     const members = Array.from({ length: MAX_COMMITTEE_TAGS }, (_, i) => `Q${String(i).padStart(6, "0")}`);
     const tags = committeeTags({ changedCommittees: [], rosterChangedCommittees: ["zzju00", "zzju01"], rosterChangedMembers: members });

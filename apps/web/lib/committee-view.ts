@@ -140,7 +140,7 @@ function termOn(member: MemberRecord | undefined, day: string): { chamber: strin
 
 /**
  * Each stint with its member's name and party. `asOf` is the Congress's latest snapshot day (a stint
- * last seen then is running), `firstLoad` its first (nothing is known before it).
+ * last seen then, or later, is running), `firstLoad` its first (nothing is known before it).
  */
 export function rosterMembers(
   stints: readonly StintRow[],
@@ -152,7 +152,9 @@ export function rosterMembers(
     const m = members.get(s.bioguide_id);
     const affiliation = m ? affiliationOn(m, s.last_seen) : null;
     const chamber = termOn(m, s.last_seen)?.chamber;
-    const running = asOf !== null && s.last_seen === asOf;
+    // Last seen on or after the snapshot day the page was given: the two are read separately, so a
+    // stints read can be a night newer than the snapshot read, never counted as having left.
+    const running = asOf !== null && s.last_seen >= asOf;
     const name = m ? m.full_name?.trim() || `${m.first_name} ${m.last_name}`.trim() : s.bioguide_id;
     return {
       committeeCode: s.committee_code,

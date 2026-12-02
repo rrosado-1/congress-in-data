@@ -177,6 +177,18 @@ describe("rosters", () => {
     expect(rosterMembers(stints, new Map(), null, null).some((m) => m.running)).toBe(false);
   });
 
+  it("counts a stint seen after the snapshot day as running, so a newer stints read never empties the roster", () => {
+    // The stints read is a night newer than the snapshot read: everyone was seen Dec 3, the page's
+    // snapshot day is Dec 2. Nobody has left.
+    const newer = rosterMembers(stintsFor(["HSJU"], FIRST, "2026-12-03"), membersFor(["HSJU"]), FIRST, FIRST);
+    const sides = rosterSides(newer);
+    expect(sides.former).toEqual([]);
+    expect(sides.majority.length + sides.minority.length).toBe(MEMBERSHIP.HSJU!.length);
+    expect(committeeLeaders(newer).chair?.member.name).toBe("Jim Jordan");
+    // Last seen before the snapshot day: left.
+    expect(rosterSides(rosterMembers(stintsFor(["HSJU"]), membersFor(["HSJU"]), "2026-12-03", FIRST)).former.length).toBe(MEMBERSHIP.HSJU!.length);
+  });
+
   it("groups stints by committee", () => {
     const by = rostersByCode(stintsFor(["HSJU", "HSJU08"]), membersFor(["HSJU", "HSJU08"]), FIRST, FIRST);
     expect([...by.keys()]).toEqual(["hsju00", "hsju08"]);

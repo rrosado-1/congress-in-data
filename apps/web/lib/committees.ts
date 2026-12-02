@@ -74,12 +74,23 @@ async function snapshots(db: Db, congress: number): Promise<Snapshots> {
   return { first: a?.[0]?.read_on ?? null, latest: b?.[0]?.read_on ?? null, latestAt: b?.[0]?.read_at ?? null };
 }
 
-/** The Congress's stints on these committees (all of them with no codes), every page. */
-async function stintsFor(db: Db, congress: number, codes: string[] | null, runningOn?: string): Promise<{ rows: StintRow[]; capped: boolean }> {
+/**
+ * The Congress's stints on these committees (all of them with no codes), every page, as of the
+ * snapshot day: `runningOn` keeps only the stints running then, `asOf` all that had begun by then.
+ * Either puts the day in the request's address, so its cache entry is the snapshot day's: the
+ * snapshot read and this one are cached apart, and a stints entry cached under another day would
+ * mark the whole roster as having left (or miss a night's joins).
+ */
+async function stintsFor(
+  db: Db,
+  congress: number,
+  codes: string[] | null,
+  day: { runningOn: string } | { asOf: string },
+): Promise<{ rows: StintRow[]; capped: boolean }> {
   const r = await readAll<StintRow>((from, to) => {
     let q = db.from("committee_members").select(STINT_COLUMNS, { count: "exact" }).eq("congress", congress);
     if (codes) q = q.in("committee_code", codes);
-    if (runningOn) q = q.eq("last_seen", runningOn);
+    q = "runningOn" in day ? q.eq("last_seen", day.runningOn) : q.lte("first_seen", day.asOf);
     return q.order("committee_code").order("bioguide_id").order("first_seen").range(from, to) as unknown as Page<StintRow>;
   });
   check(r, "committee members");
@@ -140,7 +151,7 @@ export async function listCommittees(congress: number): Promise<CommitteeList | 
     ]);
     check(committees, "committees");
     const [stints, counts] = await Promise.all([
-      snaps.latest ? stintsFor(db, congress, null, snaps.latest) : Promise.resolve({ rows: [], capped: false }),
+      snaps.latest ? stintsFor(db, congress, null, { runningOn: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
       countsFor(congress, null),
     ]);
     const members = await rosterRecords(stints.rows.map((s) => s.bioguide_id));
@@ -224,7 +235,7 @@ export async function getCommittee(code: string, congress: number): Promise<Comm
       parentCode && parentCode !== code
         ? db.from("committee_congresses").select(CONGRESS_COLUMNS).eq("congress", congress).eq("code", parentCode).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
-      here && snaps.latest ? stintsFor(db, congress, codes) : Promise.resolve({ rows: [], capped: false }),
+      here && snaps.latest ? stintsFor(db, congress, codes, { asOf: snaps.latest }) : Promise.resolve({ rows: [], capped: false }),
       here ? countsFor(congress, codes) : Promise.resolve({ counts: null, capped: false }),
     ]);
     const parentRow = check(parent, `committee ${code} parent`) as CommitteeCongressRow | null;
