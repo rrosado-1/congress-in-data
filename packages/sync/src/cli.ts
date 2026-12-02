@@ -1,8 +1,12 @@
 /**
- * Entry point: tsx src/cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]>
+ * Entry point: tsx src/cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]|health>
  *
  * `status` recomputes every stored bill's derived status from the stored actions (no Congress.gov
  * requests), e.g. after the patterns in bills/status.ts change; like maintenance, it records no run.
+ *
+ * `health` reads sync_runs and a few counts in a read-only transaction, writes a table to the job
+ * summary ($GITHUB_STEP_SUMMARY when set) and exits 1 when any check is a problem. It needs only
+ * SUPABASE_DB_URL. See health.ts.
  *
  * Exit codes: 0 success, or a clean early stop (request budget, hourly quota, time or size
  * limit: the run ends as 'partial'); 1 failure.
@@ -12,6 +16,7 @@ import { MissingEnvError, readEnv } from "./env.js";
 import { guardLimits, databaseSizeBytes, RunGuard } from "./guard.js";
 import { HOURLY_TOTAL, JOB_QUOTAS, requestLimit, sqlLedger } from "./ledger.js";
 import { log } from "./log.js";
+import { runHealth } from "./health-run.js";
 import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
 import { MAX_BILL_TAGS } from "./bills/ingest.js";
 import { recomputeBillStatuses } from "./bills/status-run.js";
@@ -34,8 +39,9 @@ const jobs: Record<JobName, (ctx: JobContext) => Promise<{ cursor?: unknown }>> 
 
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
+  if (command === "health") return runHealth(process.env);
   if (command !== "check" && command !== "maintenance" && command !== "status" && !(command && command in jobs)) {
-    console.error("usage: cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]>");
+    console.error("usage: cli.ts <check|incremental|nightly|backfill|maintenance|status [congress]|health>");
     return 1;
   }
   const congressArg = command === "status" && argv[1] !== undefined ? Number(argv[1]) : undefined;

@@ -1,0 +1,323 @@
+/**
+ * The sync health check (`npm run health -w @cid/sync`): reads sync_runs and a few counts, in a
+ * read-only transaction, and reports each check as OK, a problem or information. The CLI writes
+ * the table to the job summary ($GITHUB_STEP_SUMMARY) and exits 1 when any check is a problem, so
+ * the workflow run turns red and GitHub's failure notification goes out.
+ *
+ * It makes no Congress.gov requests and writes nothing: not to the database, not to GitHub.
+ */
+import type { Queryable } from "./db.js";
+import { DEFAULT_SIZE_LIMIT_MB, formatMb, positiveLimit } from "./guard.js";
+import { MAX_QUARANTINE_RETRIES } from "./jobs/votes.js";
+
+export const JOBS = ["incremental", "nightly", "backfill"] as const;
+
+/** A run still 'running' this long after it started was killed or lost its connection (runs stop themselves at 5.5 hours). */
+export const STUCK_AFTER_HOURS = 6;
+/** Failed runs listed for information, though a later run recovered. */
+export const RECENT_FAILURE_HOURS = 24;
+/** The database size, as a share of the sync's size limit, that counts as a problem. */
+export const SIZE_WARN_FRACTION = 0.9;
+export const DEFAULT_INCREMENTAL_MAX_HOURS = 2;
+/**
+ * Bills with stored actions but no stage that count as a problem. On current code storeBill writes
+ * a bill's stage in the same transaction as its actions, so the count should be 0; a large count
+ * means bills were stored by code that doesn't derive it (as backfill run 7 did on Dec 2, 2026).
+ * The margin keeps a handful of odd cases from turning the check red.
+ */
+export const DEFAULT_MAX_UNSTAGED_BILLS = 100;
+/** Longest error text quoted in the summary. */
+const ERROR_CHARS = 200;
+
+export interface RunFact {
+  id: number;
+  job: string;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export interface HealthFacts {
+  checkedAt: string;
+  /** Each job's latest run by start time. */
+  latest: RunFact[];
+  lastIncrementalSuccess: string | null;
+  /** Failed runs that started within RECENT_FAILURE_HOURS, newest first (at most 20). */
+  recentFailures: RunFact[];
+  /** Runs still 'running' STUCK_AFTER_HOURS after they started. */
+  stuck: RunFact[];
+  /** The latest nightly run that finished, with its summary. */
+  nightly: (RunFact & { summary: Record<string, unknown> | null }) | null;
+  quarantined: { total: number; exhausted: number; exhaustedIds: string[] };
+  databaseSizeBytes: number;
+  unstagedBills: number;
+  /** null when the table can't be read. */
+  newReports: number | null;
+}
+
+export interface HealthOptions {
+  incrementalMaxHours: number;
+  maxUnstagedBills: number;
+  sizeLimitBytes: number;
+}
+
+export type CheckStatus = "ok" | "problem" | "info";
+export interface CheckResult {
+  check: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+/** HEALTH_INCREMENTAL_MAX_HOURS, HEALTH_MAX_UNSTAGED_BILLS and SYNC_SIZE_LIMIT_MB (the backfill's own limit). */
+export function healthOptions(source: NodeJS.ProcessEnv): HealthOptions {
+  const unstaged = (source.HEALTH_MAX_UNSTAGED_BILLS ?? "").trim();
+  return {
+    incrementalMaxHours: positiveLimit(source.HEALTH_INCREMENTAL_MAX_HOURS, DEFAULT_INCREMENTAL_MAX_HOURS),
+    maxUnstagedBills: /^[0-9]+$/.test(unstaged) ? Number(unstaged) : DEFAULT_MAX_UNSTAGED_BILLS,
+    sizeLimitBytes: Math.round(positiveLimit(source.SYNC_SIZE_LIMIT_MB, DEFAULT_SIZE_LIMIT_MB) * 1024 * 1024),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reading.
+// ---------------------------------------------------------------------------
+
+type RunRow = { id: string | number; job: string; status: string; started_at: Date | string; finished_at: Date | string | null; error: string | null };
+
+const iso = (v: Date | string | null): string | null => (v === null ? null : new Date(v).toISOString());
+const runFact = (r: RunRow): RunFact => ({
+  id: Number(r.id),
+  job: r.job,
+  status: r.status,
+  startedAt: iso(r.started_at)!,
+  finishedAt: iso(r.finished_at),
+  error: r.error,
+});
+const hoursBefore = (at: Date, hours: number) => new Date(at.getTime() - hours * 3_600_000).toISOString();
+
+/** Reads everything the checks need. Only selects; the CLI runs it in a read-only transaction. */
+export async function gatherHealth(sql: Queryable, now: Date): Promise<HealthFacts> {
+  const latest = await sql<RunRow[]>`
+    select distinct on (job) id, job, status, started_at, finished_at, error
+    from sync_runs order by job, started_at desc, id desc`;
+  const [incremental] = await sql<{ at: Date | string | null }[]>`
+    select max(finished_at) as at from sync_runs
+    where job = 'incremental' and status in ('succeeded', 'partial') and finished_at is not null`;
+  const recentFailures = await sql<RunRow[]>`
+    select id, job, status, started_at, finished_at, error from sync_runs
+    where status = 'failed' and started_at >= ${hoursBefore(now, RECENT_FAILURE_HOURS)}::timestamptz
+    order by started_at desc, id desc limit 20`;
+  const stuck = await sql<RunRow[]>`
+    select id, job, status, started_at, finished_at, error from sync_runs
+    where status = 'running' and started_at < ${hoursBefore(now, STUCK_AFTER_HOURS)}::timestamptz
+    order by started_at`;
+  const [nightly] = await sql<(RunRow & { summary: Record<string, unknown> | null })[]>`
+    select id, job, status, started_at, finished_at, error, summary from sync_runs
+    where job = 'nightly' and finished_at is not null
+    order by started_at desc, id desc limit 1`;
+  const [quarantined] = await sql<{ total: string | number; exhausted: string | number; exhausted_ids: string[] | null }[]>`
+    select count(*) as total,
+      count(*) filter (where quarantine_retries >= ${MAX_QUARANTINE_RETRIES}) as exhausted,
+      (array_agg(id order by id) filter (where quarantine_retries >= ${MAX_QUARANTINE_RETRIES}))[1:10] as exhausted_ids
+    from votes where status = 'quarantined'`;
+  const [size] = await sql<{ bytes: string | number }[]>`select database_size_bytes()::text as bytes`;
+  const [unstaged] = await sql<{ n: string | number }[]>`
+    select count(*) as n from bills b
+    where b.status_stage is null and exists (select 1 from bill_actions a where a.bill_id = b.id)`;
+  const [reports] = await sql<{ n: string | number }[]>`select count(*) as n from data_reports where status = 'new'`;
+
+  return {
+    checkedAt: now.toISOString(),
+    latest: latest.map(runFact),
+    lastIncrementalSuccess: iso(incremental?.at ?? null),
+    recentFailures: recentFailures.map(runFact),
+    stuck: stuck.map(runFact),
+    nightly: nightly ? { ...runFact(nightly), summary: nightly.summary ?? null } : null,
+    quarantined: {
+      total: Number(quarantined?.total ?? 0),
+      exhausted: Number(quarantined?.exhausted ?? 0),
+      exhaustedIds: quarantined?.exhausted_ids ?? [],
+    },
+    databaseSizeBytes: Number(size?.bytes ?? 0),
+    unstagedBills: Number(unstaged?.n ?? 0),
+    newReports: reports ? Number(reports.n) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Judging.
+// ---------------------------------------------------------------------------
+
+/** "Dec 2, 2026, 07:36 UTC". */
+export function utc(at: string): string {
+  const d = new Date(at);
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(d);
+  return `${date}, ${d.toISOString().slice(11, 16)} UTC`;
+}
+
+const hoursSince = (at: string, now: string) => (Date.parse(now) - Date.parse(at)) / 3_600_000;
+const ago = (at: string, now: string) => {
+  const h = hoursSince(at, now);
+  return h < 1 ? `${Math.max(0, Math.round(h * 60))} minutes ago` : `${h.toFixed(1)} hours ago`;
+};
+/** First line of an error, trimmed, so the summary quotes what failed without a stack or a payload. */
+export function shortError(error: string | null): string {
+  if (!error) return "no error recorded";
+  const line = error.split("\n")[0]!.trim();
+  return line.length > ERROR_CHARS ? `${line.slice(0, ERROR_CHARS - 1)}…` : line;
+}
+const runLabel = (r: RunFact) => `${r.job} #${r.id}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** Problems recorded in a nightly run's summary sections; the run itself can still have succeeded. */
+export function nightlySectionErrors(summary: Record<string, unknown> | null): string[] {
+  if (!summary) return [];
+  const section = (key: string) => (summary[key] && typeof summary[key] === "object" ? (summary[key] as Record<string, unknown>) : null);
+  const errors: string[] = [];
+  const committees = section("committees");
+  if (typeof committees?.error === "string") errors.push(`committees: ${shortError(committees.error)}`);
+  for (const key of ["party_stats", "activity_feed"]) {
+    const s = section(key);
+    if (s?.refreshed === false) errors.push(`${key}: ${shortError(typeof s.error === "string" ? s.error : null)}`);
+  }
+  const law = section("law_check");
+  if (typeof law?.error === "string") errors.push(`law_check: ${shortError(law.error)}`);
+  else if (typeof law?.notBecameLaw === "number" && law.notBecameLaw > 0) {
+    errors.push(`law_check: ${plural(law.notBecameLaw, "law")} stored at another stage than Became law`);
+  }
+  const status = section("bill_status");
+  if (typeof status?.failed === "number" && status.failed > 0) errors.push(`bill_status: ${plural(status.failed, "bill")} failed to recompute`);
+  return errors;
+}
+
+export function evaluateHealth(facts: HealthFacts, options: HealthOptions): CheckResult[] {
+  const now = facts.checkedAt;
+  const results: CheckResult[] = [];
+
+  // 1. Each job's latest run.
+  const failedLatest = facts.latest.filter((r) => r.status === "failed");
+  const seen = facts.latest.map((r) => `${r.job} ${r.status}${r.finishedAt ? ` ${ago(r.finishedAt, now)}` : ` since ${utc(r.startedAt)}`}`);
+  const never = JOBS.filter((j) => !facts.latest.some((r) => r.job === j));
+  results.push({
+    check: "Latest run of each job",
+    status: failedLatest.length > 0 ? "problem" : "ok",
+    detail:
+      failedLatest.length > 0
+        ? failedLatest.map((r) => `${runLabel(r)} failed at ${utc(r.finishedAt ?? r.startedAt)}: ${shortError(r.error)}`).join("; ")
+        : [...seen, ...never.map((j) => `${j}: no runs yet`)].join("; ") || "no runs yet",
+  });
+
+  // 2. The incremental sync keeps the site current.
+  const inc = facts.lastIncrementalSuccess;
+  const incFresh = inc !== null && hoursSince(inc, now) <= options.incrementalMaxHours;
+  results.push({
+    check: "Incremental sync is recent",
+    status: incFresh ? "ok" : "problem",
+    detail: inc
+      ? `last succeeded ${ago(inc, now)} (${utc(inc)}); the limit is ${options.incrementalMaxHours} hours`
+      : "no incremental run has ever succeeded",
+  });
+
+  // 3. Runs that never finished.
+  results.push({
+    check: "Runs stuck running",
+    status: facts.stuck.length > 0 ? "problem" : "ok",
+    detail:
+      facts.stuck.length > 0
+        ? facts.stuck.map((r) => `${runLabel(r)} running since ${utc(r.startedAt)}`).join("; ")
+        : `none running over ${STUCK_AFTER_HOURS} hours`,
+  });
+
+  // 4. Sections of the nightly run that record their own errors.
+  const n = facts.nightly;
+  const sectionErrors = nightlySectionErrors(n?.summary ?? null);
+  results.push({
+    check: "Nightly sections",
+    status: sectionErrors.length > 0 ? "problem" : n ? "ok" : "info",
+    detail: n
+      ? sectionErrors.length > 0
+        ? `${runLabel(n)} (${utc(n.finishedAt!)}): ${sectionErrors.join("; ")}`
+        : `${runLabel(n)} (${utc(n.finishedAt!)}): no section errors`
+      : "no nightly run has finished yet",
+  });
+
+  // 5. Room under the free plan.
+  const share = options.sizeLimitBytes > 0 ? facts.databaseSizeBytes / options.sizeLimitBytes : 0;
+  results.push({
+    check: "Database size",
+    status: share > SIZE_WARN_FRACTION ? "problem" : "ok",
+    detail: `${formatMb(facts.databaseSizeBytes)} of the ${formatMb(options.sizeLimitBytes)} limit (${Math.round(share * 100)}%; a problem over ${Math.round(SIZE_WARN_FRACTION * 100)}%)`,
+  });
+
+  // 6. Quarantined votes are hidden from the site; the nightly run retries each up to MAX_QUARANTINE_RETRIES times.
+  const q = facts.quarantined;
+  results.push({
+    check: "Quarantined votes",
+    status: q.exhausted > 0 ? "problem" : q.total > 0 ? "info" : "ok",
+    detail:
+      q.exhausted > 0
+        ? `${plural(q.exhausted, "vote")} still quarantined after ${MAX_QUARANTINE_RETRIES} retries: ${q.exhaustedIds.join(", ")}${q.exhausted > q.exhaustedIds.length ? ", …" : ""}` +
+          (q.total > q.exhausted ? `; ${(q.total - q.exhausted).toLocaleString("en-US")} more being retried` : "")
+        : q.total > 0
+          ? `${plural(q.total, "vote")} quarantined, still being retried nightly`
+          : "none",
+  });
+
+  // 7. Bills that have actions but no derived stage.
+  results.push({
+    check: "Bills with actions but no stage",
+    status: facts.unstagedBills > options.maxUnstagedBills ? "problem" : "ok",
+    detail:
+      `${plural(facts.unstagedBills, "bill")} (a problem over ${options.maxUnstagedBills.toLocaleString("en-US")})` +
+      (facts.unstagedBills > options.maxUnstagedBills ? "; run Sync maintenance with task status" : ""),
+  });
+
+  // 8. Failed runs a later run may have recovered from: listed, not alarmed on.
+  const latestIds = new Set(failedLatest.map((r) => r.id));
+  const earlier = facts.recentFailures.filter((r) => !latestIds.has(r.id));
+  results.push({
+    check: `Other failed runs in the last ${RECENT_FAILURE_HOURS} hours`,
+    status: "info",
+    detail: earlier.length > 0 ? earlier.map((r) => `${runLabel(r)} at ${utc(r.finishedAt ?? r.startedAt)}: ${shortError(r.error)}`).join("; ") : "none",
+  });
+
+  // 9. Reports from the site's form, so a new one gets noticed.
+  results.push({
+    check: "New reports",
+    status: "info",
+    detail: facts.newReports === null ? "couldn't be read" : facts.newReports > 0 ? `${plural(facts.newReports, "report")} with status new in data_reports` : "none",
+  });
+
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Writing.
+// ---------------------------------------------------------------------------
+
+const STATUS_TEXT: Record<CheckStatus, string> = { ok: "OK", problem: "**Problem**", info: "Info" };
+
+/** Markdown table cells: no pipes, line breaks or HTML from error text. */
+export function cell(text: string): string {
+  return text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function renderSummary(results: CheckResult[], checkedAt: string): string {
+  const problems = results.filter((r) => r.status === "problem").length;
+  return [
+    `## Sync health: ${problems === 0 ? "all checks pass" : plural(problems, "problem")}`,
+    "",
+    `Checked ${utc(checkedAt)}.`,
+    "",
+    "| Check | Result | Detail |",
+    "| --- | --- | --- |",
+    ...results.map((r) => `| ${cell(r.check)} | ${STATUS_TEXT[r.status]} | ${cell(r.detail)} |`),
+    "",
+  ].join("\n");
+}
+
+/** The summary when the database couldn't be read at all. */
+export function renderUnreadable(error: unknown, checkedAt: string): string {
+  return [`## Sync health: couldn't read the database`, "", `Checked ${utc(checkedAt)}.`, "", cell(shortError(error instanceof Error ? error.message : String(error))), ""].join("\n");
+}

@@ -1,0 +1,35 @@
+# Reusable job: the sync health check (packages/sync/src/health.ts). Reads the database in a
+# read-only transaction, writes a table to the job summary, and fails when any check is a problem,
+# so GitHub's failed-run notification goes out. Makes no Congress.gov requests and writes nothing.
+name: health (reusable)
+
+on:
+  workflow_call:
+    secrets:
+      SUPABASE_DB_URL:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run health -w @cid/sync
+        env:
+          # The only secret the check needs.
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          # Optional repository variables (Settings > Secrets and variables > Actions > Variables):
+          # hours without a successful incremental run (default 2), bills with actions but no stage
+          # (default 100), and the backfill's size limit the database is measured against (default 430).
+          HEALTH_INCREMENTAL_MAX_HOURS: ${{ vars.HEALTH_INCREMENTAL_MAX_HOURS }}
+          HEALTH_MAX_UNSTAGED_BILLS: ${{ vars.HEALTH_MAX_UNSTAGED_BILLS }}
+          SYNC_SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB }}

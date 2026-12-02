@@ -151,6 +151,7 @@ CI fails if `schema.ts` doesn't match the committed spec.
 | Sync (backfill) | By hand; an hourly schedule at :23 resumes one that stopped part way | Phase 1: members, then every 119th Congress roll call in both chambers and the House cross-check. Phase 2: every bill and resolution of the 119th Congress (see Bills below). Re-running is safe: unchanged House files, Senate votes already published and bills that haven't changed are skipped |
 | Sync maintenance | By hand | Task `maintenance`: reclaims dead space (`VACUUM FULL raw_payloads`, then `REINDEX INDEX CONCURRENTLY` on `member_votes_pkey` and `member_votes_member_idx`), marks runs killed mid-way as failed, logs the database size before and after. Task `status`: recomputes every stored bill's status (see Bill status below) |
 | Sync check | By hand | Confirms secrets and every source, and probes the next session's addresses (report only) |
+| Sync health | By hand, and at the end of every nightly run | Reads `sync_runs` and a few counts and fails when something needs a look (see Health check below). Writes nothing, no Congress.gov requests |
 | Probe Congress.gov bills and committees | By hand | Saves real responses as an artifact, to check parsers and test fixtures against: `bills` (about 20 bill responses) or `committees` (Congress.gov's committee lists and two details, about 8 requests, and congress-legislators' two committee files, with each file's shape printed in the log). Writes nothing |
 | Database migrations | On merge to `main`, or by hand | Applies new files in `supabase/migrations/` |
 | CI | Every PR | Typecheck, tests, site build, generated client up to date, migrations apply on a clean Postgres |
@@ -202,6 +203,22 @@ The pages read with the tags the sync sends: `bills` and `bill:{id}` for bills, 
 Run Actions > **Sync maintenance** > **Run workflow** after a big load, or whenever the database grows faster than its data. It rewrites `raw_payloads` (`VACUUM FULL`, which locks that table while it runs; visitors never read it, and a sync waits) and rebuilds `member_votes`' two indexes by name (`REINDEX INDEX CONCURRENTLY`; reindexing the whole table would also rebuild its TOAST index, which a failed run can't clean up), so vote and member pages keep reading while it works. Each statement gives up after waiting 30 seconds for a lock; the log then says a long-running transaction elsewhere may be holding it (look in `pg_stat_activity`). A rebuild that fails part way has its leftover `_ccnew` indexes dropped. It also marks any run still `running` 7 hours after it started as failed, and logs the database size before and after. It uses no Congress.gov requests. Locally: `npm run sync:maintenance` with `packages/sync/.env`. The same workflow's `status` task recomputes bill status instead (see Bill status).
 
 The sync connects to Postgres directly (not through Supabase's REST API) so a vote and all its member positions can be replaced in one transaction. The site reads with the anon key, which row-level security limits to published data. Votes that fail validation are kept but quarantined, and hidden from the site.
+
+### Health check
+
+`npm run health -w @cid/sync` (needs only `SUPABASE_DB_URL`) reads the database in a read-only transaction and writes a table to the run's summary page. The run fails, so GitHub sends its failed-run notification, when any of these is a problem:
+
+| Check | A problem when |
+| --- | --- |
+| Latest run of each job | A job's latest run failed (the error's first line is quoted) |
+| Incremental sync is recent | No incremental run succeeded (or ended `partial`) within `HEALTH_INCREMENTAL_MAX_HOURS`, default 2 |
+| Runs stuck running | A run is still `running` 6 hours after it started |
+| Nightly sections | The latest nightly run recorded an error in its committees, party statistics, feed, law check or bill status section, or listed laws stored at another stage than Became law |
+| Database size | Over 90% of the size limit (`SYNC_SIZE_LIMIT_MB`, default 430 MB) |
+| Quarantined votes | A vote is still quarantined after its 30 nightly retries (one being retried is listed only) |
+| Bills with actions but no stage | More than `HEALTH_MAX_UNSTAGED_BILLS`, default 100. Fix with Sync maintenance, task `status` |
+
+Two rows are for information only: other failed runs in the last 24 hours (a later run recovered), and new reports from the site's form. The nightly workflow runs the check after its sync, whatever the sync's outcome, while `SYNC_ENABLED` is `true`; **Sync health** runs it by hand. The thresholds are optional repository variables. GitHub notifies the person who started a dispatched run, and for scheduled runs the person who created the workflow or last re-enabled it, if Actions notifications are on in their GitHub settings. A check that runs only on the nightly schedule can't notice that schedules have stopped firing; the site's own freshness stamps show that.
 
 ### The new Congress (January 2027)
 
