@@ -152,7 +152,10 @@ export interface MemberSummary {
   /** A bill sync's placeholder for a member congress-legislators doesn't list yet. */
   is_stub?: boolean | null;
   terms: { chamber: string; state: string; district: number | null; party: string; caucus: string | null; start_date: string; end_date: string | null }[];
-  /** Dated party periods from congress-legislators (a switch mid-term); empty for most members. */
+  /**
+   * Dated party periods from congress-legislators: one per term, or the term's own dated
+   * affiliations when it lists them (a switch mid-term). Every member the sync loads has at least one.
+   */
   party_periods?: PeriodRow[] | null;
 }
 

@@ -121,12 +121,25 @@ async function memberStatus(tx: Queryable, ids: string[], day: string): Promise<
   return { known: new Set(known.map((r) => r.bioguide_id)), serving: new Set(serving.map((r) => r.bioguide_id)) };
 }
 
-/** The names stored for a Congress from Congress.gov, as its list would give them. */
+/**
+ * The names stored for a Congress from Congress.gov, as its list would give them, for committees
+ * still current only: one an earlier night marked as no longer current (no source listed it) stays
+ * ended, rather than coming back on a night Congress.gov's list can't be read. If a current source
+ * lists it again, it comes back through that source, as on any night.
+ */
 async function storedCongressGovNames(tx: Queryable, congress: number): Promise<CongressGovCommittee[]> {
   const rows = await tx<{ code: string; chamber: CongressGovCommittee["chamber"]; name: string; type: string | null; parent_code: string | null }[]>`
-    select code, chamber, name, type, parent_code from committee_congresses
-    where congress = ${congress} and name_source = 'congress_gov' order by code`;
+    select cc.code, cc.chamber, cc.name, cc.type, cc.parent_code from committee_congresses cc
+    join committees c on c.code = cc.code
+    where cc.congress = ${congress} and cc.name_source = 'congress_gov' and c.is_current order by cc.code`;
   return rows.map((r) => ({ code: r.code, chamber: r.chamber, name: r.name, type: r.type, parentCode: r.parent_code, listed: true }));
+}
+
+/** The chambers whose Congress.gov names are stored for a Congress: lists Congress.gov has given before. */
+export async function storedListChambers(sql: Queryable, congress: number): Promise<Set<string>> {
+  const rows = await sql<{ chamber: string }[]>`
+    select distinct chamber from committee_congresses where congress = ${congress} and name_source = 'congress_gov'`;
+  return new Set(rows.map((r) => r.chamber));
 }
 
 async function writeCommittees(tx: Queryable, congress: number, records: CommitteeRecord[], markGone: boolean): Promise<{ changed: string[]; noLongerCurrent: string[] }> {

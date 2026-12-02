@@ -202,9 +202,13 @@ export function nightlySectionErrors(summary: Record<string, unknown> | null): s
   // The roster was written, but with the names already stored: Congress.gov's list failed.
   if (typeof committees?.congressGovError === "string") errors.push(`committees: Congress.gov's list failed, stored names kept (${shortError(committees.congressGovError)})`);
   const roster = committees?.roster && typeof committees.roster === "object" ? (committees.roster as Record<string, unknown>) : null;
-  if (roster?.warning === "gate_cutoff_passed") {
-    const left = typeof roster.endedAtChangeover === "number" ? roster.endedAtChangeover : 0;
-    errors.push(`committees: the new Congress's first roster was written past the March 1 cutoff with ${plural(left, "member")} who left at the changeover left out; check congress-legislators' file`);
+  // A written roster that left out members who left at the changeover: congress-legislators' file
+  // still names them, so it's partly the old Congress's. The store counts them every night, so this
+  // shows from the night the gate's cutoff passes until the file drops them, not that night alone.
+  // A roster held back for them (before the cutoff) is the gate working, not a problem.
+  const left = typeof roster?.endedAtChangeover === "number" ? roster.endedAtChangeover : 0;
+  if (roster?.written === true && (left > 0 || roster.warning === "gate_cutoff_passed")) {
+    errors.push(`committees: congress-legislators' file still names ${plural(left, "member")} who left at the changeover; the roster was written without them`);
   }
   for (const key of ["party_stats", "activity_feed"]) {
     const s = section(key);

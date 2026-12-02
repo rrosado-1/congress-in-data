@@ -13,6 +13,7 @@ import type { CommitteeParsers, CommitteeTitle, CongressGovCommittee, Legislator
 import { COMMITTEES_TAG, committeeTags, MAX_COMMITTEE_TAGS, runCommittees } from "../src/committees/run.js";
 import type { JobContext } from "../src/jobs/context.js";
 import { RunGuard } from "../src/guard.js";
+import { nightlySectionErrors } from "../src/health.js";
 import { Throttle } from "../src/http.js";
 import { congressLegislatorsFiles } from "../src/sources/congress-legislators.js";
 import { migratedDb } from "./pglite.js";
@@ -333,6 +334,70 @@ describe("the nightly committees step", () => {
     expect(odd.summary.committees).toMatchObject({ congressGovError: "unexpected shape", namesFrom: "stored", roster: { written: true } });
   });
 
+  it("doesn't bring back a committee that has ended on a night Congress.gov's list fails", async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const web = new FakeSources();
+    sources119(web, ROSTER_119);
+    await runCommittees(context(db, web, at("2026-12-03")), { parsers: passThrough });
+
+    // Dec 4: Courts (zzju01) is gone from both sources and the roster, so it's no longer current.
+    web.lists.set("119/house", [cg("zzju00", "Judiciary Committee")]);
+    web.legislators = { items: (web.legislators as { items: LegislatorsCommittee[] }).items.filter((l) => l.code !== "zzju01") };
+    web.roster = { items: ROSTER_119.filter((s) => s.committeeCode !== "zzju01") };
+    const ended = context(db, web, at("2026-12-04"));
+    await runCommittees(ended, { parsers: passThrough });
+    expect(ended.summary.committees).toMatchObject({ noLongerCurrent: ["zzju01"] });
+    const current = async () => (await db.query(`select code, is_current from committees order by code`)).rows;
+    const after4 = await current();
+    expect(after4).toContainEqual({ code: "zzju01", is_current: false });
+
+    // Dec 5: Congress.gov answers 500. Its stored names stand in, but only for committees still
+    // current: Courts' stored 119th name doesn't bring it back.
+    web.congressGovStatus = 500;
+    const fallback = context(db, web, at("2026-12-05"));
+    await runCommittees(fallback, { parsers: passThrough });
+    expect(fallback.summary.committees).toMatchObject({ namesFrom: "stored", committees: 2, changedCommittees: 0, roster: { written: true, unknownCommittees: 0 } });
+    expect(await current()).toEqual(after4);
+    // Its name for the 119th is kept, for the pages of its past stints.
+    expect((await db.query(`select name from committee_congresses where congress = 119 and code = 'zzju01'`)).rows).toEqual([{ name: "Courts Subcommittee" }]);
+  });
+
+  it("counts a first-page 404 as a failure for a list Congress.gov has given before, but not for one it doesn't have yet", async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const web = new FakeSources();
+    sources119(web, ROSTER_119);
+    // Dec 3: the joint list answers 404 and no joint names are stored: not listed yet, no error.
+    const first = context(db, web, at("2026-12-03"));
+    await runCommittees(first, { parsers: passThrough });
+    expect(first.summary.committees).toMatchObject({ namesFrom: "congress_gov", notListed: ["joint"] });
+    expect(first.summary.committees).not.toHaveProperty("congressGovError");
+
+    // Dec 4: the House list answers 404 too. Its names are stored, so that's a failure: the stored
+    // names stand, nothing is marked as no longer current, and the health check hears of it.
+    web.lists.delete("119/house");
+    const ctx = context(db, web, at("2026-12-04"));
+    await runCommittees(ctx, { parsers: passThrough });
+    const summary = ctx.summary.committees as Record<string, unknown>;
+    expect(summary).toMatchObject({
+      namesFrom: "stored",
+      notListed: ["house", "joint"],
+      congressGovError: "Congress.gov answered 404 for the house committee list of Congress 119, whose names are stored",
+      noLongerCurrent: [],
+      roster: { written: true, unknownCommittees: 0 },
+    });
+    expect((await db.query(`select count(*)::int as n from committees where not is_current`)).rows).toEqual([{ n: 0 }]);
+    expect((await db.query(`select code, name_source from committee_congresses where congress = 119 order by code`)).rows).toEqual([
+      { code: "zsfi00", name_source: "congress_gov" },
+      { code: "zzju00", name_source: "congress_gov" },
+      { code: "zzju01", name_source: "congress_gov" },
+    ]);
+    expect(nightlySectionErrors({ committees: summary })).toEqual([
+      "committees: Congress.gov's list failed, stored names kept (Congress.gov answered 404 for the house committee list of Congress 119, whose names are stored)",
+    ]);
+  });
+
   it("records a source file of the wrong shape as the night's error, and writes nothing", async () => {
     const db = await migratedDb();
     const web = new FakeSources();
@@ -518,8 +583,16 @@ describe("the new-Congress gate in the store", () => {
     expect(await stints(db, 120)).toEqual(["zzju00 Q900002 minority 1 - 2027-03-01..2027-03-01", "zzju00 Q900003 majority 2 - 2027-03-01..2027-03-01"]);
     // The next night is an ordinary one: no gate, no warning.
     const after = await night(db, web, "2027-03-02");
-    expect(after.roster).toMatchObject({ written: true, gated: false });
+    expect(after.roster).toMatchObject({ written: true, gated: false, endedAtChangeover: 1 });
     expect(after.roster).not.toHaveProperty("warning");
+    // The health check still reports it, every night until the file drops Q900001.
+    const reported = ["committees: congress-legislators' file still names 1 member who left at the changeover; the roster was written without them"];
+    expect(nightlySectionErrors({ committees: march })).toEqual(reported);
+    expect(nightlySectionErrors({ committees: after })).toEqual(reported);
+    web.roster = { items: [seat("zzju00", "Q900003", "majority", 1, "chair"), seat("zzju00", "Q900002", "minority", 1)] };
+    const updated = await night(db, web, "2027-03-03");
+    expect(updated.roster).toMatchObject({ written: true, endedAtChangeover: 0 });
+    expect(nightlySectionErrors({ committees: updated })).toEqual([]);
   });
 });
 

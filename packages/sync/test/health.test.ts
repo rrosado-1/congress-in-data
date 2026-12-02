@@ -228,13 +228,20 @@ describe("nightlySectionErrors", () => {
       "bill_status: 2 bills failed to recompute",
     ]);
   });
-  it("reports a Congress.gov failure the committee step worked around, and a roster written past the gate's cutoff", () => {
+  it("reports a Congress.gov failure the committee step worked around, and a roster written without members who left at the changeover", () => {
     expect(nightlySectionErrors({ committees: { congress: 119, namesFrom: "stored", congressGovError: "HTTP 500 for /committee/119/house\nstack", roster: { written: true } } })).toEqual([
       "committees: Congress.gov's list failed, stored names kept (HTTP 500 for /committee/119/house)",
     ]);
-    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, warning: "gate_cutoff_passed", endedAtChangeover: 3 } } })).toEqual([
-      "committees: the new Congress's first roster was written past the March 1 cutoff with 3 members who left at the changeover left out; check congress-legislators' file",
+    const message = "committees: congress-legislators' file still names 3 members who left at the changeover; the roster was written without them";
+    // The night the cutoff passed (the store's warning)...
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, warning: "gate_cutoff_passed", endedAtChangeover: 3 } } })).toEqual([message]);
+    // ...and every night after it while the file still names them, though the warning is gone.
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, gated: false, endedAtChangeover: 3 } } })).toEqual([message]);
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, gated: false, endedAtChangeover: 1 } } })).toEqual([
+      "committees: congress-legislators' file still names 1 member who left at the changeover; the roster was written without them",
     ]);
+    // Clear once the file drops them, and not while the gate holds the roster back for them.
+    expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: true, gated: false, endedAtChangeover: 0 } } })).toEqual([]);
     expect(nightlySectionErrors({ committees: { congress: 120, roster: { written: false, reason: "roster_not_published", endedAtChangeover: 3 } } })).toEqual([]);
   });
   it("reports the self-heal's error, and bills it couldn't give a stage, but not a heal that left only bills stored meanwhile", () => {
