@@ -1,10 +1,11 @@
 /**
  * deriveBillStatus on the four real Congress.gov bills (fixtures/congress-gov/bills/real/), read
  * both ways it will be fed: straight from the API through actionsFromCongressGov, and back from
- * stored bill_actions rows through statusActionsFromRows.
+ * stored bill_actions rows through actionsFromRows (PR 5's statusActionsFromRows plus committees).
  */
 import { describe, expect, it } from "vitest";
-import { orderActions, parseActionsPage, parseBillItem, statusActionsFromRows } from "../src/bills/parse.js";
+import { actionsFromRows } from "../src/bills/derive.js";
+import { orderActions, parseActionsPage, parseBillItem } from "../src/bills/parse.js";
 import { actionsFromCongressGov, deriveBillStatus, type BillAction, type CongressGovAction } from "../src/bills/status.js";
 import { REAL_BILLS, billFixture } from "./fake-bills.js";
 
@@ -44,7 +45,7 @@ describe("status of the real bills", () => {
     it(`${key}: from stored rows, the same answer`, () => {
       const { bill, raw } = load(type, number);
       const rows = orderActions(parseActionsPage({ actions: raw }).actions).rows;
-      const actions = statusActionsFromRows([...rows].reverse());
+      const actions = actionsFromRows([...rows].reverse());
       const status = derive(bill, actions);
       expect(status).toMatchObject({ stage: want.stage, date: want.date, detail: want.detail, unmapped: [] });
       // actionIndex counts rows in seq order, so the stored status_seq is that row's seq.

@@ -21,6 +21,7 @@ import {
   type ParsedAction,
 } from "../src/bills/parse.js";
 import { needsFetch } from "../src/bills/ingest.js";
+import { actionsFromRows } from "../src/bills/derive.js";
 import { actionsFromCongressGov, type CongressGovAction } from "../src/bills/status.js";
 import { pgTextArray } from "../src/bills/store.js";
 import { REAL_BILLS, billFixture, fromPgTextArray } from "./fake-bills.js";
@@ -212,14 +213,14 @@ describe("actions (real)", () => {
 });
 
 describe("rebuilding PR 6's input from stored rows", () => {
-  it("matches actionsFromCongressGov on every real bill, with the Senate's code filled in and a repeat once", () => {
+  it("matches actionsFromCongressGov on every real bill, with the Senate's code and the committees filled in and a repeat once", () => {
     for (const [type, number] of REAL_BILLS) {
       const raw = (real(`bill-119-${type}-${number}-actions`) as { actions: CongressGovAction[] }).actions;
       const rows = rowsOf({ actions: raw });
       const expected = actionsFromCongressGov(raw)
         .filter((a, i, all) => i === 0 || JSON.stringify(a) !== JSON.stringify(all[i - 1]));
       // Read back in any order: seq decides.
-      expect(statusActionsFromRows([...rows].reverse()), `${type} ${number}`).toEqual(expected);
+      expect(actionsFromRows([...rows].reverse()), `${type} ${number}`).toEqual(expected);
     }
   });
 

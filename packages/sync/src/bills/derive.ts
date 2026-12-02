@@ -13,7 +13,7 @@
  */
 import type { Queryable } from "../db.js";
 import { statusActionsFromRows, type BillActionRow, type BillType } from "./parse.js";
-import { deriveBillStatus, type BillStatus } from "./status.js";
+import { deriveBillStatus, type BillAction, type BillStatus } from "./status.js";
 
 /** The bill fields the status reads. */
 export interface StatusBill {
@@ -24,7 +24,16 @@ export interface StatusBill {
   laws: readonly string[];
 }
 
-export type StatusRow = Pick<BillActionRow, "seq" | "action_date" | "text" | "action_code" | "source_system" | "vote_ids">;
+export type StatusRow = Pick<BillActionRow, "seq" | "action_date" | "text" | "action_code" | "source_system" | "vote_ids" | "committee_codes">;
+
+/** deriveBillStatus's input from stored rows, seq order: PR 5's statusActionsFromRows plus the committees each names. */
+export function actionsFromRows(rows: readonly StatusRow[]): BillAction[] {
+  const sorted = [...rows].sort((a, b) => a.seq - b.seq);
+  return statusActionsFromRows(sorted).map((action, i) => {
+    const committees = sorted[i]!.committee_codes;
+    return committees && committees.length > 0 ? { ...action, committees: [...committees] } : action;
+  });
+}
 
 export interface StoredStatus extends BillStatus {
   /** bill_actions.seq of the action that set the stage; null for a bill with no actions. */
@@ -71,7 +80,7 @@ export function statusFromRows(bill: StatusBill, rows: readonly StatusRow[], res
     number: bill.number,
     title: bill.title ?? undefined,
     laws: bill.laws,
-    actions: statusActionsFromRows(sorted),
+    actions: actionsFromRows(sorted),
     rollCallResults: results as Map<string, boolean>,
   });
   return { ...status, seq: status.actionIndex === null ? null : (sorted[status.actionIndex]?.seq ?? null) };

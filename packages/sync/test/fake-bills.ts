@@ -183,11 +183,11 @@ export class FakeBillsDb {
         .slice(0, limit)
         .map((b) => ({ ...b, laws: fromPgTextArray(b.laws), status_unmapped: fromPgTextArray(b.status_unmapped) }));
     }
-    if (q(/^select bill_id, seq, action_date::text as action_date, text, action_code, source_system, vote_ids from bill_actions where bill_id = any\(\?::text\[\]\) order by bill_id, seq$/)) {
+    if (q(/^select bill_id, seq, action_date::text as action_date, text, action_code, source_system, vote_ids, committee_codes from bill_actions where bill_id = any\(\?::text\[\]\) order by bill_id, seq$/)) {
       return (values[0] as string[])
         .sort()
         .flatMap((id) => [...(this.actions.get(id) ?? [])].sort((a, b) => (a.seq as number) - (b.seq as number)))
-        .map((a) => ({ ...a, vote_ids: fromPgTextArray(a.vote_ids as string | null) }));
+        .map((a) => ({ ...a, vote_ids: fromPgTextArray(a.vote_ids as string | null), committee_codes: fromPgTextArray(a.committee_codes as string | null) }));
     }
     if (q(/^update bills set status_stage = v\.stage, status_date = v\.date::date, status_detail = v\.detail, status_seq = v\.seq::smallint, status_unmapped = v\.unmapped::text\[\] from \(values \?\) as v \(id, stage, date, detail, seq, unmapped\) where bills\.id = v\.id$/)) {
       this.statusBatches += 1;

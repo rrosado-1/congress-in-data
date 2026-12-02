@@ -92,7 +92,7 @@ export async function recomputeBillStatuses(sql: Sql, options: RecomputeOptions 
 
     const ids = bills.map((b) => b.id);
     const actions = await sql<(StatusRow & { bill_id: string })[]>`
-      select bill_id, seq, action_date::text as action_date, text, action_code, source_system, vote_ids
+      select bill_id, seq, action_date::text as action_date, text, action_code, source_system, vote_ids, committee_codes
       from bill_actions
       where bill_id = any(${ids}::text[])
       order by bill_id, seq`;

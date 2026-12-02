@@ -473,6 +473,29 @@ describe("deriveBillStatus, rules", () => {
     expect(derive("hres", H_INTRO, action, { rollCallResults: { "h-119-1-80": true } })).toMatchObject({ stage: "failed", detail: "FAIL:ORIGINATING:HOUSE" });
   });
 
+  it("keeps records naming different committees as two steps, and merges one naming none", () => {
+    const COMMITTEE = { code: 1, name: "House committee actions" };
+    const actions: BillAction[] = [
+      { date: "2025-01-03", text: "Introduced in House", code: "1000", sourceSystem: LOC },
+      // Two committees' records of the same words on one day; LoC's copy names the first.
+      { date: "2025-03-03", text: "Measure transmogrified by the committee.", sourceSystem: COMMITTEE, committees: ["hszz00"] },
+      { date: "2025-03-03", text: "Measure transmogrified by the committee.", sourceSystem: HOUSE_FLOOR, committees: ["hszy00"] },
+      { date: "2025-03-03", text: "Measure transmogrified by the committee.", code: "99999", sourceSystem: LOC, committees: ["hszy00"] },
+      // A Library of Congress copy naming no committee joins the record that does.
+      { date: "2025-03-04", text: "Reported by the Committee on Correspondence. H. Rept. 119-1.", sourceSystem: HOUSE_FLOOR, committees: ["hszz00"] },
+      { date: "2025-03-04", text: "Reported by the Committee on Correspondence. H. Rept. 119-1.", code: "5000", sourceSystem: LOC },
+    ];
+    expect(deriveBillStatus({ billType: "hr", actions })).toMatchObject({
+      stage: "reported",
+      actionIndex: 5,
+      // Two steps unmapped: hszz00's, and hszy00's House floor and LoC records as one.
+      unmapped: ["Measure transmogrified by the committee.", "Measure transmogrified by the committee."],
+    });
+    // Without committees, the three records would be read as one step.
+    const bare = actions.map(({ committees: _, ...a }) => a);
+    expect(deriveBillStatus({ billType: "hr", actions: bare }).unmapped).toHaveLength(1);
+  });
+
   it("keeps two records from one source system as two steps", () => {
     const actions: BillAction[] = [
       { date: "2025-03-03", text: "Measure transmogrified.", sourceSystem: HOUSE_FLOOR },
@@ -521,6 +544,15 @@ describe("actionsFromCongressGov", () => {
       { date: "2025-01-03", text: "Introduced in House", code: "1000", sourceSystem: LOC, recordedVotes: [] },
       { date: "2025-03-03", text: "On passage Passed by recorded vote: 220 - 211 (Roll no. 123).", code: "H37100", sourceSystem: HOUSE_FLOOR, recordedVotes: [houseRoll(123)] },
     ]);
+  });
+
+  it("reads the committees an action names, lower case and once each, and leaves them out when there are none", () => {
+    const actions = actionsFromCongressGov([
+      { actionDate: "2025-02-01", text: "Referred to the Subcommittee on Widgets.", sourceSystem: { code: 1, name: "House committee actions" }, committees: [{ systemCode: "HSZZ14" }, { systemCode: "hszz00" }, { systemCode: "hszz14" }] },
+      { actionDate: "2025-01-06", text: "Introduced in House", actionCode: "1000", sourceSystem: LOC, committees: [] },
+    ]);
+    expect(actions.map((a) => a.committees)).toEqual([undefined, ["hszz00", "hszz14"]]);
+    expect("committees" in actions[0]!).toBe(false);
   });
 
   it("fills in a source system's code from its name, as Congress.gov leaves it out for the Senate", () => {

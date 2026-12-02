@@ -74,6 +74,12 @@ export interface BillAction {
   /** 0 Senate, 1 House committee actions, 2 House floor actions, 9 Library of Congress. */
   sourceSystem?: { code: number; name?: string } | null;
   recordedVotes?: readonly RecordedVoteRef[] | null;
+  /**
+   * The committees the action names (systemCodes, e.g. "hsju00"). Records naming different
+   * committees are never read as one step: "Committee Consideration and Mark-up Session Held" by two
+   * committees on one day is two steps.
+   */
+  committees?: readonly string[] | null;
 }
 
 export interface BillStatusInput {
@@ -424,21 +430,34 @@ function rollKey(date: string, v: RecordedVoteRef): string {
 }
 
 /** Groups actions into steps, merging records of one step from different source systems. */
+/** The committees an action names, as a key; "" when it names none. */
+function committeeKey(action: BillAction | undefined): string {
+  const codes = action?.committees ?? [];
+  return codes.length === 0 ? "" : [...new Set(codes.map((c) => c.toLowerCase()))].sort().join(",");
+}
+
 function groupSteps(actions: readonly BillAction[]): Step[] {
   const steps: Step[] = [];
-  const byKey = new Map<string, Step>();
+  const byKey = new Map<string, Step[]>();
   actions.forEach((action, index) => {
     const system = action.sourceSystem?.code;
+    const committees = committeeKey(action);
     const keys = [`t|${action.date}|${canonical(action.text)}`, ...(action.recordedVotes ?? []).map((v) => rollKey(action.date, v))];
     let step: Step | undefined;
     if (system !== undefined) {
-      for (const key of keys) {
-        const found = byKey.get(key);
-        if (!found) continue;
-        const systems = found.members.map((m) => actions[m]?.sourceSystem?.code);
-        if (systems.every((s) => s !== undefined && s !== system)) {
-          step = found;
-          break;
+      search: for (const key of keys) {
+        for (const found of byKey.get(key) ?? []) {
+          // One record per source system, and no two naming different committees (a record naming
+          // none, like most Library of Congress copies, fits any).
+          const fits = found.members.every((m) => {
+            const other = actions[m];
+            const theirs = committeeKey(other);
+            return other?.sourceSystem?.code !== undefined && other.sourceSystem.code !== system && (theirs === "" || committees === "" || theirs === committees);
+          });
+          if (fits) {
+            step = found;
+            break search;
+          }
         }
       }
     }
@@ -449,7 +468,11 @@ function groupSteps(actions: readonly BillAction[]): Step[] {
       step = { primary: index, members: [index], text: "", loc: null, locCode: null, votes: [] };
       steps.push(step);
     }
-    for (const key of keys) if (!byKey.has(key)) byKey.set(key, step);
+    for (const key of keys) {
+      const list = byKey.get(key) ?? [];
+      if (!list.includes(step)) list.push(step);
+      byKey.set(key, list);
+    }
   });
   for (const step of steps) {
     const primary = actions[step.primary]!;
@@ -740,6 +763,13 @@ export interface CongressGovAction {
   /** Senate actions come as { name: "Senate" } with no code. */
   sourceSystem?: { code?: number | null; name?: string | null } | null;
   recordedVotes?: ReadonlyArray<{ chamber: string; congress: number; sessionNumber: number; rollNumber: number }> | null;
+  committees?: ReadonlyArray<{ systemCode?: string | null }> | null;
+}
+
+/** The committees' systemCodes, lower case, sorted, once each; undefined when none (as PR 5 stores them). */
+function committeesOf(items: CongressGovAction["committees"]): string[] | undefined {
+  const codes = [...new Set((items ?? []).map((c) => c.systemCode?.trim().toLowerCase()).filter((c): c is string => !!c))].sort();
+  return codes.length > 0 ? codes : undefined;
 }
 
 /** The source system with its code filled in from the name where Congress.gov leaves it out. */
@@ -754,8 +784,9 @@ function sourceSystemOf(system: CongressGovAction["sourceSystem"]): BillAction["
 /** Converts Congress.gov's actions (newest first, as the API returns them) to oldest-first BillActions. */
 export function actionsFromCongressGov(items: readonly CongressGovAction[]): BillAction[] {
   return items
-    .map(
-      (item): BillAction => ({
+    .map((item): BillAction => {
+      const committees = committeesOf(item.committees);
+      return {
         date: item.actionDate,
         text: item.text,
         code: item.actionCode ?? null,
@@ -766,7 +797,8 @@ export function actionsFromCongressGov(items: readonly CongressGovAction[]): Bil
           session: v.sessionNumber,
           rollNumber: v.rollNumber,
         })),
-      }),
-    )
+        ...(committees ? { committees } : {}),
+      };
+    })
     .reverse();
 }
