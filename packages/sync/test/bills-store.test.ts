@@ -8,12 +8,12 @@ import { fetchStates, storeBill, storedCount, stubRows, type FetchedBill } from 
 import { FakeBillsDb, billFixture, fromPgTextArray } from "./fake-bills.js";
 
 function hr101(updateDate?: string): FetchedBill {
-  const item = billFixture("bill-119-hr-101") as { bill: Record<string, unknown> };
+  const item = billFixture("synthetic/bill-119-hr-101") as { bill: Record<string, unknown> };
   return {
     bill: parseBillItem(updateDate ? { bill: { ...item.bill, updateDate } } : item),
-    actions: orderActions(parseActionsPage(billFixture("bill-119-hr-101-actions")).actions).rows,
-    cosponsors: dedupeCosponsors(parseCosponsorsPage(billFixture("bill-119-hr-101-cosponsors")).cosponsors),
-    committees: parseCommitteesPage(billFixture("bill-119-hr-101-committees")).committees,
+    actions: orderActions(parseActionsPage(billFixture("synthetic/bill-119-hr-101-actions")).actions).rows,
+    cosponsors: dedupeCosponsors(parseCosponsorsPage(billFixture("synthetic/bill-119-hr-101-cosponsors")).cosponsors),
+    committees: parseCommitteesPage(billFixture("synthetic/bill-119-hr-101-committees")).committees,
   };
 }
 
@@ -78,19 +78,41 @@ describe("storeBill", () => {
     expect(db.actions.get("119-hr-101")).toHaveLength(18);
   });
 
-  it("stores a bill with no cosponsors or committees", async () => {
+  it("stores a real bill with no cosponsors, and its repeated action once", async () => {
     const db = new FakeBillsDb();
     const fetched: FetchedBill = {
-      bill: parseBillItem(billFixture("bill-119-hres-55")),
-      actions: orderActions(parseActionsPage(billFixture("bill-119-hres-55-actions")).actions).rows,
+      bill: parseBillItem(billFixture("real/bill-119-hres-9")),
+      actions: orderActions(parseActionsPage(billFixture("real/bill-119-hres-9-actions")).actions).rows,
       cosponsors: [],
       committees: [],
     };
     expect(await storeBill(db.sql(), fetched, T1)).toBe("written");
-    expect(db.actions.get("119-hres-55")).toHaveLength(3);
-    expect(db.cosponsors.get("119-hres-55")).toBeUndefined();
+    expect(db.actions.get("119-hres-9")).toHaveLength(2);
+    expect(db.cosponsors.get("119-hres-9")).toBeUndefined();
     expect(db.queries.filter((q) => q.startsWith("insert into bill_cosponsors"))).toHaveLength(0);
     expect(db.queries.filter((q) => q === "delete from bill_cosponsors where bill_id = ?")).toHaveLength(1);
+  });
+
+  it("stores a real bill that became law, Senate actions under source system 0", async () => {
+    const db = new FakeBillsDb();
+    const fetched: FetchedBill = {
+      bill: parseBillItem(billFixture("real/bill-119-hr-8552")),
+      actions: orderActions(parseActionsPage(billFixture("real/bill-119-hr-8552-actions")).actions).rows,
+      cosponsors: dedupeCosponsors(parseCosponsorsPage(billFixture("real/bill-119-hr-8552-cosponsors")).cosponsors),
+      committees: parseCommitteesPage(billFixture("real/bill-119-hr-8552-committees")).committees,
+    };
+    expect(await storeBill(db.sql(), fetched, T1)).toBe("written");
+    expect(fromPgTextArray(db.bills.get("119-hr-8552")!.laws)).toEqual(["Public Law 119-149"]);
+    expect(db.bills.get("119-hr-8552")).toMatchObject({ sponsor_id: "L000603", cosponsor_count: 5 });
+    const actions = db.actions.get("119-hr-8552")!;
+    expect(actions).toHaveLength(23);
+    expect(actions.filter((a) => a.source_system === 0).map((a) => a.text)).toEqual([
+      "Received in the Senate, read twice.",
+      expect.stringMatching(/^Passed Senate without amendment by Voice Vote/),
+      "Message on Senate action sent to the House.",
+    ]);
+    expect(db.cosponsors.get("119-hr-8552")).toHaveLength(5);
+    expect(db.committees.get("119-hr-8552")).toHaveLength(5);
   });
 
   it("writes a long actions list in chunks of 500", async () => {

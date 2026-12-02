@@ -4,6 +4,10 @@
  * A bill costs one request for the item, plus one per page (250) of each list the item says isn't
  * empty: actions (every bill has at least one), cosponsors, committees. Subjects aren't read (see
  * the plan's Choices: CRS subjects skipped for now). About 3 to 4 requests a bill.
+ *
+ * Listings give only the day a bill changed, so a bill can be listed again after it was read (the
+ * 30-minute sync's windows overlap by an hour). The item's updateDate is a timestamp: when it's
+ * the one already stored, the stored lists are that version and only the item is read.
  */
 import { RunStoppedError } from "../budget.js";
 import { MAX_PAGE_SIZE } from "../congress-gov/client.js";
@@ -23,9 +27,10 @@ import {
   type Json,
   type ListedBill,
   type ParsedAction,
+  type ParsedBill,
   type ParsedCosponsor,
 } from "./parse.js";
-import { fetchStates, storeBill, type FetchedBill, type StoredFetchState } from "./store.js";
+import { fetchStates, storeBill, touchBill, type FetchedBill, type StoredFetchState } from "./store.js";
 
 /** Bills read at once; the API's own gate keeps requests in flight at 4 either way. */
 export const BILL_WORKERS = 4;
@@ -47,6 +52,8 @@ export const CLOCK_MARGIN_MS = 5 * 60_000;
 export interface BillStats {
   listed: number;
   skipped: number;
+  /** Items read and found unchanged (same updateDate as stored): one request, lists not read. */
+  unchanged: number;
   fetched: number;
   written: number;
   /** Fetched, but the stored copy was newer (another job got there first). */
@@ -61,18 +68,19 @@ export interface BillStats {
 }
 
 export function emptyBillStats(): BillStats {
-  return { listed: 0, skipped: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [] };
+  return { listed: 0, skipped: 0, unchanged: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [] };
 }
 
 export function briefBillStats(s: BillStats): Record<string, unknown> {
   return {
     listed: s.listed,
     skipped: s.skipped,
+    unchanged: s.unchanged,
     fetched: s.fetched,
     written: s.written,
     stale: s.stale,
     requests: s.requests,
-    requestsPerBill: s.fetched > 0 ? Math.round((s.requests / s.fetched) * 100) / 100 : null,
+    requestsPerBill: s.fetched + s.unchanged > 0 ? Math.round((s.requests / (s.fetched + s.unchanged)) * 100) / 100 : null,
     failed: s.failed.length,
     failedIds: s.failed.slice(0, 20),
     duplicateActions: s.duplicateActions,
@@ -85,11 +93,13 @@ export function briefBillStats(s: BillStats): Record<string, unknown> {
  *  - never read: yes;
  *  - read since `since` (the start of this backfill pass, or the end of the incremental's window,
  *    before which every update the listing shows happened): no;
- *  - the listing's updateDateIncludingText is a timestamp (the documented list example): only if
+ *  - the listing's updateDateIncludingText is a timestamp (the documentation's example; real
+ *    listings give a bare date, so this is for if that changes): only if
  *    our last read started before it, give or take CLOCK_MARGIN_MS. A text-only change also counts
  *    (one extra read; text isn't stored);
  *  - else the listing's updateDate is a timestamp: only if it's newer than the stored updateDate;
- *  - else it's a bare date: only if the stored copy was read before that day was over.
+ *  - else it's a bare date (what real listings give): only if the stored copy was read before
+ *    that day was over. Such a bill may turn out unchanged; then only its item is read (fetchBill).
  */
 export function needsFetch(listed: Pick<ListedBill, "updateDate" | "updateDateIncludingText">, stored: StoredFetchState | undefined, since: Date | null): boolean {
   if (!stored?.fetchedAt) return true;
@@ -131,14 +141,29 @@ export interface FetchBillResult extends FetchedBill {
   shortActions: boolean;
 }
 
-/** Reads one bill: the item, then each list the item says isn't empty. */
-export async function fetchBill(api: BillApi, ref: { congress: number; billType: string; number: number }): Promise<FetchBillResult> {
+export interface UnchangedBill {
+  unchanged: true;
+  bill: ParsedBill;
+  requests: number;
+}
+
+/**
+ * Reads one bill: the item, then each list the item says isn't empty. With `storedUpdateDate`
+ * (the stored item's updateDate, ISO), an item that still has it is returned as unchanged
+ * without reading its lists.
+ */
+export async function fetchBill(
+  api: BillApi,
+  ref: { congress: number; billType: string; number: number },
+  storedUpdateDate: string | null = null,
+): Promise<FetchBillResult | UnchangedBill> {
   const base = `/bill/${ref.congress}/${ref.billType}/${ref.number}`;
   const counter = { requests: 1 };
   const bill = parseBillItem(await api.get(base));
   if (bill.congress !== ref.congress || bill.billType !== ref.billType || bill.number !== ref.number) {
     throw new Error(`Congress.gov answered ${base} with ${bill.id}`);
   }
+  if (storedUpdateDate !== null && bill.apiUpdateDate === storedUpdateDate) return { unchanged: true, bill, requests: 1 };
   // Every bill has at least one action; an item that reports none is read anyway.
   const actions = await readAll<ParsedAction>(api, `${base}/actions`, (j) => {
     const p = parseActionsPage(j);
@@ -209,7 +234,7 @@ export interface ProcessOptions {
   since: Date | null;
   /** Leave out bills of earlier Congresses (the incremental's listing covers every Congress). */
   minCongress?: number;
-  /** IDs to read whatever the listing says (the backfill's retry of earlier failures). */
+  /** Read whatever the listing says, lists included (the backfill's retry of earlier failures). */
   force?: boolean;
 }
 
@@ -234,7 +259,15 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
   await eachLimit(todo, BILL_WORKERS, async (ref) => {
     const fetchedAt = ctx.now();
     try {
-      const result = await fetchBill(api, ref);
+      const stored = options.force ? null : (states.get(ref.id)?.apiUpdateDate?.toISOString() ?? null);
+      const result = await fetchBill(api, ref, stored);
+      if ("unchanged" in result) {
+        stats.unchanged += 1;
+        stats.requests += result.requests;
+        await touchBill(ctx.sql, ref.id, result.bill.apiUpdateDate, fetchedAt);
+        updated.set(ref.id, result.bill.apiUpdateDate);
+        return;
+      }
       stats.fetched += 1;
       stats.requests += result.requests;
       stats.duplicateActions += result.duplicateActions;

@@ -3,9 +3,12 @@
  * then each listed bill of the 119th Congress or later that changed (see needsFetch).
  *
  * - Watermark: the newest updateDate actually processed (the items' timestamps, never past the
- *   window's end), saved in
- *   sync_runs.cursor.bills, not the run's start time. Whether the listing is sorted by updateDate
- *   isn't documented (unverified), so every page of the window is read.
+ *   window's end), saved in sync_runs.cursor.bills, not the run's start time. The listing gives
+ *   only dates and its order isn't documented, so every page of the window is read. The filter
+ *   takes YYYY-MM-DDTHH:MM:SSZ (checked on a real response: pagination.next keeps it).
+ * - Bills of earlier Congresses are listed too (the real sample was all 117th) and skipped.
+ * - Because listings give only the day, a bill listed in two overlapping windows is read twice;
+ *   the second time its item still has the stored updateDate and only the item is read.
  * - A run that stops on its request budget (700 a run) or the hourly quota keeps its window in the
  *   cursor, and the next run reads the same window again: bills already read since the window's end
  *   cost nothing more, so it picks up where it stopped. Only a finished window moves the watermark.

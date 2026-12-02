@@ -1,0 +1,53 @@
+{
+    "committees": [
+        {
+            "activities": [
+                {
+                    "date": "2026-04-28T13:02:05Z",
+                    "name": "Referred To"
+                }
+            ],
+            "chamber": "House",
+            "name": "Veterans' Affairs Committee",
+            "subcommittees": [
+                {
+                    "activities": [
+                        {
+                            "date": "2026-06-30T20:47:53Z",
+                            "name": "Reported by"
+                        },
+                        {
+                            "date": "2026-06-30T13:38:43Z",
+                            "name": "Markup by"
+                        },
+                        {
+                            "date": "2026-06-26T03:23:58Z",
+                            "name": "Hearings By (subcommittee)"
+                        },
+                        {
+                            "date": "2026-06-23T03:23:47Z",
+                            "name": "Referred to"
+                        }
+                    ],
+                    "name": "Disability Assistance and Memorial Affairs Subcommittee",
+                    "systemCode": "hsvr09",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr09?format=json"
+                }
+            ],
+            "systemCode": "hsvr00",
+            "type": "Standing",
+            "url": "https://api.congress.gov/v3/committee/house/hsvr00?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 1
+    },
+    "request": {
+        "billNumber": "8552",
+        "billType": "hr",
+        "billUrl": "https://api.congress.gov/v3/bill/119/hr/8552?format=json",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

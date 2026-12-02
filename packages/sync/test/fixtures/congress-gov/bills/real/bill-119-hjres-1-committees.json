@@ -1,0 +1,36 @@
+{
+    "committees": [
+        {
+            "activities": [
+                {
+                    "date": "2026-07-06T14:51:46Z",
+                    "name": "Reported By"
+                },
+                {
+                    "date": "2026-06-03T21:16:50Z",
+                    "name": "Markup By"
+                },
+                {
+                    "date": "2025-01-03T16:06:35Z",
+                    "name": "Referred To"
+                }
+            ],
+            "chamber": "House",
+            "name": "Judiciary Committee",
+            "systemCode": "hsju00",
+            "type": "Standing",
+            "url": "https://api.congress.gov/v3/committee/house/hsju00?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 1
+    },
+    "request": {
+        "billNumber": "1",
+        "billType": "hjres",
+        "billUrl": "https://api.congress.gov/v3/bill/119/hjres/1?format=json",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

@@ -2,10 +2,19 @@
  * Parsers for Congress.gov API v3 bill responses (JSON). Pure functions, no I/O.
  *
  * Written against the documented shapes (LibraryOfCongress/api.congress.gov Documentation/
- * BillEndpoint.md and the committed OpenAPI spec), read Dec 2, 2026. The sandbox can't reach
- * Congress.gov, so the test fixtures are synthetic; the probe workflow (probe-bills.yml) saves real
- * responses to check them against. Anything not yet confirmed on a real response is marked
- * "(unverified)" below.
+ * BillEndpoint.md and the committed OpenAPI spec), then checked on Dec 2, 2026 against real
+ * responses saved by the probe workflow (probe-bills.yml; test/fixtures/congress-gov/bills/real/).
+ * What those showed:
+ *  - listings give updateDate and updateDateIncludingText as bare dates ("2026-09-19"); the item
+ *    gives both as timestamps ("2026-11-25T14:39:26Z");
+ *  - actions come newest first, House actions with actionTime, newest first within a day too;
+ *    Senate actions have sourceSystem { name: "Senate" } with no code and no actionCode;
+ *  - the same action can be listed twice word for word (H.Res. 9's "Submitted in House");
+ *  - committee activity dates are UTC timestamps (an evening referral is the next day in UTC);
+ *    activity names vary in case ("Referred To", "Referred to");
+ *  - an item leaves out a list's container when the list is empty (S. 5 has no committees).
+ * Still unconfirmed: action order across pages (no bill over 250 actions was saved) and the
+ * withdrawn-cosponsor fields (none was saved).
  *
  * - list:       { bills: [{ congress, type: "HR", number: "3076", updateDate, ... }], pagination: { count, next } }
  * - item:       { bill: { congress, type, number, title, introducedDate, originChamber, policyArea: { name },
@@ -15,7 +24,7 @@
  *                 updateDate } }
  * - actions:    { actions: [{ actionDate, actionTime?, text, type, actionCode?, sourceSystem: { code, name },
  *                 recordedVotes?: [{ chamber, congress, sessionNumber, rollNumber, date, url }] }], pagination }
- *               newest first (unverified; the order is checked from the dates, see orderActions).
+ *               newest first (the order is also checked from the dates, see orderActions).
  * - cosponsors: { cosponsors: [{ bioguideId, ..., sponsorshipDate, isOriginalCosponsor, sponsorshipWithdrawnDate? }], pagination }
  * - committees: { committees: [{ systemCode, name, chamber, type, activities: [{ name, date }],
  *                 subcommittees?: [{ systemCode, name, activities }] }] }
@@ -39,13 +48,23 @@ export class BillParseError extends Error {
 export const BILL_TYPES = ["hr", "s", "hjres", "sjres", "hconres", "sconres", "hres", "sres"] as const;
 export type BillType = (typeof BILL_TYPES)[number];
 
-/** Congress.gov's sourceSystem codes and names (BillEndpoint.md, Actions Level). */
+/**
+ * Congress.gov's sourceSystem codes and names (BillEndpoint.md, Actions Level). Senate actions
+ * come with the name only, so a missing code is looked up from the name.
+ */
 export const SOURCE_SYSTEMS: Record<number, string> = {
   0: "Senate",
   1: "House committee actions",
   2: "House floor actions",
   9: "Library of Congress",
 };
+
+const SOURCE_SYSTEM_CODES = new Map(Object.entries(SOURCE_SYSTEMS).map(([code, name]) => [name.toLowerCase(), Number(code)]));
+
+/** The code for a sourceSystem given only by name ("Senate" -> 0); null for an unknown name. */
+export function sourceSystemCode(name: string | null): number | null {
+  return name ? (SOURCE_SYSTEM_CODES.get(name.toLowerCase()) ?? null) : null;
+}
 
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const asArray = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isObject) : isObject(v) ? [v] : []);
@@ -112,11 +131,11 @@ export interface ListedBill {
   congress: number;
   billType: BillType;
   number: number;
-  /** updateDate as listed: a bare date in the documented example ("2022-09-29"), unverified. */
+  /** updateDate as listed: a bare date ("2026-09-19"). */
   updateDate: string;
   /**
-   * updateDateIncludingText as listed: a timestamp in the documented example
-   * ("2022-09-29T03:27:05Z"), unverified. It's at or after the bill's last update of any kind.
+   * updateDateIncludingText as listed: also a bare date in real listings, though the
+   * documentation's example shows a timestamp. Read as a timestamp when it has one (see needsFetch).
    */
   updateDateIncludingText: string | null;
 }
@@ -274,7 +293,7 @@ export function parseActionsPage(json: unknown): { actions: ParsedAction[]; coun
     const date = need(dayOf(a.actionDate), "an action's actionDate");
     const text = need(str(a.text), `the text of an action on ${date}`);
     const time = str(a.actionTime);
-    const system = isObject(a.sourceSystem) ? int(a.sourceSystem.code) : null;
+    const system = isObject(a.sourceSystem) ? (int(a.sourceSystem.code) ?? sourceSystemCode(str(a.sourceSystem.name))) : null;
     const recordedVotes: RecordedVote[] = [];
     for (const v of asArray(a.recordedVotes)) {
       const chamber = chamberOf(v.chamber);

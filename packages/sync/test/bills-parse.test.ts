@@ -1,5 +1,6 @@
 /**
- * The bill parsers, against the synthetic fixtures (see fixtures/congress-gov/bills/README.md).
+ * The bill parsers, on real Congress.gov responses (fixtures/congress-gov/bills/real/, saved
+ * Dec 2, 2026) and, for what those don't cover, the synthetic ones (see that folder's README).
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -14,128 +15,169 @@ import {
   parseBillList,
   parseCommitteesPage,
   parseCosponsorsPage,
+  sourceSystemCode,
   statusActionsFromRows,
   type ParsedAction,
 } from "../src/bills/parse.js";
 import { needsFetch } from "../src/bills/ingest.js";
 import { pgTextArray } from "../src/bills/store.js";
-import { billFixture, fromPgTextArray } from "./fake-bills.js";
+import { REAL_BILLS, billFixture, fromPgTextArray } from "./fake-bills.js";
 
-describe("parseBillList", () => {
-  it("reads a backfill page", () => {
-    const page = parseBillList(billFixture("list-119-hr"));
-    expect(page.count).toBe(1);
+const real = (name: string) => billFixture(`real/${name}`);
+const synthetic = (name: string) => billFixture(`synthetic/${name}`);
+const actionsOf = (json: unknown) => parseActionsPage(json).actions;
+const rowsOf = (json: unknown) => orderActions(actionsOf(json)).rows;
+
+describe("listings (real)", () => {
+  it("reads a backfill page: both update dates are bare dates", () => {
+    const page = parseBillList(real("bill-119-hr"));
+    expect(page.count).toBe(11170);
     expect(page.skipped).toBe(0);
-    expect(page.bills).toEqual([
-      { id: "119-hr-101", congress: 119, billType: "hr", number: 101, updateDate: "2025-07-10", updateDateIncludingText: "2025-07-10T14:05:31Z" },
-    ]);
+    expect(page.bills.map((b) => b.id)).toEqual(["119-hr-134", "119-hr-173", "119-hr-209", "119-hr-68", "119-hr-144"]);
+    expect(page.bills[0]).toEqual({ id: "119-hr-134", congress: 119, billType: "hr", number: 134, updateDate: "2026-09-19", updateDateIncludingText: "2026-09-19" });
+    for (const b of page.bills) expect([hasTime(b.updateDate), hasTime(b.updateDateIncludingText!)]).toEqual([false, false]);
   });
 
-  it("keeps every Congress in the updated listing (the incremental filters) and reads the total", () => {
-    const page = parseBillList(billFixture("list-updated"));
-    expect(page.count).toBe(3);
-    expect(page.bills.map((b) => b.id)).toEqual(["119-s-202", "118-hr-9999", "119-hres-55"]);
+  it("reads the other types' listings", () => {
+    expect(parseBillList(real("bill-119-s"))).toMatchObject({ count: 5814, bills: [{ id: "119-s-5", updateDate: "2026-10-22" }] });
+    expect(parseBillList(real("bill-119-hjres"))).toMatchObject({ count: 222, bills: [{ id: "119-hjres-1" }] });
+    expect(parseBillList(real("bill-119-hres"))).toMatchObject({ count: 1677, bills: [{ id: "119-hres-9" }] });
   });
 
-  it("reads the laws listing the same way", () => {
-    expect(parseBillList(billFixture("law-119")).bills.map((b) => b.id)).toEqual(["119-hr-101"]);
+  it("keeps every Congress in the updated-bills listing (the 30-minute sync filters)", () => {
+    const page = parseBillList(real("bill-updated"));
+    expect(page.count).toBe(256);
+    expect(page.bills.map((b) => b.id)).toEqual(["117-hr-3246", "117-s-2390", "117-hr-4576", "117-s-2498", "117-hr-2834"]);
   });
 
-  it("skips an unknown type, counting it", () => {
-    const page = parseBillList({ bills: [{ congress: 119, type: "TREATY", number: "1", updateDate: "2025-01-01" }], pagination: { count: 1 } });
-    expect(page).toMatchObject({ bills: [], skipped: 1, count: 1 });
+  it("reads the law listing the same way", () => {
+    const page = parseBillList(real("law-119"));
+    expect(page.count).toBe(151);
+    expect(page.bills.map((b) => b.id)).toEqual(["119-hr-8552", "119-hr-4930", "119-hr-1550", "119-hr-10159", "119-hr-8352"]);
   });
 
-  it("refuses a page without bills, or a bill without its updateDate", () => {
+  it("skips an unknown type, counting it, and refuses a page without bills or a bill without its updateDate", () => {
+    expect(parseBillList({ bills: [{ congress: 119, type: "TREATY", number: "1", updateDate: "2025-01-01" }], pagination: { count: 1 } })).toMatchObject({ bills: [], skipped: 1 });
     expect(() => parseBillList({ results: [] })).toThrow(BillParseError);
     expect(() => parseBillList({ bills: [{ congress: 119, type: "HR", number: "1" }] })).toThrow(/updateDate/);
   });
 });
 
-describe("parseBillItem", () => {
+describe("items (real)", () => {
   it("reads a bill that became law", () => {
-    const bill = parseBillItem(billFixture("bill-119-hr-101"));
-    expect(bill).toEqual({
-      id: "119-hr-101",
+    expect(parseBillItem(real("bill-119-hr-8552"))).toEqual({
+      id: "119-hr-8552",
       congress: 119,
       billType: "hr",
-      number: 101,
-      title: "Synthetic Widgets Act",
-      introducedDate: "2025-01-15",
+      number: 8552,
+      title: "Veterans’ Compensation Cost-of-Living Adjustment Act of 2026",
+      introducedDate: "2026-04-28",
       originChamber: "house",
-      policyArea: "Commerce",
-      sponsor: { bioguideId: "Q900001", firstName: "Avery", lastName: "Example", fullName: "Avery J. Example" },
-      latestActionDate: "2025-07-04",
-      latestActionText: "Became Public Law No: 119-901.",
-      laws: ["Public Law 119-901"],
-      apiUpdateDate: "2025-07-10T14:05:31.000Z",
-      counts: { actions: 19, cosponsors: 3, cosponsorsIncludingWithdrawn: 4, committees: 2 },
+      policyArea: "Armed Forces and National Security",
+      sponsor: { bioguideId: "L000603", firstName: "Morgan", lastName: "Luttrell", fullName: "Morgan Luttrell" },
+      latestActionDate: "2026-11-23",
+      latestActionText: "Became Public Law No: 119-149.",
+      laws: ["Public Law 119-149"],
+      apiUpdateDate: "2026-11-25T14:39:26.000Z",
+      counts: { actions: 23, cosponsors: 5, cosponsorsIncludingWithdrawn: 5, committees: 1 },
     });
   });
 
-  it("reads a vetoed Senate bill with no cosponsors", () => {
-    const bill = parseBillItem(billFixture("bill-119-s-202"));
-    expect(bill).toMatchObject({ id: "119-s-202", originChamber: "senate", laws: [], counts: { actions: 10, cosponsors: 0, cosponsorsIncludingWithdrawn: 0, committees: 1 } });
-  });
-
-  it("treats a missing cosponsors or committees container as empty", () => {
-    expect(parseBillItem(billFixture("bill-119-hjres-7")).counts).toEqual({ actions: 3, cosponsors: 0, cosponsorsIncludingWithdrawn: 0, committees: 1 });
-    expect(parseBillItem(billFixture("bill-119-hres-55")).counts.committees).toBe(0);
+  it("reads the item's updateDate as a timestamp, and a missing list container as empty", () => {
+    expect(parseBillItem(real("bill-119-s-5"))).toMatchObject({
+      id: "119-s-5",
+      originChamber: "senate",
+      laws: ["Public Law 119-1"],
+      apiUpdateDate: "2026-10-22T21:23:22.000Z",
+      counts: { actions: 39, cosponsors: 53, cosponsorsIncludingWithdrawn: 53, committees: 0 },
+    });
+    expect(parseBillItem(real("bill-119-hjres-1"))).toMatchObject({ laws: [], latestActionDate: "2026-09-02", counts: { actions: 15, cosponsors: 2, committees: 1 } });
+    expect(parseBillItem(real("bill-119-hres-9")).counts).toEqual({ actions: 3, cosponsors: 0, cosponsorsIncludingWithdrawn: 0, committees: 1 });
   });
 
   it("refuses an unknown type or a missing updateDate", () => {
-    const item = billFixture("bill-119-hres-55") as { bill: Record<string, unknown> };
+    const item = real("bill-119-hres-9") as { bill: Record<string, unknown> };
     expect(() => parseBillItem({ bill: { ...item.bill, type: "TREATY" } })).toThrow(/unknown bill type/);
     expect(() => parseBillItem({ bill: { ...item.bill, updateDate: undefined } })).toThrow(/updateDate/);
     expect(() => parseBillItem({})).toThrow(BillParseError);
   });
 });
 
-describe("actions", () => {
-  const actions = (name: string) => parseActionsPage(billFixture(name)).actions;
-
-  it("reads recorded votes as vote IDs, and House times", () => {
-    const list = actions("bill-119-hr-101-actions");
-    expect(list).toHaveLength(19);
-    const housePassage = list.find((a) => a.code === "H37100")!;
-    expect(housePassage).toMatchObject({ date: "2025-05-14", time: "15:44:02", sourceSystem: 2, type: "Floor" });
-    expect(housePassage.recordedVotes).toEqual([{ chamber: "House", congress: 119, session: 1, rollNumber: 45, voteId: "h-119-1-45" }]);
-    const senatePassage = list.find((a) => a.sourceSystem === 0 && a.recordedVotes.length > 0)!;
-    expect(senatePassage.recordedVotes.map((v) => v.voteId)).toEqual(["s-119-1-88"]);
-    expect(senatePassage.time).toBeNull();
+describe("actions (real)", () => {
+  it("reads Senate actions, which have no source code, as source system 0", () => {
+    const senate = actionsOf(real("bill-119-hr-8552-actions")).filter((a) => a.text.startsWith("Received in the Senate") || a.text.startsWith("Message on Senate"));
+    expect(senate).toHaveLength(2);
+    for (const a of senate) expect(a).toMatchObject({ sourceSystem: 0, code: null, time: null });
+    expect(sourceSystemCode("Senate")).toBe(0);
+    expect(sourceSystemCode("House floor actions")).toBe(2);
+    expect(sourceSystemCode("Something new")).toBeNull();
   });
 
-  it("stores them oldest first, numbered, with the word-for-word repeat once", () => {
-    const { rows, duplicates } = orderActions(actions("bill-119-hr-101-actions"));
+  it("reads recorded votes as vote IDs, and House times", () => {
+    const list = actionsOf(real("bill-119-s-5-actions"));
+    expect(list).toHaveLength(39);
+    const passage = list.find((a) => a.code === "H37100")!;
+    expect(passage).toMatchObject({ date: "2025-01-22", time: "17:04:55", sourceSystem: 2, type: "Floor" });
+    expect(passage.recordedVotes).toEqual([{ chamber: "House", congress: 119, session: 1, rollNumber: 23, voteId: "h-119-1-23" }]);
+    expect(actionsOf(real("bill-119-hjres-1-actions"))[0]!.recordedVotes.map((v) => v.voteId)).toEqual(["h-119-2-293"]);
+  });
+
+  it("stores them oldest first, both source systems' records of a vote kept", () => {
+    const rows = rowsOf(real("bill-119-s-5-actions"));
+    expect(rows).toHaveLength(39);
+    expect(rows[0]).toMatchObject({ seq: 0, action_date: "2025-01-06", action_code: "10000", text: "Introduced in Senate" });
+    expect(rows.at(-1)).toMatchObject({ seq: 38, action_date: "2025-01-29", action_code: "E40000" });
+    expect(rows.filter((r) => r.vote_ids).map((r) => r.vote_ids)).toEqual([
+      ["s-119-1-1"],
+      ["s-119-1-2"],
+      ["s-119-1-5"],
+      ["s-119-1-7"],
+      ["s-119-1-7"],
+      ["h-119-1-23"],
+      ["h-119-1-23"],
+    ]);
+  });
+
+  it("keeps the order within a day: the House's times, and Congress.gov's order where there are none", () => {
+    const rows = rowsOf(real("bill-119-hr-8552-actions"));
+    const day = (date: string) => rows.filter((r) => r.action_date === date).map((r) => r.action_code);
+    expect(day("2026-11-09")).toEqual(["H30300", "H30000", "H8D000", "8000", "H37300", "H38310"]);
+    expect(day("2026-11-23")).toEqual(["36000", "E30000", "36000", "E40000"]);
+    expect(rows.filter((r) => r.action_date === "2026-11-23").map((r) => r.text)).toEqual([
+      "Signed by President.",
+      "Signed by President.",
+      "Became Public Law No: 119-149.",
+      "Became Public Law No: 119-149.",
+    ]);
+    expect(day("2026-04-28")).toEqual(["1000", "Intro-H", "H11100"]);
+  });
+
+  it("stores an action listed twice word for word once", () => {
+    const { rows, duplicates } = orderActions(actionsOf(real("bill-119-hres-9-actions")));
     expect(duplicates).toBe(1);
-    expect(rows).toHaveLength(18);
-    expect(rows.map((r) => r.seq)).toEqual([...Array(18).keys()]);
-    expect(rows[0]).toMatchObject({ action_date: "2025-01-15", text: "Introduced in House", action_code: "1000" });
-    expect(rows.at(-1)).toMatchObject({ action_date: "2025-07-04", action_code: "36000" });
-    // Same day: Congress.gov's newest-first order reversed, so the rule passes before the bill is considered.
-    const may14 = rows.filter((r) => r.action_date === "2025-05-14").map((r) => r.action_code);
-    expect(may14).toEqual(["H1L220", "H30000", "8000", "H37100", "H38310"]);
-    expect(rows.filter((r) => r.vote_ids).map((r) => r.vote_ids)).toEqual([["h-119-1-45"], ["h-119-1-45"], ["s-119-1-88"], ["s-119-1-88"]]);
+    expect(rows.map((r) => [r.action_code, r.text])).toEqual([
+      ["1025", "Submitted in House"],
+      ["H11100", "Referred to the House Committee on Foreign Affairs."],
+    ]);
+  });
+
+  it("finds no word-for-word repeats in the other real bills", () => {
+    for (const [type, number] of REAL_BILLS.filter(([t]) => t !== "hres")) {
+      expect(orderActions(actionsOf(real(`bill-119-${type}-${number}-actions`))).duplicates, `${type} ${number}`).toBe(0);
+    }
   });
 
   it("keeps a list that's already oldest first", () => {
-    const newestFirst = actions("bill-119-s-202-actions");
-    const a = orderActions(newestFirst).rows;
-    const b = orderActions([...newestFirst].reverse()).rows;
-    expect(b).toEqual(a);
+    const newestFirst = actionsOf(real("bill-119-hjres-1-actions"));
+    expect(orderActions([...newestFirst].reverse()).rows).toEqual(orderActions(newestFirst).rows);
   });
 
-  it("merges the roll calls of a repeated action", () => {
+  it("merges the roll calls of a repeated action, and keeps different source systems apart", () => {
     const base: ParsedAction = { date: "2025-03-01", time: null, text: "Passed.", type: "Floor", code: "X", sourceSystem: 0, recordedVotes: [] };
     const vote = (roll: number) => ({ chamber: "Senate" as const, congress: 119, session: 1, rollNumber: roll, voteId: `s-119-1-${roll}` });
     const { rows, duplicates } = orderActions([{ ...base, recordedVotes: [vote(2)] }, { ...base, recordedVotes: [vote(1), vote(2)] }]);
     expect(duplicates).toBe(1);
-    expect(rows).toHaveLength(1);
     expect(rows[0]!.vote_ids?.sort()).toEqual(["s-119-1-1", "s-119-1-2"]);
-  });
-
-  it("treats a different source system as a different action", () => {
-    const base: ParsedAction = { date: "2025-03-01", time: null, text: "Introduced", type: null, code: null, sourceSystem: 0, recordedVotes: [] };
     expect(orderActions([base, { ...base, sourceSystem: 9 }]).rows).toHaveLength(2);
   });
 
@@ -146,20 +188,24 @@ describe("actions", () => {
     expect(() => parseActionsPage({})).toThrow(BillParseError);
   });
 
-  it("rebuilds exactly what PR 6's actionsFromCongressGov makes from the API's actions", () => {
-    for (const name of ["bill-119-s-202-actions", "bill-119-hres-55-actions", "bill-119-hjres-7-actions"]) {
-      const raw = (billFixture(name) as { actions: CongressGovAction[] }).actions;
-      const rows = orderActions(parseActionsPage({ actions: raw }).actions).rows;
-      // Stored and read back in a different order: seq decides.
-      expect(statusActionsFromRows([...rows].reverse()), name).toEqual(actionsFromCongressGov(raw));
-    }
+  it("reads the synthetic vetoed bill", () => {
+    const rows = rowsOf(synthetic("bill-119-s-202-actions"));
+    expect(rows.map((r) => r.action_code)).toContain("31000");
+    expect(rows.filter((r) => r.source_system === 0)).toHaveLength(4);
   });
+});
 
-  it("rebuilds the same list less the repeat when an action came twice", () => {
-    const raw = (billFixture("bill-119-hr-101-actions") as { actions: CongressGovAction[] }).actions;
-    const rebuilt = statusActionsFromRows(orderActions(parseActionsPage({ actions: raw }).actions).rows);
-    const expected = actionsFromCongressGov(raw).filter((a, i, all) => i === 0 || JSON.stringify(a) !== JSON.stringify(all[i - 1]));
-    expect(rebuilt).toEqual(expected);
+describe("rebuilding PR 6's input from stored rows", () => {
+  it("matches actionsFromCongressGov on every real bill, with the Senate's code filled in and a repeat once", () => {
+    for (const [type, number] of REAL_BILLS) {
+      const raw = (real(`bill-119-${type}-${number}-actions`) as { actions: CongressGovAction[] }).actions;
+      const rows = rowsOf({ actions: raw });
+      const expected = actionsFromCongressGov(raw)
+        .map((a) => (a.sourceSystem && a.sourceSystem.code === undefined ? { ...a, sourceSystem: { code: sourceSystemCode(a.sourceSystem.name ?? null)!, name: a.sourceSystem.name } } : a))
+        .filter((a, i, all) => i === 0 || JSON.stringify(a) !== JSON.stringify(all[i - 1]));
+      // Read back in any order: seq decides.
+      expect(statusActionsFromRows([...rows].reverse()), `${type} ${number}`).toEqual(expected);
+    }
   });
 
   it("reads a stored date that comes back as a Date", () => {
@@ -169,16 +215,22 @@ describe("actions", () => {
 });
 
 describe("cosponsors", () => {
-  it("reads them, with original and withdrawn flags", () => {
-    const { cosponsors, count } = parseCosponsorsPage(billFixture("bill-119-hr-101-cosponsors"));
-    expect(count).toBe(3);
-    expect(cosponsors).toHaveLength(4);
-    expect(cosponsors[0]).toEqual({ member: { bioguideId: "Q900002", firstName: "Jordan", lastName: "Sample", fullName: "Jordan Sample" }, sponsorshipDate: "2025-01-15", isOriginal: true, withdrawnDate: null });
-    expect(cosponsors[3]).toMatchObject({ withdrawnDate: "2025-01-12", isOriginal: false });
+  it("reads real ones, with the original flag as a boolean", () => {
+    const { cosponsors, count } = parseCosponsorsPage(real("bill-119-hr-8552-cosponsors"));
+    expect(count).toBe(5);
+    expect(cosponsors).toHaveLength(5);
+    expect(cosponsors[0]).toEqual({ member: { bioguideId: "M001220", firstName: "Morgan", lastName: "McGarvey", fullName: "Morgan McGarvey" }, sponsorshipDate: "2026-04-28", isOriginal: true, withdrawnDate: null });
+    expect(cosponsors[2]!.member.fullName).toBe("Eugene Simon Vindman");
+    const s5 = parseCosponsorsPage(real("bill-119-s-5-cosponsors"));
+    expect(s5.count).toBe(53);
+    expect(dedupeCosponsors(s5.cosponsors)).toHaveLength(53);
   });
 
-  it("keeps one row per member: the standing entry over a withdrawn one", () => {
-    const rows = dedupeCosponsors(parseCosponsorsPage(billFixture("bill-119-hr-101-cosponsors")).cosponsors);
+  it("keeps one row per member: the standing entry over a withdrawn one (synthetic)", () => {
+    const { cosponsors, count } = parseCosponsorsPage(synthetic("bill-119-hr-101-cosponsors"));
+    expect(count).toBe(3);
+    expect(cosponsors[3]).toMatchObject({ withdrawnDate: "2025-01-12", isOriginal: false });
+    const rows = dedupeCosponsors(cosponsors);
     expect(rows.map((r) => r.member.bioguideId)).toEqual(["Q900002", "Q900003", "Q900099"]);
     expect(rows[1]).toMatchObject({ isOriginal: true, withdrawnDate: null });
   });
@@ -197,25 +249,34 @@ describe("cosponsors", () => {
   });
 });
 
-describe("committees", () => {
-  it("flattens committee and subcommittee activities, dated in Eastern time", () => {
-    const { committees, count } = parseCommitteesPage(billFixture("bill-119-hr-101-committees"));
+describe("committees (real)", () => {
+  it("flattens committee and subcommittee activities, dated in Washington, names as given", () => {
+    const { committees, count } = parseCommitteesPage(real("bill-119-hr-8552-committees"));
     expect(count).toBe(1);
     expect(committees).toEqual([
-      { committee_code: "hsif00", activity: "Reported by", activity_date: "2025-04-02" },
-      { committee_code: "hsif00", activity: "Markup by", activity_date: "2025-03-20" },
-      { committee_code: "hsif00", activity: "Referred to", activity_date: "2025-01-15" },
-      // 02:15 UTC on Feb 12 is the evening of Feb 11 in Washington.
-      { committee_code: "hsif14", activity: "Referred to", activity_date: "2025-02-11" },
+      { committee_code: "hsvr00", activity: "Referred To", activity_date: "2026-04-28" },
+      { committee_code: "hsvr09", activity: "Reported by", activity_date: "2026-06-30" },
+      { committee_code: "hsvr09", activity: "Markup by", activity_date: "2026-06-30" },
+      // 03:23 UTC: the evening before in Washington, the day the actions give.
+      { committee_code: "hsvr09", activity: "Hearings By (subcommittee)", activity_date: "2026-06-25" },
+      { committee_code: "hsvr09", activity: "Referred to", activity_date: "2026-06-22" },
+    ]);
+    const actionDays = new Set(rowsOf(real("bill-119-hr-8552-actions")).map((r) => r.action_date));
+    for (const c of committees) expect(actionDays.has(c.activity_date), c.activity).toBe(true);
+  });
+
+  it("reads an empty list and another bill's", () => {
+    expect(parseCommitteesPage(real("bill-119-s-5-committees"))).toEqual({ committees: [], count: 0 });
+    expect(parseCommitteesPage(real("bill-119-hjres-1-committees")).committees.map((c) => [c.activity, c.activity_date])).toEqual([
+      ["Reported By", "2026-07-06"],
+      ["Markup By", "2026-06-03"],
+      ["Referred To", "2025-01-03"],
     ]);
   });
 
-  it("drops an activity listed twice", () => {
+  it("drops an activity listed twice, and refuses a committee without a code or an activity without a date", () => {
     const unit = { systemCode: "SSSY00", activities: [{ name: "Referred to", date: "2025-03-03T20:11:00Z" }, { name: "Referred to", date: "2025-03-03T21:00:00Z" }] };
     expect(parseCommitteesPage({ committees: [unit] }).committees).toEqual([{ committee_code: "sssy00", activity: "Referred to", activity_date: "2025-03-03" }]);
-  });
-
-  it("refuses a committee without a code or an activity without a date", () => {
     expect(() => parseCommitteesPage({ committees: [{ activities: [] }] })).toThrow(/systemCode/);
     expect(() => parseCommitteesPage({ committees: [{ systemCode: "x", activities: [{ name: "Referred to" }] }] })).toThrow(/date/);
   });
@@ -228,8 +289,6 @@ describe("dates", () => {
     expect(dayOf("nonsense")).toBeNull();
     expect(instantOf("2025-01-03")?.toISOString()).toBe("2025-01-03T00:00:00.000Z");
     expect(instantOf("2025-01-03T08:06:04Z")?.toISOString()).toBe("2025-01-03T08:06:04.000Z");
-    expect(hasTime("2025-01-03")).toBe(false);
-    expect(hasTime("2025-01-03T08:06:04Z")).toBe(true);
   });
 });
 
@@ -244,7 +303,7 @@ describe("pgTextArray", () => {
 
 describe("needsFetch", () => {
   const at = (iso: string) => new Date(iso);
-  const listed = (updateDate: string, withText: string | null = null) => ({ updateDate, updateDateIncludingText: withText });
+  const listed = (updateDate: string, withText: string | null = updateDate) => ({ updateDate, updateDateIncludingText: withText });
 
   it("reads a bill never read", () => {
     expect(needsFetch(listed("2025-06-01"), undefined, null)).toBe(true);
@@ -253,27 +312,27 @@ describe("needsFetch", () => {
 
   it("skips a bill read since the pass started, whatever the listing says", () => {
     const stored = { apiUpdateDate: at("2025-06-01T00:00:00Z"), fetchedAt: at("2025-11-01T10:00:00Z") };
-    expect(needsFetch(listed("2025-11-01", "2025-11-01T11:00:00Z"), stored, at("2025-11-01T09:00:00Z"))).toBe(false);
+    expect(needsFetch(listed("2025-11-01"), stored, at("2025-11-01T09:00:00Z"))).toBe(false);
   });
 
-  it("compares a timestamped updateDateIncludingText with when it was read, with a clock margin", () => {
+  it("with bare dates (real listings), reads again unless the copy was read after that day was over", () => {
+    const readDuring = { apiUpdateDate: at("2025-07-01T10:00:00Z"), fetchedAt: at("2025-07-01T18:00:00Z") };
+    const readAfter = { apiUpdateDate: at("2025-07-01T10:00:00Z"), fetchedAt: at("2025-07-02T07:00:00Z") };
+    expect(needsFetch(listed("2025-07-01"), readDuring, null)).toBe(true);
+    expect(needsFetch(listed("2025-07-01"), readAfter, null)).toBe(false);
+  });
+
+  it("compares a timestamped updateDateIncludingText with when it was read, with a clock margin (if listings ever give one)", () => {
     const stored = { apiUpdateDate: at("2025-06-01T00:00:00Z"), fetchedAt: at("2025-07-01T12:00:00Z") };
     expect(needsFetch(listed("2025-07-01", "2025-07-01T13:00:00Z"), stored, null)).toBe(true);
-    expect(needsFetch(listed("2025-07-01", "2025-07-01T11:58:00Z"), stored, null)).toBe(true); // within 5 minutes
+    expect(needsFetch(listed("2025-07-01", "2025-07-01T11:58:00Z"), stored, null)).toBe(true);
     expect(needsFetch(listed("2025-07-01", "2025-07-01T11:50:00Z"), stored, null)).toBe(false);
   });
 
   it("compares a timestamped updateDate with the stored one", () => {
     const stored = { apiUpdateDate: at("2025-07-01T12:00:00Z"), fetchedAt: at("2025-07-01T12:01:00Z") };
-    expect(needsFetch(listed("2025-07-01T12:00:00Z"), stored, null)).toBe(false);
-    expect(needsFetch(listed("2025-07-02T08:00:00Z"), stored, null)).toBe(true);
-  });
-
-  it("reads again a bare-date update unless the copy was read after that day was over", () => {
-    const readDuring = { apiUpdateDate: at("2025-07-01T10:00:00Z"), fetchedAt: at("2025-07-01T18:00:00Z") };
-    const readAfter = { apiUpdateDate: at("2025-07-01T10:00:00Z"), fetchedAt: at("2025-07-02T07:00:00Z") };
-    expect(needsFetch(listed("2025-07-01"), readDuring, null)).toBe(true);
-    expect(needsFetch(listed("2025-07-01"), readAfter, null)).toBe(false);
+    expect(needsFetch(listed("2025-07-01T12:00:00Z", null), stored, null)).toBe(false);
+    expect(needsFetch(listed("2025-07-02T08:00:00Z", null), stored, null)).toBe(true);
   });
 });
 
@@ -285,7 +344,7 @@ interface CongressGovAction {
   text: string;
   actionCode?: string | null;
   type?: string | null;
-  sourceSystem?: { code: number; name?: string } | null;
+  sourceSystem?: { code?: number; name?: string } | null;
   recordedVotes?: ReadonlyArray<{ chamber: string; congress: number; sessionNumber: number; rollNumber: number }> | null;
 }
 

@@ -10,8 +10,17 @@ import { RequestBudget } from "../src/budget.js";
 import { RunGuard } from "../src/guard.js";
 import { Throttle } from "../src/http.js";
 
+/** A bill fixture by path under fixtures/congress-gov/bills/, e.g. "real/bill-119-s-5-actions". */
 export const billFixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`./fixtures/congress-gov/bills/${name}.json`, import.meta.url), "utf8"));
+
+/** Saved real bills: [type, number]. */
+export const REAL_BILLS = [
+  ["hr", 8552],
+  ["s", 5],
+  ["hjres", 1],
+  ["hres", 9],
+] as const;
 
 export interface FakeBillRow {
   id: string;
@@ -132,6 +141,12 @@ export class FakeBillsDb {
       }
       return [];
     }
+    if (q(/^update bills set fetched_at = \? where id = \? and api_update_date = \?$/)) {
+      const [fetchedAt, id, apiUpdate] = values as [Date, string, string];
+      const b = this.bills.get(id);
+      if (b && b.api_update_date?.getTime() === new Date(apiUpdate).getTime()) b.fetched_at = fetchedAt;
+      return [];
+    }
     if (q(/^select id, api_update_date, fetched_at from bills where id = any\(\?::text\[\]\)$/)) {
       return (values[0] as string[]).flatMap((id) => {
         const b = this.bills.get(id);
@@ -203,15 +218,20 @@ export class FakeCongressGov {
   }) as typeof fetch;
 }
 
-/** Routes for one fixture bill: the item and whichever of its lists have fixtures. */
-export function fixtureBillRoutes(congress: number, type: string, number: number): Record<string, unknown> {
-  const base = `bill-${congress}-${type}-${number}`;
-  const routes: Record<string, unknown> = { [`/bill/${congress}/${type}/${number}`]: billFixture(base) };
+/**
+ * Routes for one fixture bill: the item and whichever of its lists have fixtures. A list the item
+ * counts but the probe didn't save (H.J.Res. 1's cosponsors, H.Res. 9's committees) answers empty,
+ * a stand-in made here rather than a fixture.
+ */
+export function fixtureBillRoutes(dir: "real" | "synthetic", congress: number, type: string, number: number): Record<string, unknown> {
+  const base = `${dir}/bill-${congress}-${type}-${number}`;
+  const item = billFixture(base) as { bill: Record<string, { count?: number } | undefined> };
+  const routes: Record<string, unknown> = { [`/bill/${congress}/${type}/${number}`]: item };
   for (const list of ["actions", "cosponsors", "committees"]) {
     try {
       routes[`/bill/${congress}/${type}/${number}/${list}`] = billFixture(`${base}-${list}`);
     } catch {
-      // No fixture: the item says the list is empty.
+      if ((item.bill[list]?.count ?? 0) > 0) routes[`/bill/${congress}/${type}/${number}/${list}`] = { [list]: [], pagination: { count: 0 } };
     }
   }
   return routes;
@@ -229,7 +249,9 @@ export function syntheticBill(congress: number, type: string, number: number, up
       },
     },
     [`/bill/${congress}/${type}/${number}/actions`]: {
-      actions: [{ actionDate: "2025-06-01", text: "Introduced", actionCode: "1000", type: "IntroReferral", sourceSystem: { code: 9, name: "Library of Congress" } }],
+      actions: type.startsWith("s")
+        ? [{ actionDate: "2025-06-01", text: "Introduced in the Senate.", type: "IntroReferral", sourceSystem: { name: "Senate" } }]
+        : [{ actionDate: "2025-06-01", text: "Introduced in House", actionCode: "Intro-H", type: "IntroReferral", sourceSystem: { code: 9, name: "Library of Congress" } }],
       pagination: { count: 1 },
     },
   };
@@ -245,7 +267,8 @@ export function listingRoute(entries: () => Record<string, unknown>[]): (q: URLS
   };
 }
 
-export function listEntry(congress: number, type: string, number: number, updateDate = "2025-06-01", updateDateIncludingText: string | null = "2025-06-01T12:00:00Z") {
+/** A listing entry; like real listings, both update dates are bare dates by default. */
+export function listEntry(congress: number, type: string, number: number, updateDate = "2025-06-01", updateDateIncludingText: string | null = updateDate) {
   return { congress, type: type.toUpperCase(), number: String(number), updateDate, ...(updateDateIncludingText ? { updateDateIncludingText } : {}) };
 }
 

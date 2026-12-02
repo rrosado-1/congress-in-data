@@ -3,7 +3,6 @@
     {
       "actionDate": "2025-10-02",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Failed of passage in Senate over veto by Yea-Nay Vote. 55 - 44. Record Vote Number: 150.",
@@ -52,7 +51,6 @@
     {
       "actionDate": "2025-09-10",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Presented to President.",
@@ -102,7 +100,6 @@
     {
       "actionDate": "2025-08-01",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Passed Senate without amendment by Yea-Nay Vote. 51 - 49. Record Vote Number: 120.",
@@ -141,7 +138,6 @@
     {
       "actionDate": "2025-03-03",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Read twice and referred to the Committee on Synthetic Affairs.",

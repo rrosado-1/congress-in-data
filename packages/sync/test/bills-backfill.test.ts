@@ -13,36 +13,31 @@ import {
   FakeBillsDb,
   FakeCongressGov,
   billContext,
-  billFixture,
   fixtureBillRoutes,
   listEntry,
   listingRoute,
   syntheticBill,
+  REAL_BILLS,
   type BillContextOptions,
 } from "./fake-bills.js";
 
-const NOW = new Date("2025-11-01T12:00:00Z");
-const LATER = new Date("2025-11-02T12:00:00Z");
+const NOW = new Date("2026-12-02T12:00:00Z");
+const LATER = new Date("2026-12-03T12:00:00Z");
 
-/** The four fixture bills, listed under their types; every other type lists nothing. */
+/** The four real bills, listed under their types as Congress.gov listed them; other types list nothing. */
 function fixtureCongress(extraHr = 0): { routes: Record<string, unknown>; hr: Record<string, unknown>[] } {
-  const listed = (name: string) => (billFixture(name) as { bills: Record<string, unknown>[] }).bills;
-  const hr = [...listed("list-119-hr")];
-  const routes: Record<string, unknown> = {
-    ...fixtureBillRoutes(119, "hr", 101),
-    ...fixtureBillRoutes(119, "s", 202),
-    ...fixtureBillRoutes(119, "hjres", 7),
-    ...fixtureBillRoutes(119, "hres", 55),
-  };
+  const hr: Record<string, unknown>[] = [listEntry(119, "hr", 8552, "2026-11-25")];
+  const routes: Record<string, unknown> = {};
+  for (const [type, number] of REAL_BILLS) Object.assign(routes, fixtureBillRoutes("real", 119, type, number));
   for (let n = 1; n <= extraHr; n++) {
     hr.push(listEntry(119, "hr", 1_000 + n));
     Object.assign(routes, syntheticBill(119, "hr", 1_000 + n));
   }
   const byType: Record<string, Record<string, unknown>[]> = {
     hr,
-    s: [listEntry(119, "s", 202, "2025-10-03", "2025-10-03T09:12:44Z")],
-    hjres: [listEntry(119, "hjres", 7, "2025-01-21", "2025-01-21T08:00:00Z")],
-    hres: [listEntry(119, "hres", 55, "2025-05-15", "2025-05-15T06:30:00Z")],
+    s: [listEntry(119, "s", 5, "2026-10-22")],
+    hjres: [listEntry(119, "hjres", 1, "2026-10-31")],
+    hres: [listEntry(119, "hres", 9, "2026-09-28")],
   };
   for (const type of BILL_TYPES) routes[`/bill/119/${type}`] = listingRoute(() => byType[type] ?? []);
   return { routes, hr };
@@ -63,24 +58,25 @@ describe("a whole pass", () => {
     const { db, web, ctx, saved, save } = setup(fixtureCongress().routes);
     const { cursor, stats } = await backfillBills(ctx, newBillCursor(119, NOW), { save });
 
-    expect([...db.bills.keys()].sort()).toEqual(["119-hjres-7", "119-hr-101", "119-hres-55", "119-s-202"]);
+    expect([...db.bills.keys()].sort()).toEqual(["119-hjres-1", "119-hr-8552", "119-hres-9", "119-s-5"]);
     expect(cursor).toMatchObject({ done: true, failed: [], short: {}, listed: { hr: 1, s: 1, hjres: 1, sjres: 0, hconres: 0, sconres: 0, hres: 1, sres: 0 } });
-    expect(stats).toMatchObject({ listed: 4, fetched: 4, written: 4, skipped: 0, failed: [], duplicateActions: 1, shortActions: [] });
+    expect(stats).toMatchObject({ listed: 4, fetched: 4, written: 4, skipped: 0, unchanged: 0, failed: [], duplicateActions: 1, shortActions: [] });
+    expect(db.actions.get("119-s-5")).toHaveLength(39);
+    expect(db.cosponsors.get("119-s-5")).toHaveLength(53);
 
     // One listing per type, then per bill the item and only the lists it says aren't empty.
     for (const type of BILL_TYPES) expect(web.count(`/bill/119/${type}`), type).toBe(1);
-    expect(web.count("/bill/119/hr/101/cosponsors")).toBe(1);
-    expect(web.count("/bill/119/s/202/cosponsors")).toBe(0);
-    expect(web.count("/bill/119/hjres/7/cosponsors")).toBe(0);
-    expect(web.count("/bill/119/hres/55/committees")).toBe(0);
-    expect(stats.requests).toBe(4 + 3 + 3 + 2);
-    expect(ctx.budget.requestsUsed).toBe(8 + 12);
+    expect(web.count("/bill/119/hr/8552/cosponsors")).toBe(1);
+    expect(web.count("/bill/119/s/5/committees")).toBe(0); // no committees container on the item
+    expect(web.count("/bill/119/hres/9/cosponsors")).toBe(0);
+    expect(stats.requests).toBe(4 + 3 + 4 + 3);
+    expect(ctx.budget.requestsUsed).toBe(8 + 14);
 
     // Saved at the start, after each type, and once done.
     expect(saved[0]).toMatchObject({ type: "hr", offset: 0, done: false, passStartedAt: NOW.toISOString() });
     expect(saved.at(-1)).toMatchObject({ done: true });
-    expect([...ctx.changedTags].sort()).toEqual(["bill:119-hjres-7", "bill:119-hr-101", "bill:119-hres-55", "bill:119-s-202", "bills"]);
-    expect(ctx.summary.bills).toMatchObject({ congress: 119, fetched: 4, written: 4, requestsPerBill: 3 });
+    expect([...ctx.changedTags].sort()).toEqual(["bill:119-hjres-1", "bill:119-hr-8552", "bill:119-hres-9", "bill:119-s-5", "bills"]);
+    expect(ctx.summary.bills).toMatchObject({ congress: 119, fetched: 4, written: 4, requestsPerBill: 3.5 });
   });
 
   it("goes through 250 at a time", async () => {
@@ -91,21 +87,29 @@ describe("a whole pass", () => {
     expect(db.bills.size).toBe(304);
   });
 
-  it("reads only what changed when a finished pass is started again", async () => {
+  it("reads again only bills listed as changed, and only the item of one that turns out unchanged", async () => {
     const { db, web, ctx, saved, save } = setup(fixtureCongress(5).routes);
     const first = await backfillBills(ctx, newBillCursor(119, NOW), { save });
     expect(resumeBillCursor(first.cursor, 119, LATER)).toMatchObject({ passStartedAt: LATER.toISOString(), type: "hr", offset: 0, done: false });
 
-    // One bill changes after the first pass read it.
+    // Two bills are listed as changed on Dec 3 (listings give only the day). H.R. 1002's item has
+    // a new updateDate; H.R. 1001's doesn't (the change the listing shows was already read).
     const { routes } = fixtureCongress(5);
     const hr = (routes["/bill/119/hr"] as (q: URLSearchParams) => { bills: Record<string, unknown>[] })(new URLSearchParams({ limit: "250" })).bills;
-    hr[1] = listEntry(119, "hr", 1_001, "2025-11-02", "2025-11-02T01:00:00Z");
+    hr[1] = listEntry(119, "hr", 1_001, "2026-12-03");
+    hr[2] = listEntry(119, "hr", 1_002, "2026-12-03");
+    Object.assign(routes, syntheticBill(119, "hr", 1_002, "2026-12-03T01:00:00Z"));
     routes["/bill/119/hr"] = listingRoute(() => hr);
     const again = setup(routes, { now: () => LATER }, db);
     const { stats } = await backfillBills(again.ctx, resumeBillCursor(saved.at(-1), 119, LATER), { save: again.save });
-    expect(stats).toMatchObject({ listed: 9, skipped: 8, fetched: 1 });
+    expect(stats).toMatchObject({ listed: 9, skipped: 7, unchanged: 1, fetched: 1, written: 1 });
     expect(again.web.count("/bill/119/hr/1001")).toBe(1);
-    expect(again.web.count("/bill/119/hr/101")).toBe(0);
+    expect(again.web.count("/bill/119/hr/1001/actions")).toBe(0);
+    expect(again.web.count("/bill/119/hr/1002/actions")).toBe(1);
+    expect(again.web.count("/bill/119/hr/8552")).toBe(0);
+    expect(db.bills.get("119-hr-1001")!.fetched_at).toEqual(LATER);
+    expect(again.ctx.changedTags.has("bill:119-hr-1001")).toBe(false);
+    expect(again.ctx.changedTags.has("bill:119-hr-1002")).toBe(true);
     expect(web.requested.length).toBeGreaterThan(again.web.requested.length);
   });
 });
@@ -141,8 +145,8 @@ describe("resuming", () => {
 
   it("starts again at the page it stopped on, not the first", async () => {
     const { routes } = fixtureCongress(300);
-    // The first page: 1 listing + 4 (H.R. 101) + 250 bills x 2; stops a few bills into the second page.
-    const first = setup(routes, { budget: new RequestBudget(1 + 4 + 250 * 2 + 1 + 10) });
+    // The first page: 1 listing + 4 (H.R. 8552) + 249 bills x 2; stops a few bills into the second page.
+    const first = setup(routes, { budget: new RequestBudget(1 + 4 + 249 * 2 + 1 + 10) });
     await expect(backfillBills(first.ctx, newBillCursor(119, NOW), { save: first.save })).rejects.toMatchObject({ reason: "request_budget" });
     expect(first.saved.at(-1)).toMatchObject({ type: "hr", offset: 250 });
 
@@ -191,7 +195,7 @@ describe("the guard", () => {
     await expect(backfillBills(run.ctx, newBillCursor(119, NOW), { save })).rejects.toMatchObject({ reason: "time_limit" });
     expect(run.saved.at(-1)).toMatchObject({ type: "hjres", offset: 0 });
     expect(run.web.count("/bill/119/hjres")).toBe(0);
-    expect([...run.db.bills.keys()].sort()).toEqual(["119-hr-101", "119-s-202"]);
+    expect([...run.db.bills.keys()].sort()).toEqual(["119-hr-8552", "119-s-5"]);
   });
 });
 
@@ -267,12 +271,12 @@ describe("the backfill job", () => {
   it("skips the votes once they're done, runs the bills, and links votes", async () => {
     const db = new FakeBillsDb();
     db.cursors.backfill = { congress: 119, stage: "votes-done", offset: 0 } satisfies BackfillCursor;
-    db.reconcile = [{ vote_id: "h-119-1-45", bill_id: "119-hr-101", previous_bill_id: null }];
+    db.reconcile = [{ vote_id: "h-119-1-23", bill_id: "119-s-5", previous_bill_id: null }];
     const run = setup(fixtureCongress().routes, {}, db);
     const result = (await runBackfill(run.ctx)) as { cursor: BackfillCursor };
     expect(result.cursor).toMatchObject({ congress: 119, stage: "bills-done", bills: { done: true } });
     expect((run.ctx.saved as BackfillCursor[])[0]).toMatchObject({ stage: "bills", bills: { type: "hr", offset: 0 } });
-    expect(run.ctx.changedTags.has("vote:h-119-1-45")).toBe(true);
+    expect(run.ctx.changedTags.has("vote:h-119-1-23")).toBe(true);
     expect(run.ctx.summary.vote_bill_links).toMatchObject({ changed: 1 });
     expect(db.queries.some((q) => q.includes("from party_periods") || q.includes("from members"))).toBe(false);
   });
@@ -283,7 +287,7 @@ describe("the backfill job", () => {
     db.cursors.backfill = { congress: 119, stage: "bills", offset: 0, bills } satisfies BackfillCursor;
     const run = setup(fixtureCongress().routes, { budget: new RequestBudget(2) }, db);
     await expect(runBackfill(run.ctx)).rejects.toBeInstanceOf(RunStoppedError);
-    expect(run.web.requested.map((r) => r.path)).toEqual(["/bill/119/hres", "/bill/119/hres/55"]);
+    expect(run.web.requested.map((r) => r.path)).toEqual(["/bill/119/hres", "/bill/119/hres/9"]);
     expect(db.queries.some((q) => q.includes("reconcile_vote_bills"))).toBe(true);
     expect((run.ctx.saved as BackfillCursor[]).at(-1)).toMatchObject({ stage: "bills", bills: { type: "hres", passStartedAt: NOW.toISOString() } });
   });

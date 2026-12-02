@@ -10,8 +10,9 @@
  *   stops cleanly at either; Congress.gov requests come from the backfill's hourly share of the
  *   ledger (3,500), 4 in flight, about one a second.
  * - Complete: after a type's last page, the stored count is compared with the listing's
- *   pagination.count. The listing is sorted by latest action, so bills can move between pages while
- *   a pass runs; a type that comes up short is read once more from the start (only bills not read
+ *   pagination.count. The listing's order isn't documented (the real first page was neither by
+ *   latest action nor by update date), so bills may move between pages while a pass runs; a type
+ *   that comes up short is read once more from the start (only bills not read
  *   in this pass cost anything; bills that failed don't count as missing, they're retried at the
  *   end). Bills updated after the pass started are the 30-minute sync's job.
  * - Failures: bills that couldn't be read are kept in the cursor and tried once more at the end of

@@ -101,6 +101,14 @@ export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date)
   }) as Promise<StoreBillOutcome>;
 }
 
+/**
+ * Records that a bill was read again and found unchanged (its item's updateDate is the stored
+ * one), so the next listing of the same change skips it. Nothing else changes, so no cache tag.
+ */
+export async function touchBill(sql: Sql, id: string, apiUpdateDate: string, fetchedAt: Date): Promise<void> {
+  await sql`update bills set fetched_at = ${fetchedAt} where id = ${id} and api_update_date = ${apiUpdateDate}`;
+}
+
 export interface StoredFetchState {
   apiUpdateDate: Date | null;
   fetchedAt: Date | null;

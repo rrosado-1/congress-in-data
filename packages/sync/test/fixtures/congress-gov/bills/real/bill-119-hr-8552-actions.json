@@ -1,0 +1,280 @@
+{
+    "actions": [
+        {
+            "actionCode": "E40000",
+            "actionDate": "2026-11-23",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Became Public Law No: 119-149.",
+            "type": "President"
+        },
+        {
+            "actionCode": "36000",
+            "actionDate": "2026-11-23",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Became Public Law No: 119-149.",
+            "type": "BecameLaw"
+        },
+        {
+            "actionCode": "E30000",
+            "actionDate": "2026-11-23",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Signed by President.",
+            "type": "President"
+        },
+        {
+            "actionCode": "36000",
+            "actionDate": "2026-11-23",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Signed by President.",
+            "type": "BecameLaw"
+        },
+        {
+            "actionCode": "E20000",
+            "actionDate": "2026-11-17",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Presented to President.",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "28000",
+            "actionDate": "2026-11-17",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Presented to President.",
+            "type": "President"
+        },
+        {
+            "actionDate": "2026-11-12",
+            "sourceSystem": {
+                "name": "Senate"
+            },
+            "text": "Message on Senate action sent to the House.",
+            "type": "Floor"
+        },
+        {
+            "actionDate": "2026-11-11",
+            "sourceSystem": {
+                "name": "Senate"
+            },
+            "text": "Passed Senate without amendment by Voice Vote. (consideration: CR S5572)",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "17000",
+            "actionDate": "2026-11-11",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Passed/agreed to in Senate: Passed Senate without amendment by Voice Vote.",
+            "type": "Floor"
+        },
+        {
+            "actionDate": "2026-11-10",
+            "sourceSystem": {
+                "name": "Senate"
+            },
+            "text": "Received in the Senate, read twice.",
+            "type": "IntroReferral"
+        },
+        {
+            "actionCode": "H38310",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:40:06",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Motion to reconsider laid on the table Agreed to without objection.",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "H37300",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:40:01",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "On motion to suspend the rules and pass the bill Agreed to by voice vote. (text: CR H6105-6106)",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "8000",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:40:01",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Passed/agreed to in House: On motion to suspend the rules and pass the bill Agreed to by voice vote. (text: CR H6105-6106)",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "H8D000",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:28:57",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "DEBATE - The House proceeded with forty minutes of debate on H.R. 8552.",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "H30000",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:28:55",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Considered under suspension of the rules. (consideration: CR H6105-6107)",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "H30300",
+            "actionDate": "2026-11-09",
+            "actionTime": "16:28:42",
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Mr. Hamadeh (AZ) moved to suspend the rules and pass the bill.",
+            "type": "Floor"
+        },
+        {
+            "actionCode": "H23000",
+            "actionDate": "2026-06-30",
+            "committees": [
+                {
+                    "name": "Disability Assistance and Memorial Affairs Subcommittee",
+                    "systemCode": "hsvr09",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr09?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 1,
+                "name": "House committee actions"
+            },
+            "text": "Forwarded by Subcommittee to Full Committee by Voice Vote.",
+            "type": "Committee"
+        },
+        {
+            "actionCode": "H22000",
+            "actionDate": "2026-06-30",
+            "committees": [
+                {
+                    "name": "Disability Assistance and Memorial Affairs Subcommittee",
+                    "systemCode": "hsvr09",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr09?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 1,
+                "name": "House committee actions"
+            },
+            "text": "Subcommittee Consideration and Mark-up Session Held",
+            "type": "Committee"
+        },
+        {
+            "actionCode": "H21000",
+            "actionDate": "2026-06-25",
+            "committees": [
+                {
+                    "name": "Disability Assistance and Memorial Affairs Subcommittee",
+                    "systemCode": "hsvr09",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr09?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 1,
+                "name": "House committee actions"
+            },
+            "text": "Subcommittee Hearings Held",
+            "type": "Committee"
+        },
+        {
+            "actionCode": "H11000",
+            "actionDate": "2026-06-22",
+            "committees": [
+                {
+                    "name": "Disability Assistance and Memorial Affairs Subcommittee",
+                    "systemCode": "hsvr09",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr09?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 1,
+                "name": "House committee actions"
+            },
+            "text": "Referred to the Subcommittee on Disability Assistance and Memorial Affairs.",
+            "type": "Committee"
+        },
+        {
+            "actionCode": "H11100",
+            "actionDate": "2026-04-28",
+            "committees": [
+                {
+                    "name": "Veterans' Affairs Committee",
+                    "systemCode": "hsvr00",
+                    "url": "https://api.congress.gov/v3/committee/house/hsvr00?format=json"
+                }
+            ],
+            "sourceSystem": {
+                "code": 2,
+                "name": "House floor actions"
+            },
+            "text": "Referred to the House Committee on Veterans' Affairs.",
+            "type": "IntroReferral"
+        },
+        {
+            "actionCode": "Intro-H",
+            "actionDate": "2026-04-28",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Introduced in House",
+            "type": "IntroReferral"
+        },
+        {
+            "actionCode": "1000",
+            "actionDate": "2026-04-28",
+            "sourceSystem": {
+                "code": 9,
+                "name": "Library of Congress"
+            },
+            "text": "Introduced in House",
+            "type": "IntroReferral"
+        }
+    ],
+    "pagination": {
+        "count": 23
+    },
+    "request": {
+        "billNumber": "8552",
+        "billType": "hr",
+        "billUrl": "https://api.congress.gov/v3/bill/119/hr/8552?format=json",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

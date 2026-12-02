@@ -1,0 +1,31 @@
+{
+    "bills": [
+        {
+            "congress": 119,
+            "introducedDate": "2025-01-03",
+            "latestAction": {
+                "actionDate": "2026-09-02",
+                "actionTime": "16:35:33",
+                "text": "On motion to suspend the rules and pass Failed by the Yeas and Nays: (2/3 required): 212 - 206 (Roll no. 293)."
+            },
+            "number": "1",
+            "originChamber": "House",
+            "originChamberCode": "H",
+            "title": "Proposing an amendment to the Constitution of the United States to require that the Supreme Court of the United States be composed of nine justices.",
+            "type": "HJRES",
+            "updateDate": "2026-10-31",
+            "updateDateIncludingText": "2026-10-31",
+            "url": "https://api.congress.gov/v3/bill/119/hjres/1?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 222,
+        "next": "https://api.congress.gov/v3/bill/119/hjres?offset=1&limit=1&format=json"
+    },
+    "request": {
+        "billType": "hjres",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

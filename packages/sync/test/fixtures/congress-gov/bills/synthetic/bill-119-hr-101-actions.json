@@ -44,7 +44,6 @@
     {
       "actionDate": "2025-06-26",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Passed Senate without amendment by Yea-Nay Vote. 71 - 27. Record Vote Number: 88.",
@@ -83,7 +82,6 @@
     {
       "actionDate": "2025-05-15",
       "sourceSystem": {
-        "code": 0,
         "name": "Senate"
       },
       "text": "Received in the Senate.",
