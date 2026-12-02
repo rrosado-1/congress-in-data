@@ -175,6 +175,8 @@ const HOUSE_MOTIONS = [
   "On motion to suspend the rules and agree to the (?:resolution|joint resolution|concurrent resolution|conference report|Senate amendments?(?: to the House amendments?)*)",
   "House Agreed to Senate Amendments?",
   "On motion (?:that )?the House (?:suspend the rules and )?(?:agree(?: with an amendment)? to|concur in) the Senate amendments?(?: to the (?:House|Senate) amendments?)*(?: with (?:an )?amendments?)?",
+  // The House's wording when it concurs under suspension (also "... with an amendment").
+  "On motion to suspend the rules and concur in the Senate amendments?(?: to the (?:House|Senate) amendments?)*(?: with (?:an )?amendments?)?",
 ];
 
 const HOUSE_VOTE = new RegExp(
@@ -663,14 +665,24 @@ function storedResult(vote: VoteEvent, step: Step, results: BillStatusInput["rol
 /**
  * Derives a bill's stage from its type, actions (oldest first) and laws list.
  * An action no pattern can place leaves the stage unchanged and is listed in `unmapped`.
+ *
+ * Actions whose dates aren't oldest first are put in date order first, keeping the given order
+ * within a day (a stable sort, so stored rows stay in seq order); actionIndex still points into
+ * input.actions. Congress.gov's order is stored as is, so one bill listed out of order mustn't
+ * fail every store and recompute.
  */
 export function deriveBillStatus(input: BillStatusInput): BillStatus {
-  const { actions, billType } = input;
-  for (let i = 1; i < actions.length; i++) {
-    if (actions[i]!.date < actions[i - 1]!.date) {
-      throw new TypeError(`deriveBillStatus expects actions oldest first; action ${i} (${actions[i]!.date}) is older than the one before it`);
-    }
+  const order = input.actions.map((_, i) => i);
+  if (input.actions.some((a, i) => i > 0 && a.date < input.actions[i - 1]!.date)) {
+    order.sort((a, b) => (input.actions[a]!.date < input.actions[b]!.date ? -1 : input.actions[a]!.date > input.actions[b]!.date ? 1 : a - b));
+    const status = deriveInOrder({ ...input, actions: order.map((i) => input.actions[i]!) });
+    return { ...status, actionIndex: status.actionIndex === null ? null : order[status.actionIndex]! };
   }
+  return deriveInOrder(input);
+}
+
+function deriveInOrder(input: BillStatusInput): BillStatus {
+  const { actions, billType } = input;
   const origin: ChamberLetter = billType.startsWith("h") ? "h" : "s";
   const constAmendment = (billType === "hjres" || billType === "sjres") && CONST_AMENDMENT_TITLE.test(input.title?.trim() ?? "");
   const steps = groupSteps(actions);

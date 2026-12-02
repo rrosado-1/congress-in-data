@@ -93,6 +93,16 @@ const cases: Case[] = [
   { name: "House agrees with an amendment", type: "hr", before: H_SENATE_AMENDED, action: "On motion that the House agree with an amendment to the Senate amendment Agreed to by voice vote.", stage: "passed_both", detail: "PASS_BACK:HOUSE", moves: false },
   { name: "House concurs with an amendment", type: "hr", before: H_SENATE_AMENDED, action: "On motion that the House concur in the Senate amendment with an amendment Agreed to by the Yeas and Nays: 215 - 210 (Roll no. 215).", stage: "passed_both", detail: "PASS_BACK:HOUSE", moves: false },
   { name: "House rejects the Senate amendment", type: "hr", before: H_SENATE_AMENDED, action: "On motion that the House agree to the Senate amendment Failed by the Yeas and Nays: 200 - 220 (Roll no. 211).", stage: "passed_both", detail: "PROV_KILL:PINGPONGFAIL", moves: false },
+  { name: "House concurs in the Senate amendment under suspension", type: "hr", before: H_SENATE_AMENDED, action: "On motion to suspend the rules and concur in the Senate amendment Agreed to by the Yeas and Nays: (2/3 required): 390 - 20 (Roll no. 230).", stage: "passed_both", detail: "PASSED:BILL", moves: false },
+  { name: "House concurs with an amendment under suspension", type: "hr", before: H_SENATE_AMENDED, action: "On motion to suspend the rules and concur in the Senate amendment with an amendment Agreed to by voice vote.", stage: "passed_both", detail: "PASS_BACK:HOUSE", moves: false },
+  {
+    name: "concurrent resolution: House concurs in the Senate amendment under suspension",
+    type: "hconres",
+    before: [...H_INTRO, "On motion to suspend the rules and agree to the resolution Agreed to by voice vote.", "Resolution agreed to in Senate with an amendment by Unanimous Consent."],
+    action: "On motion to suspend the rules and concur in the Senate amendment Agreed to by voice vote.",
+    stage: "agreed_to",
+    detail: "PASSED:CONCURRENTRES",
+  },
   { name: "House agrees to the Senate amendment under suspension", type: "hr", before: H_SENATE_AMENDED, action: "On motion to suspend the rules and agree to the Senate amendment Agreed to by voice vote.", stage: "passed_both", detail: "PASSED:BILL", moves: false },
   { name: "House agrees to a conference report first", type: "hr", before: H_SENATE_AMENDED, action: "On agreeing to the conference report Agreed to by the Yeas and Nays: 300 - 120 (Roll no. 250).", stage: "passed_both", detail: "CONFERENCE:PASSED:HOUSE", moves: false },
   {
@@ -509,16 +519,31 @@ describe("deriveBillStatus, rules", () => {
     expect(status.detail).toBe("CONFERENCE:PASSED:HOUSE");
   });
 
-  it("rejects actions that aren't oldest first", () => {
-    expect(() =>
-      deriveBillStatus({
-        billType: "hr",
-        actions: [
-          { date: "2025-03-01", text: "Referred to the House Committee on the Judiciary." },
-          { date: "2025-01-01", text: "Introduced in House" },
-        ],
-      }),
-    ).toThrow(/oldest first/);
+  it("puts actions that aren't oldest first in date order, keeping the given order within a day, and points into the input", () => {
+    const actions: BillAction[] = [
+      { date: "2025-01-01", text: "Introduced in House" },
+      { date: "2025-03-05", text: "On passage Passed by recorded vote: 220 - 211 (Roll no. 123)." },
+      { date: "2025-03-01", text: "Referred to the House Committee on the Judiciary." },
+      { date: "2025-03-05", text: "Motion to reconsider laid on the table Agreed to without objection." },
+    ];
+    const status = deriveBillStatus({ billType: "hr", actions });
+    expect(status).toMatchObject({ stage: "passed_one_chamber", detail: "PASS_OVER:HOUSE", date: "2025-03-05", unmapped: [] });
+    // Index 1 in the input, not in date order (where it would be 2).
+    expect(status.actionIndex).toBe(1);
+    // The same answer as the actions given in order.
+    const inOrder = deriveBillStatus({ billType: "hr", actions: [actions[0]!, actions[2]!, actions[1]!, actions[3]!] });
+    expect({ ...status, actionIndex: null }).toEqual({ ...inOrder, actionIndex: null });
+  });
+
+  it("keeps the given order within a day when it sorts", () => {
+    // Both on one day, after an older action: passage, then the Senate's (later in the given order).
+    const actions: BillAction[] = [
+      { date: "2025-03-05", text: "On passage Passed by recorded vote: 220 - 211 (Roll no. 123)." },
+      { date: "2025-03-05", text: "Passed Senate without amendment by Unanimous Consent." },
+      { date: "2025-01-01", text: "Introduced in House" },
+    ];
+    const status = deriveBillStatus({ billType: "hr", actions });
+    expect(status).toMatchObject({ stage: "passed_both", actionIndex: 1 });
   });
 
   it("names ten stages plus two resolution end stages", () => {
