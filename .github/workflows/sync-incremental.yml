@@ -4,7 +4,7 @@ on:
   schedule:
     # Twice an hour, at :07 and :37, away from the top of the hour (GitHub often delays runs at :00).
     # GitHub only runs schedules from the default branch, and may start a run a few minutes late.
-    - cron: "7,37 * * * *"
+    - cron: "7-37/30 * * * *"
   workflow_dispatch:
 
 # Never run two syncs at once; a queued run waits for the current one.
