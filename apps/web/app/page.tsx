@@ -1,9 +1,220 @@
-import { Placeholder } from "@/lib/placeholder";
+import Link from "next/link";
+import { Stamp } from "@/components/Stamp";
+import { TallyBar } from "@/components/TallyBar";
+import { currentCongress } from "@/lib/congress";
+import { billLoad, listFeed } from "@/lib/feed";
+import {
+  countRows,
+  cutTitle,
+  dayHeading,
+  feedHref,
+  feedWindow,
+  groupByDay,
+  newerUntil,
+  rangeText,
+  rowHref,
+  tallyLine,
+  timeOfDay,
+  type FeedChamber,
+  type FeedRow,
+  type FeedWindow,
+} from "@/lib/feed-view";
+import { chamberName, ordinal, voteTitle } from "@/lib/format";
+import type { PartyTally } from "@/lib/vote-math";
+import { lastSynced, partyTallies } from "@/lib/votes";
 
-export default function Home() {
+type Search = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function Home({ searchParams }: { searchParams: Search }) {
+  const now = new Date();
+  const w = feedWindow(await searchParams, now);
+  const congress = currentCongress(now);
+  const [page, synced, load] = await Promise.all([listFeed(w), lastSynced(), billLoad(congress)]);
+  const ok = page?.state === "ok" ? page : null;
+  const voteIds = ok ? ok.rows.filter((r) => r.kind === "vote" && !r.election && r.vote_id).map((r) => r.vote_id!) : [];
+  const { tallies } = await partyTallies(voteIds);
+  const range = rangeText(w.from, w.until);
+  const chip = (label: string, chamber: FeedChamber) => (
+    <Link
+      key={label}
+      className="chip"
+      href={feedHref(w, { until: w.until, chamber })}
+      data-on={w.chamber === chamber || undefined}
+      aria-current={w.chamber === chamber ? "true" : undefined}
+    >
+      {label}
+    </Link>
+  );
+
   return (
-    <Placeholder title="This week in Congress">
-      <p>The activity feed of roll calls and bill actions from both chambers will go here.</p>
-    </Placeholder>
+    <>
+      <Stamp what="Feed" at={synced} />
+      <h1>{w.latest ? "This week in Congress" : `Congress, ${range}`}</h1>
+      <p className="lede">
+        Roll calls, bills reaching a new stage and new bills from both chambers{w.latest ? `, ${range}` : ""}. Newest first; each links to
+        its record.
+      </p>
+      <div className="controls" style={{ margin: "18px 0 6px" }}>
+        <div className="chips" role="group" aria-label="Chamber">
+          {chip("Both", "all")}
+          {chip("House", "house")}
+          {chip("Senate", "senate")}
+        </div>
+      </div>
+
+      {!page ? (
+        <p className="note">The database isn&apos;t connected yet.</p>
+      ) : page.state === "not_ready" ? (
+        <p className="note">The activity feed appears once the site&apos;s database update is applied and the next sync has run.</p>
+      ) : (
+        <div className="homegrid">
+          <section aria-label="Activity">
+            <BillLoadNote load={load} congress={congress} />
+            {page.rows.length === 0 ? (
+              <p className="note">
+                No roll calls, bill steps or new bills{w.chamber === "all" ? "" : ` in the ${chamberName(w.chamber)}`}, {range}.
+              </p>
+            ) : (
+              groupByDay(page.rows).map((d) => (
+                <div key={d.day}>
+                  <div className="dayh" role="heading" aria-level={2}>
+                    {dayHeading(d.day, w.today)}
+                  </div>
+                  {d.rows.map((r) => (
+                    <Item key={r.id} row={r} groups={tallies.get(r.vote_id ?? "") ?? []} congress={congress} />
+                  ))}
+                </div>
+              ))
+            )}
+            {page.cut ? <p className="note">Only the first {page.rows.length} entries of these days are shown.</p> : null}
+            <Pager w={w} olderUntil={page.olderUntil} />
+          </section>
+          <Side w={w} rows={page.rows} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function BillLoadNote({ load, congress }: { load: Awaited<ReturnType<typeof billLoad>>; congress: number }) {
+  if (!load) return null;
+  if (load.stored === 0) {
+    return (
+      <p className="note">
+        The {ordinal(congress)} Congress&apos;s bills are still loading. Roll calls show as they&apos;re published; bills reaching a stage
+        and counts of new bills appear once the bill load has stored them.
+      </p>
+    );
+  }
+  if (load.running) {
+    return <p className="note">The bill load is still running, so bill steps and counts of new bills may be incomplete.</p>;
+  }
+  return null;
+}
+
+function Item({ row, groups, congress }: { row: FeedRow; groups: PartyTally[]; congress: number }) {
+  const href = rowHref(row, congress);
+  const body = (
+    <>
+      <div className="when">
+        {row.kind === "vote" ? (
+          <>
+            <b>{row.occurred_at ? timeOfDay(row.occurred_at) : ""}</b>
+            <span>
+              {row.chamber ? chamberName(row.chamber) : ""} {row.roll_number}
+            </span>
+          </>
+        ) : row.kind === "bill_stage" ? (
+          <>
+            <b>Bill</b>
+            <span>{row.chamber ? chamberName(row.chamber) : "Congress"}</span>
+          </>
+        ) : (
+          <>
+            <b>New bills</b>
+            <span>{row.chamber ? chamberName(row.chamber) : ""}</span>
+          </>
+        )}
+      </div>
+      <div>
+        <div className="ttl">{row.headline}</div>
+        {row.kind === "vote" ? (
+          <>
+            <div className="q">{cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }))}</div>
+            {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+            <div className="tags">
+              {row.nomination ? <span className="nomt">Nomination</span> : null}
+              {row.election ? <span>Speaker election</span> : null}
+              {groups.length > 0 ? <span className="pt">{tallyLine(groups)}</span> : null}
+            </div>
+          </>
+        ) : row.title ? (
+          <div className="q">{cutTitle(row.title)}</div>
+        ) : null}
+      </div>
+      <div className="res">
+        {row.kind === "vote" && !row.election ? (
+          <>
+            <b>{row.result ?? ""}</b>
+            {row.yea !== null && row.nay !== null ? (
+              <span>
+                {row.yea}–{row.nay}
+              </span>
+            ) : null}
+          </>
+        ) : row.kind === "bills_introduced" ? (
+          <span>{row.bill_count}</span>
+        ) : null}
+      </div>
+    </>
+  );
+  return href ? (
+    <Link className="item" href={href}>
+      {body}
+    </Link>
+  ) : (
+    <div className="item">{body}</div>
+  );
+}
+
+function Pager({ w, olderUntil }: { w: FeedWindow; olderUntil: string | null }) {
+  const newer = newerUntil(w);
+  if (!newer && !olderUntil) return null;
+  return (
+    <nav className="pager" aria-label="Days">
+      {newer ? <Link href={feedHref(w, { until: newer, chamber: w.chamber })}>Newer</Link> : <span />}
+      {olderUntil ? <Link href={feedHref(w, { until: olderUntil, chamber: w.chamber })}>Older</Link> : <span />}
+    </nav>
+  );
+}
+
+function Side({ w, rows }: { w: FeedWindow; rows: FeedRow[] }) {
+  const c = countRows(rows);
+  return (
+    <aside className="side">
+      <div className="panel">
+        <h3>{w.latest ? "This week" : rangeText(w.from, w.until)}</h3>
+        <dl className="kv">
+          <dt>Roll calls</dt>
+          <dd>{c.votes}</dd>
+          <dt>Bills reaching a stage</dt>
+          <dd>{c.billSteps}</dd>
+          <dt>Bills and resolutions introduced</dt>
+          <dd>{c.introduced}</dd>
+        </dl>
+        <Link className="more" href="/methodology#feed">
+          What the feed includes
+        </Link>
+      </div>
+      <div className="panel">
+        <Link className="more" href="/votes" style={{ marginTop: 0 }}>
+          All roll calls
+        </Link>
+        <br />
+        <Link className="more" href="/bills">
+          All bills
+        </Link>
+      </div>
+    </aside>
   );
 }
