@@ -6,13 +6,12 @@
  */
 import type { PostgrestError } from "@supabase/supabase-js";
 import {
+  againstCount,
   CHAMBERS,
-  groupDefections,
   topDefectors,
   type Chamber,
   type Defector,
   type DefectionRow,
-  type DefectionVote,
   type SidesRow,
   type SummaryRow,
   type UnityRow,
@@ -32,11 +31,13 @@ export const RECENT_VOTES = 5;
 export const DEFECTION_VOTES = 5;
 /** Members listed per chamber as most often voting against their party. */
 export const LEADERS = 10;
-/** Rows of party_defections read for them; a roll call whose rows run past this says how many more. */
-const DEFECTION_ROWS = 60;
+/** Names listed under each of those roll calls; the rest are counted ("and 12 more"). */
+export const NAMES_PER_VOTE = 8;
+/** Party unity roll calls read at a time while looking for the latest ones where anyone voted against their party. */
+export const DEFECTION_SCAN = 30;
 
 const SIDES_COLUMNS =
-  "vote_id, chamber, roll_number, voted_at, nomination, alignment, d_yea, d_nay, d_present, d_not_voting, r_yea, r_nay, r_present, r_not_voting, other_yea, other_nay, other_present, other_not_voting, d_side, r_side";
+  "vote_id, chamber, roll_number, roll_order, voted_at, nomination, alignment, d_yea, d_nay, d_present, d_not_voting, r_yea, r_nay, r_present, r_not_voting, other_yea, other_nay, other_present, other_not_voting, d_side, r_side";
 
 /**
  * Errors meaning the statistics aren't there yet rather than broken: a view doesn't exist (the
@@ -48,6 +49,34 @@ export function statsNotReady(error: Pick<PostgrestError, "code" | "message"> | 
 }
 
 class NotReady extends Error {}
+
+export interface DefectionVote {
+  /** The roll call, whose party counts give how many voted against their party (againstCount). */
+  sides: SidesRow;
+  /** The first NAMES_PER_VOTE of them, by id. */
+  rows: DefectionRow[];
+}
+
+/**
+ * The latest party unity roll calls where anyone voted against their party, newest first, with the
+ * first names of those who did. The roll calls are picked from vote_party_sides, reading
+ * DEFECTION_SCAN at a time (`page(from, to)`, newest first) until `limit` have someone against
+ * their party or the roll calls run out; then each one's names are read on their own
+ * (`names(voteId)`), so one roll call with many such votes can't crowd out the rest.
+ */
+export async function latestDefections(
+  page: (from: number, to: number) => PromiseLike<SidesRow[]>,
+  names: (voteId: string) => PromiseLike<DefectionRow[]>,
+  limit: number,
+): Promise<DefectionVote[]> {
+  const picked: SidesRow[] = [];
+  for (let from = 0, n = 0; picked.length < limit && n < MAX_PAGES * 4; from += DEFECTION_SCAN, n++) {
+    const rows = await page(from, from + DEFECTION_SCAN - 1);
+    for (const r of rows) if (picked.length < limit && againstCount(r) > 0) picked.push(r);
+    if (rows.length < DEFECTION_SCAN) break;
+  }
+  return Promise.all(picked.map(async (sides) => ({ sides, rows: (await names(sides.vote_id)).slice(0, NAMES_PER_VOTE) })));
+}
 
 type Result<T> = { data: T[] | null; error: Pick<PostgrestError, "code" | "message"> | null; count?: number | null };
 
@@ -104,9 +133,8 @@ export interface ChamberStats {
   leaders: Defector[];
   recentUnity: SidesRow[];
   recentBipartisan: SidesRow[];
+  /** The latest party unity roll calls where anyone voted against their party. */
   defections: DefectionVote[];
-  /** The roll calls under `defections`, for how many voted against their party on each. */
-  defectionSides: Map<string, SidesRow>;
 }
 
 export type PartiesData =
@@ -146,20 +174,33 @@ export async function loadParties(congress: number, nominations: boolean): Promi
     const recent = (chamber: Chamber, alignment: "party_unity" | "bipartisan") => {
       let q = db.from("vote_party_sides").select(SIDES_COLUMNS).eq("congress", congress).eq("chamber", chamber).eq("alignment", alignment);
       if (!nominations) q = q.eq("nomination", false);
-      return one<SidesRow>("vote_party_sides", q.order("voted_at", { ascending: false }).order("vote_id", { ascending: false }).limit(RECENT_VOTES));
+      // roll_order puts roll calls in the same minute in order (voted_at is to the minute).
+      return one<SidesRow>("vote_party_sides", q.order("roll_order", { ascending: false }).limit(RECENT_VOTES));
     };
-    const defections = (chamber: Chamber) => {
-      let q = db
-        .from("party_defections")
-        .select("vote_id, bioguide_id, chamber, voted_at, nomination, caucus, party_at_vote, position, party_side")
-        .eq("congress", congress)
-        .eq("chamber", chamber);
-      if (!nominations) q = q.eq("nomination", false);
-      return one<DefectionRow>(
-        "party_defections",
-        q.order("voted_at", { ascending: false }).order("vote_id", { ascending: false }).order("bioguide_id").limit(DEFECTION_ROWS),
+    const defections = (chamber: Chamber) =>
+      latestDefections(
+        (from, to) => {
+          let q = db
+            .from("vote_party_sides")
+            .select(SIDES_COLUMNS)
+            .eq("congress", congress)
+            .eq("chamber", chamber)
+            .eq("alignment", "party_unity");
+          if (!nominations) q = q.eq("nomination", false);
+          return one<SidesRow>("vote_party_sides", q.order("roll_order", { ascending: false }).range(from, to));
+        },
+        (voteId) =>
+          one<DefectionRow>(
+            "party_defections",
+            db
+              .from("party_defections")
+              .select("vote_id, bioguide_id, chamber, voted_at, nomination, caucus, party_at_vote, position, party_side")
+              .eq("vote_id", voteId)
+              .order("bioguide_id")
+              .limit(NAMES_PER_VOTE),
+          ),
+        DEFECTION_VOTES,
       );
-    };
     const [summary, unity, hu, hb, hd, su, sb, sd] = await Promise.all([
       summaryQ,
       unityQ,
@@ -170,20 +211,15 @@ export async function loadParties(congress: number, nominations: boolean): Promi
       recent("senate", "bipartisan"),
       defections("senate"),
     ]);
-    const grouped = { house: groupDefections(hd, DEFECTION_VOTES), senate: groupDefections(sd, DEFECTION_VOTES) };
-    const defectionIds = CHAMBERS.flatMap((c) => grouped[c].map((g) => g.vote_id));
-    const sides = defectionIds.length
-      ? await one<SidesRow>("vote_party_sides", db.from("vote_party_sides").select(SIDES_COLUMNS).in("vote_id", defectionIds).limit(MAX_ROWS))
-      : [];
-    const sidesById = new Map(sides.map((s) => [s.vote_id, s]));
     const chambers: Record<Chamber, ChamberStats> = {
-      house: { leaders: topDefectors(unity, "house", nominations, LEADERS), recentUnity: hu, recentBipartisan: hb, defections: grouped.house, defectionSides: sidesById },
-      senate: { leaders: topDefectors(unity, "senate", nominations, LEADERS), recentUnity: su, recentBipartisan: sb, defections: grouped.senate, defectionSides: sidesById },
+      house: { leaders: topDefectors(unity, "house", nominations, LEADERS), recentUnity: hu, recentBipartisan: hb, defections: hd },
+      senate: { leaders: topDefectors(unity, "senate", nominations, LEADERS), recentUnity: su, recentBipartisan: sb, defections: sd },
     };
+    const defectionIds = CHAMBERS.flatMap((c) => chambers[c].defections.map((g) => g.sides.vote_id));
 
     const voteIds = [...new Set([...hu, ...hb, ...su, ...sb].map((s) => s.vote_id).concat(defectionIds))];
     const leaders = CHAMBERS.flatMap((c) => chambers[c].leaders.map((l) => l.bioguide_id));
-    const defectors = CHAMBERS.flatMap((c) => grouped[c].flatMap((g) => g.rows.map((r) => r.bioguide_id)));
+    const defectors = CHAMBERS.flatMap((c) => chambers[c].defections.flatMap((g) => g.rows.map((r) => r.bioguide_id)));
     const [votes, members] = await Promise.all([voteInfo(voteIds), memberInfo([...new Set([...leaders, ...defectors])])]);
     return { state: "ok", summary, unity, chambers, votes, members };
   } catch (error) {

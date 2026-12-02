@@ -41,6 +41,8 @@ export interface SidesRow {
   vote_id: string;
   chamber: Chamber;
   roll_number: number;
+  /** The roll call's place in its chamber and Congress (1 for the first), by time, session and roll number. */
+  roll_order: number;
   voted_at: string;
   nomination: boolean;
   alignment: "party_unity" | "bipartisan" | "neither";
@@ -248,29 +250,6 @@ export function againstCount(s: SidesRow): number {
   const d = s.d_side === "yea" ? s.d_nay : s.d_side === "nay" ? s.d_yea : 0;
   const r = s.r_side === "yea" ? s.r_nay : s.r_side === "nay" ? s.r_yea : 0;
   return d + r;
-}
-
-export interface DefectionVote {
-  vote_id: string;
-  voted_at: string;
-  rows: DefectionRow[];
-}
-
-/** Votes against the party grouped by roll call, newest first, keeping at most `limit` roll calls. */
-export function groupDefections(rows: DefectionRow[], limit: number): DefectionVote[] {
-  const out: DefectionVote[] = [];
-  const at = new Map<string, DefectionVote>();
-  for (const r of [...rows].sort((a, b) => b.voted_at.localeCompare(a.voted_at) || b.vote_id.localeCompare(a.vote_id))) {
-    let g = at.get(r.vote_id);
-    if (!g) {
-      if (out.length >= limit) continue;
-      g = { vote_id: r.vote_id, voted_at: r.voted_at, rows: [] };
-      at.set(r.vote_id, g);
-      out.push(g);
-    }
-    g.rows.push(r);
-  }
-  return out;
 }
 
 /** "R-KY", "I*-VT" for an independent counted with a party, or just "R" when the state isn't known. */

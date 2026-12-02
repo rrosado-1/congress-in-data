@@ -32,9 +32,6 @@ export const metadata: Metadata = { title: "Parties" };
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
-/** Names listed under one roll call in the latest votes against the party; the rest are counted. */
-const NAMES_PER_VOTE = 8;
-
 export default async function PartiesPage({ searchParams }: { searchParams: Search }) {
   const now = new Date();
   const p = partiesParams(await searchParams, now);
@@ -77,7 +74,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
       {!data ? (
         <p className="note">The database isn&apos;t connected yet.</p>
       ) : data.state === "not_ready" ? (
-        <p className="note">Party statistics appear once the site&apos;s database update is applied and the next sync has run.</p>
+        <p className="note">Party statistics aren&apos;t available yet. They appear once they&apos;ve been worked out from the stored votes.</p>
       ) : (
         CHAMBERS.map((chamber) => (
           <ChamberSection
@@ -295,20 +292,20 @@ function ChamberSection(props: {
                 <p className="note">None yet.</p>
               ) : (
                 stats.defections.map((g) => {
-                  const v = votes.get(g.vote_id);
-                  const sides = stats.defectionSides.get(g.vote_id);
-                  const total = sides ? againstCount(sides) : g.rows.length;
-                  const shown = g.rows.slice(0, NAMES_PER_VOTE);
-                  const more = Math.max(0, total - shown.length);
+                  const { sides } = g;
+                  const v = votes.get(sides.vote_id);
+                  const shown = g.rows;
+                  // The count comes from the roll call's party totals; only the first names are read.
+                  const more = Math.max(0, againstCount(sides) - shown.length);
                   return (
-                    <div key={g.vote_id} className="billrow">
+                    <div key={sides.vote_id} className="billrow">
                       <div className="bmeta" style={{ marginTop: 0 }}>
                         <span>
-                          {mediumDate(g.voted_at)} · Roll call {v?.roll_number ?? sides?.roll_number ?? ""}
+                          {mediumDate(sides.voted_at)} · Roll call {sides.roll_number}
                         </span>
                       </div>
-                      <Link className="ttl" href={`/votes/${g.vote_id}`} style={{ display: "block" }}>
-                        {voteTitle(v ?? { title: null, question: null, bill_id: null, roll_number: sides?.roll_number ?? 0 })}
+                      <Link className="ttl" href={`/votes/${sides.vote_id}`} style={{ display: "block" }}>
+                        {voteTitle(v ?? { title: null, question: null, bill_id: null, roll_number: sides.roll_number })}
                       </Link>
                       <p style={{ margin: "4px 0 0", fontSize: 15 }}>
                         {shown.map((r, i) => {
@@ -327,7 +324,7 @@ function ChamberSection(props: {
                         {more > 0 ? (
                           <>
                             {" "}
-                            <Link href={`/votes/${g.vote_id}`}>and {more} more</Link>
+                            <Link href={`/votes/${sides.vote_id}`}>and {more} more</Link>
                           </>
                         ) : null}
                       </p>

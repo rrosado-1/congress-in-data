@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readAll, statsNotReady } from "../lib/party-stats";
+import { DEFECTION_SCAN, latestDefections, NAMES_PER_VOTE, readAll, statsNotReady } from "../lib/party-stats";
 import {
   againstCount,
   caucusList,
   counted,
-  groupDefections,
   leaderParty,
   memberTag,
   partyCode,
@@ -207,6 +206,7 @@ const sides = (over: Partial<SidesRow>): SidesRow => ({
   vote_id: "s-119-1-10",
   chamber: "senate",
   roll_number: 10,
+  roll_order: 10,
   voted_at: "2025-02-01T15:00:00+00:00",
   nomination: false,
   alignment: "party_unity",
@@ -243,31 +243,67 @@ describe("againstCount and sidesTallies", () => {
   });
 });
 
-const d = (vote_id: string, voted_at: string, bioguide_id: string): DefectionRow => ({
+const d = (vote_id: string, bioguide_id: string): DefectionRow => ({
   vote_id,
   bioguide_id,
   chamber: "house",
-  voted_at,
+  voted_at: "2025-03-01T15:00:00+00:00",
   nomination: false,
-  caucus: "R",
-  party_at_vote: "R",
-  position: "yea",
-  party_side: "nay",
+  caucus: "D",
+  party_at_vote: "D",
+  position: "nay",
+  party_side: "yea",
 });
 
-describe("groupDefections", () => {
-  it("groups rows by roll call, newest first, keeping at most the limit", () => {
-    const rows = [
-      d("h-119-1-5", "2025-03-01T15:00:00+00:00", "A"),
-      d("h-119-1-7", "2025-03-02T15:00:00+00:00", "B"),
-      d("h-119-1-5", "2025-03-01T15:00:00+00:00", "C"),
-      d("h-119-1-3", "2025-02-27T15:00:00+00:00", "D"),
-    ];
-    expect(groupDefections(rows, 2).map((g) => [g.vote_id, g.rows.map((r) => r.bioguide_id)])).toEqual([
-      ["h-119-1-7", ["B"]],
-      ["h-119-1-5", ["A", "C"]],
+describe("latestDefections", () => {
+  /**
+   * A fake chamber: party unity roll calls newest first (as vote_party_sides is read, by
+   * roll_order), each with `against` Democrats voting against their party.
+   */
+  const chamber = (against: number[]) => {
+    const rollCalls = against.map((k, i) =>
+      sides({ vote_id: `h-119-2-${against.length - i}`, roll_number: against.length - i, roll_order: against.length - i, d_yea: 200, d_nay: k, r_yea: 0, r_nay: 210 }),
+    );
+    const pages: [number, number][] = [];
+    const namesAsked: string[] = [];
+    const page = async (from: number, to: number) => {
+      pages.push([from, to]);
+      return rollCalls.slice(from, to + 1);
+    };
+    // Like party_defections .eq("vote_id").order("bioguide_id").limit(NAMES_PER_VOTE).
+    const names = async (voteId: string) => {
+      namesAsked.push(voteId);
+      const k = rollCalls.find((r) => r.vote_id === voteId)!.d_nay;
+      return Array.from({ length: k }, (_, j) => d(voteId, `M${String(j).padStart(3, "0")}`)).slice(0, NAMES_PER_VOTE);
+    };
+    return { page, names, pages, namesAsked };
+  };
+
+  it("keeps five roll calls when the newest has more votes against the party than the old 60-row read", async () => {
+    const c = chamber([100, 57, 61, 1, 3, 2, 9]);
+    const out = await latestDefections(c.page, c.names, 5);
+    expect(out.map((g) => g.sides.vote_id)).toEqual(["h-119-2-7", "h-119-2-6", "h-119-2-5", "h-119-2-4", "h-119-2-3"]);
+    expect(out.map((g) => g.rows.length)).toEqual([NAMES_PER_VOTE, NAMES_PER_VOTE, NAMES_PER_VOTE, 1, 3]);
+    // "and N more" on the page: againstCount less the names shown.
+    expect(out.map((g) => againstCount(g.sides) - g.rows.length)).toEqual([92, 49, 53, 0, 0]);
+    expect(c.pages).toEqual([[0, DEFECTION_SCAN - 1]]);
+  });
+
+  it("skips roll calls where nobody voted against their party, reading further back when needed", async () => {
+    const c = chamber([...Array(DEFECTION_SCAN + 5).fill(0), 4, 0, 2]);
+    const out = await latestDefections(c.page, c.names, 5);
+    expect(out.map((g) => g.sides.vote_id)).toEqual(["h-119-2-3", "h-119-2-1"]);
+    expect(c.pages).toEqual([
+      [0, DEFECTION_SCAN - 1],
+      [DEFECTION_SCAN, 2 * DEFECTION_SCAN - 1],
     ]);
-    expect(groupDefections([], 5)).toEqual([]);
+    expect(c.namesAsked).toEqual(["h-119-2-3", "h-119-2-1"]);
+  });
+
+  it("is empty when there are no party unity votes", async () => {
+    const c = chamber([]);
+    expect(await latestDefections(c.page, c.names, 5)).toEqual([]);
+    expect(c.namesAsked).toEqual([]);
   });
 });
 
