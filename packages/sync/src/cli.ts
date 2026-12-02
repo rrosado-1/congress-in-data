@@ -11,7 +11,7 @@ import { HOURLY_TOTAL, JOB_QUOTAS, requestLimit, sqlLedger } from "./ledger.js";
 import { log } from "./log.js";
 import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
 import { runOutcome } from "./outcome.js";
-import { finishRun, startRun, type JobName } from "./sync-runs.js";
+import { finishRun, saveRunCursor, startRun, type JobName } from "./sync-runs.js";
 import { runBackfill } from "./jobs/backfill.js";
 import { runCheck } from "./jobs/check.js";
 import { createJobContext, type JobContext } from "./jobs/context.js";
@@ -78,6 +78,7 @@ async function main(argv: string[]): Promise<number> {
       },
     });
     const run = await startRun(sql, job);
+    ctx.saveCursor = (cursor) => saveRunCursor(sql, run, cursor);
     log("info", `${job}: started`, { run: run.id, requestLimit: ctx.budget.limit, hourlyCap: quota.hourlyCap });
 
     let cursor: unknown;

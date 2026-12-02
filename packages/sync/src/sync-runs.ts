@@ -39,6 +39,20 @@ export async function finishRun(
     where id = ${run.id}`;
 }
 
+/** Saves a running job's cursor as it goes, so a run that's killed or stops early resumes from it. */
+export async function saveRunCursor(sql: Sql, run: SyncRun, cursor: unknown): Promise<void> {
+  await sql`update sync_runs set cursor = ${sql.json(cursor as postgres.JSONValue)} where id = ${run.id}`;
+}
+
+/** The newest cursor a job saved, whatever became of its run. */
+export async function latestCursor(sql: Sql, job: JobName): Promise<unknown> {
+  const [row] = await sql<{ cursor: unknown }[]>`
+    select cursor from sync_runs
+    where job = ${job} and cursor is not null
+    order by started_at desc limit 1`;
+  return row?.cursor ?? null;
+}
+
 /** When the last successful run of a job started; incremental syncs look back from here. */
 export async function lastSuccess(sql: Sql, job: JobName): Promise<{ startedAt: Date; cursor: unknown } | null> {
   const [row] = await sql<{ started_at: Date; cursor: unknown }[]>`

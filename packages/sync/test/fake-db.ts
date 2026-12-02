@@ -52,6 +52,8 @@ export class FakeDb {
   incrementalMemberRefreshes: Date[] = [];
   /** Clerk files earlier runs refused for an ID conflict (sync_runs.summary.house_conflicts). */
   houseConflicts: string[] = [];
+  /** The newest cursor saved per job (sync_runs.cursor); the bill sync reads the incremental's. */
+  cursors: Record<string, unknown> = {};
   /** Rows written per table, for assertions. */
   written: Record<string, unknown[]> = {};
   /** Every query's text, in order. */
@@ -222,11 +224,26 @@ export class FakeDb {
       }
       return out;
     }
+    // Bills (Phase 2): the rollover rehearsal lists no bills, so these only need to answer.
+    if (q(/^select cursor from sync_runs where job = \? and cursor is not null order by started_at desc limit 1$/)) {
+      const cursor = this.cursors[values[0] as string];
+      return cursor === undefined ? [] : [{ cursor }];
+    }
+    if (q(/^select id, api_update_date, fetched_at from bills where id = any\(\?::text\[\]\)$/)) return [];
+    if (q(/^select vote_id, bill_id, previous_bill_id from reconcile_vote_bills\(\)$/)) return [];
+    if (q(/^select count\(\*\) filter \(where v\.bill_link = 'disagree'\)/)) return [{ disagree: 0, disagree_ids: null, unstored_bills: 0 }];
+    if (q(/^select distinct c\.vote_id from bill_actions a/)) return [];
     throw new Error(`fake db: unexpected query: ${text}`);
   }
 }
 
-/** A fake web: URL -> response. Anything not listed is a 404. Every request is logged. */
+/** Congress.gov's bill listing with nothing in it: the answer to any /bill?fromDateTime=... not listed. */
+export const EMPTY_BILL_LISTING = JSON.stringify({ bills: [], pagination: { count: 0 } });
+
+/**
+ * A fake web: URL -> response. Anything not listed is a 404, except Congress.gov's updated-bills
+ * listing (the 30-minute sync's bill step), which answers with no bills. Every request is logged.
+ */
 export class FakeWeb {
   readonly requested: string[] = [];
   constructor(readonly pages: Record<string, { status?: number; body: string } | string> = {}) {}
@@ -234,7 +251,7 @@ export class FakeWeb {
   readonly fetch = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     this.requested.push(url);
-    const page = this.pages[url];
+    const page = this.pages[url] ?? (url.startsWith("https://api.congress.gov/v3/bill?") ? EMPTY_BILL_LISTING : undefined);
     if (page === undefined) return new Response("Not Found", { status: 404 });
     const { status = 200, body } = typeof page === "string" ? { body: page } : page;
     return new Response(body, { status });
