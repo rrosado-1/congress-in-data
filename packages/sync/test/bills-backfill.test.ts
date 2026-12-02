@@ -222,6 +222,21 @@ describe("failures", () => {
     expect(run.saved.find((c) => c.type === "s")?.failed).toEqual(["119-hr-1001", "119-hr-1002"]);
   });
 
+  it("drops a failed bill from the cursor once it reads fine later in the pass, so it isn't retried at the end", async () => {
+    const { routes } = fixtureCongress(2);
+    let flaky = 0;
+    routes["/bill/119/hr/1001"] = () => (flaky++ === 0 ? new Response("gone for now", { status: 404 }) : (syntheticBill(119, "hr", 1_001)["/bill/119/hr/1001"] as object));
+    // Listed one short, so the type is read again (the sweep), which reads H.R. 1001 again.
+    routes["/bill/119/hr"] = () => ({ bills: [listEntry(119, "hr", 1_001), listEntry(119, "hr", 1_002)], pagination: { count: 3 } });
+    const run = setup(routes);
+    const { cursor, stats } = await backfillBills(run.ctx, newBillCursor(119, NOW), { save: run.save });
+    expect(stats.failed).toEqual(["119-hr-1001"]);
+    expect(run.saved.find((c) => c.type === "hr" && c.sweep && c.offset > 0)?.failed).toEqual([]);
+    expect(cursor).toMatchObject({ done: true, failed: [] });
+    expect(run.web.count("/bill/119/hr/1001")).toBe(2);
+    expect(run.ctx.fetchFailures).toEqual([]);
+  });
+
   it("stops a run when bills keep failing (a changed response shape), instead of spending its budget", async () => {
     const { routes } = fixtureCongress(60);
     for (let n = 1; n <= 60; n++) routes[`/bill/119/hr/${1_000 + n}`] = { bill: { congress: 119, type: "HR", number: String(1_000 + n) } };

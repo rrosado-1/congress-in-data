@@ -1,12 +1,16 @@
 /**
- * Bills in the 30-minute sync: the window from the watermark, earlier Congresses skipped, the
- * watermark moving only when a window is finished, and a stopped run keeping its window.
+ * Bills in the 30-minute sync: the window from the watermark, listed per Congress, the watermark
+ * moving only when a window is finished, a stopped run keeping its window and page, failed bills
+ * retried on later runs, and the step's time limit.
  */
 import { describe, expect, it } from "vitest";
 import { RequestBudget, RunStoppedError } from "../src/budget.js";
 import {
+  BILL_STEP_MS,
+  MAX_BILL_TRIES,
   WATERMARK_OVERLAP_MS,
   apiDateTime,
+  billCongresses,
   nextWindow,
   readIncrementalCursor,
   syncRecentBills,
@@ -16,7 +20,9 @@ import { FakeBillsDb, FakeCongressGov, billContext, billFixture, fixtureBillRout
 
 const NOW = new Date("2026-12-02T12:00:00Z");
 
-function setup(listing: Record<string, unknown>[], options: { budget?: RequestBudget; db?: FakeBillsDb; now?: Date; pageSize?: number } = {}) {
+type SetupOptions = { budget?: RequestBudget; db?: FakeBillsDb; now?: Date | (() => Date); pageSize?: number; routes?: Record<string, unknown>; listing120?: Record<string, unknown>[] };
+
+function setup(listing: Record<string, unknown>[], options: SetupOptions = {}) {
   const routes: Record<string, unknown> = {
     ...fixtureBillRoutes("real", 119, "s", 5),
     ...fixtureBillRoutes("real", 119, "hres", 9),
@@ -25,58 +31,77 @@ function setup(listing: Record<string, unknown>[], options: { budget?: RequestBu
   const db = options.db ?? new FakeBillsDb();
   const web = new FakeCongressGov(routes);
   web.latency = async () => {};
-  routes["/bill"] = (q: URLSearchParams) => {
+  const listingOf = (entries: Record<string, unknown>[]) => (q: URLSearchParams) => {
     const offset = Number(q.get("offset") ?? 0);
     const limit = Math.min(Number(q.get("limit")), options.pageSize ?? 250);
-    return { bills: listing.slice(offset, offset + limit), pagination: { count: listing.length } };
+    return { bills: entries.slice(offset, offset + limit), pagination: { count: entries.length } };
   };
-  const ctx = billContext(db, web, { now: () => options.now ?? NOW, budget: options.budget });
+  routes["/bill/119"] = listingOf(listing);
+  routes["/bill/120"] = listingOf(options.listing120 ?? []);
+  Object.assign(routes, options.routes ?? {});
+  const now = options.now;
+  const ctx = billContext(db, web, { now: typeof now === "function" ? now : () => now ?? NOW, budget: options.budget });
   const saved: IncrementalBillCursor[] = [];
   return { db, web, ctx, saved, save: async (c: IncrementalBillCursor) => void saved.push(structuredClone(c)) };
 }
 
-/** The real updated-bills page (all 117th Congress bills) plus two of the 119th listed the same way. */
-const updatedListing = () => [
-  ...(billFixture("real/bill-updated") as { bills: Record<string, unknown>[] }).bills,
-  listEntry(119, "s", 5, "2026-12-02"),
-  listEntry(119, "hres", 9, "2026-12-02"),
-];
+/** Two real 119th Congress bills, listed (as real listings do) with bare dates. */
+const updatedListing = () => [listEntry(119, "s", 5, "2026-12-02"), listEntry(119, "hres", 9, "2026-12-02")];
+
+const fresh = (watermark: string | null): IncrementalBillCursor => ({ watermark, window: null, retry: [] });
+const windowOf = (from: string, to: string, more: Partial<IncrementalBillCursor["window"] & object> = {}) => ({
+  from, to, congresses: [119], congressIndex: 0, offset: 0, newest: null, ...more,
+});
+const serverError = () => new Response("busy", { status: 500 });
 
 describe("the window", () => {
   it("starts an hour before the watermark and ends now; the first run looks back an hour", () => {
-    expect(nextWindow({ watermark: "2026-12-02T11:00:00.000Z", window: null }, NOW)).toEqual({ from: "2026-12-02T10:00:00.000Z", to: NOW.toISOString() });
-    expect(nextWindow({ watermark: null, window: null }, NOW)).toEqual({ from: new Date(NOW.getTime() - WATERMARK_OVERLAP_MS).toISOString(), to: NOW.toISOString() });
-    const unfinished = { from: "2026-12-02T08:00:00.000Z", to: "2026-12-02T11:30:00.000Z" };
+    expect(nextWindow(fresh("2026-12-02T11:00:00.000Z"), NOW)).toEqual(windowOf("2026-12-02T10:00:00.000Z", NOW.toISOString()));
+    expect(nextWindow(fresh(null), NOW)).toEqual(windowOf(new Date(NOW.getTime() - WATERMARK_OVERLAP_MS).toISOString(), NOW.toISOString()));
+    const unfinished = windowOf("2026-12-02T08:00:00.000Z", "2026-12-02T11:30:00.000Z", { offset: 250, newest: "2026-12-02T09:00:00.000Z" });
     expect(nextWindow({ watermark: "2026-12-02T09:00:00.000Z", window: unfinished }, NOW)).toEqual(unfinished);
     expect(apiDateTime("2026-12-02T08:00:00.123Z")).toBe("2026-12-02T08:00:00Z");
   });
 
+  it("lists the 119th, and the 120th too from January 3, 2027", () => {
+    expect(billCongresses(NOW)).toEqual([119]);
+    expect(billCongresses(new Date("2027-01-02T23:00:00Z"))).toEqual([119]);
+    expect(billCongresses(new Date("2027-01-03T01:00:00Z"))).toEqual([119, 120]);
+    expect(billCongresses(new Date("2027-06-01T00:00:00Z"))).toEqual([119, 120]);
+  });
+
   it("reads the cursor from the incremental's saved cursor, ignoring anything malformed", () => {
-    expect(readIncrementalCursor(null)).toEqual({ watermark: null, window: null });
-    expect(readIncrementalCursor({ bills: { watermark: "nope", window: { from: "2025-01-01T00:00:00Z" } } })).toEqual({ watermark: null, window: null });
-    expect(readIncrementalCursor({ bills: { watermark: "2026-12-02T11:00:00Z", window: { from: "2026-12-02T10:00:00Z", to: "2026-12-02T11:30:00Z" } } })).toEqual({
-      watermark: "2026-12-02T11:00:00Z",
-      window: { from: "2026-12-02T10:00:00Z", to: "2026-12-02T11:30:00Z" },
+    expect(readIncrementalCursor(null)).toEqual(fresh(null));
+    expect(readIncrementalCursor({ bills: { watermark: "nope", window: { from: "2025-01-01T00:00:00Z" }, retry: [{ id: "x" }, { id: "119-hr-1", tries: 2 }] } })).toEqual({
+      watermark: null, window: null, retry: [{ id: "119-hr-1", tries: 2 }],
     });
+    // A window saved before it had a position is read from its start, with this run's Congresses.
+    const old = readIncrementalCursor({ bills: { watermark: "2026-12-02T11:00:00Z", window: { from: "2026-12-02T10:00:00Z", to: "2026-12-02T11:30:00Z" } } });
+    expect(old.window).toEqual({ from: "2026-12-02T10:00:00Z", to: "2026-12-02T11:30:00Z", congresses: [], congressIndex: 0, offset: 0, newest: null });
+    expect(nextWindow(old, NOW)).toEqual(windowOf("2026-12-02T10:00:00Z", "2026-12-02T11:30:00Z"));
+    const placed = { from: "2026-12-02T10:00:00Z", to: "2026-12-02T11:30:00Z", congresses: [119, 120], congressIndex: 1, offset: 250, newest: "2026-12-02T10:05:00Z" };
+    expect(readIncrementalCursor({ bills: { watermark: null, window: placed, retry: [] } }).window).toEqual(placed);
   });
 });
 
 describe("syncRecentBills", () => {
-  it("reads the 119th Congress's changed bills, skips earlier Congresses, and keeps the watermark when nothing newer was read", async () => {
+  it("reads the 119th Congress's changed bills from its own listing, and keeps the watermark when nothing newer was read", async () => {
     const run = setup(updatedListing());
-    const saved = { watermark: "2026-12-02T11:00:00.000Z", window: null };
-    const { cursor, stats } = await syncRecentBills(run.ctx, saved, { save: run.save });
+    const { cursor, stats } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
 
-    const list = run.web.requested.find((r) => r.path === "/bill")!;
+    const list = run.web.requested.find((r) => r.path === "/bill/119")!;
     expect(list.query.get("fromDateTime")).toBe("2026-12-02T10:00:00Z");
     expect(list.query.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
     expect(list.query.get("limit")).toBe("250");
     expect([...run.db.bills.keys()].sort()).toEqual(["119-hres-9", "119-s-5"]);
-    expect(run.web.requested.some((r) => r.path.startsWith("/bill/117/"))).toBe(false);
+    expect(run.web.requested.filter((r) => /^\/bill(\/\d+)?$/.test(r.path)).map((r) => r.path)).toEqual(["/bill/119"]);
     expect(stats).toMatchObject({ listed: 2, fetched: 2, written: 2 });
     // The items' updateDates (October and September) are older than the watermark: it stays.
-    expect(cursor).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: null });
-    expect(run.saved[0]).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: { from: "2026-12-02T10:00:00.000Z", to: NOW.toISOString() } });
+    expect(cursor).toEqual(fresh("2026-12-02T11:00:00.000Z"));
+    expect(run.saved[0]).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: windowOf("2026-12-02T10:00:00.000Z", NOW.toISOString()), retry: [] });
+    // Saved again after the page, with the position past the listing's end.
+    expect(run.saved[1]!.window).toMatchObject({ congressIndex: 1, offset: 0, newest: "2026-10-22T21:23:22.000Z" });
+    expect(run.ctx.fetchFailures).toEqual([]);
     expect(run.ctx.changedTags.has("bill:119-s-5")).toBe(true);
     expect(run.ctx.summary.bills).toMatchObject({ window: { from: "2026-12-02T10:00:00.000Z" }, fetched: 2 });
   });
@@ -84,33 +109,33 @@ describe("syncRecentBills", () => {
   it("moves the watermark forward to the newest update read, never past the window's end", async () => {
     const listing = [listEntry(119, "hr", 1, "2026-12-02")];
     const run = setup(listing);
-    const { cursor } = await syncRecentBills(run.ctx, { watermark: "2026-12-02T09:00:00.000Z", window: null }, { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T09:00:00.000Z"), { save: run.save });
     expect(cursor.watermark).toBe("2026-12-02T10:00:00.000Z");
 
     const future = setup([listEntry(119, "hr", 2, "2026-12-02")], { now: new Date("2026-12-02T09:30:00Z") });
-    const clamped = await syncRecentBills(future.ctx, { watermark: "2026-12-02T09:00:00.000Z", window: null }, { save: future.save });
+    const clamped = await syncRecentBills(future.ctx, fresh("2026-12-02T09:00:00.000Z"), { save: future.save });
     expect(clamped.cursor.watermark).toBe("2026-12-02T09:30:00.000Z");
   });
 
   it("reads every page of the window", async () => {
     const listing = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
     const run = setup(listing, { pageSize: 8 });
-    const { stats } = await syncRecentBills(run.ctx, { watermark: "2026-12-02T11:00:00.000Z", window: null }, { save: run.save });
-    expect(run.web.requested.filter((r) => r.path === "/bill").map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
+    const { stats } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    expect(run.web.requested.filter((r) => r.path === "/bill/119").map((r) => r.query.get("offset"))).toEqual(["0", "8", "16"]);
     expect(stats.fetched).toBe(20);
   });
 
   it("reads only the item of a bill listed again in the next, overlapping window when it hasn't changed", async () => {
     const db = new FakeBillsDb();
     const first = setup(updatedListing(), { db });
-    await syncRecentBills(first.ctx, { watermark: null, window: null }, { save: first.save });
+    await syncRecentBills(first.ctx, fresh(null), { save: first.save });
     // Half an hour later the same day: the listing only says "changed on Dec 2", so both are read
     // again, but their items still have the stored updateDate.
     const later = new Date("2026-12-02T12:30:00Z");
     const second = setup(updatedListing(), { db, now: later });
-    const { stats } = await syncRecentBills(second.ctx, { watermark: "2026-12-02T11:00:00.000Z", window: null }, { save: second.save });
+    const { stats } = await syncRecentBills(second.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: second.save });
     expect(stats).toMatchObject({ listed: 2, skipped: 0, unchanged: 2, fetched: 0, requests: 2 });
-    expect(second.web.requested.map((r) => r.path).sort()).toEqual(["/bill", "/bill/119/hres/9", "/bill/119/s/5"]);
+    expect(second.web.requested.map((r) => r.path).sort()).toEqual(["/bill/119", "/bill/119/hres/9", "/bill/119/s/5"]);
     expect(db.bills.get("119-s-5")!.fetched_at).toEqual(later);
     expect(second.ctx.changedTags.size).toBe(0);
   });
@@ -118,30 +143,107 @@ describe("syncRecentBills", () => {
   it("skips a bill already read since the window's end", async () => {
     const db = new FakeBillsDb();
     const first = setup(updatedListing(), { db, now: new Date("2026-12-02T12:30:00Z") });
-    await syncRecentBills(first.ctx, { watermark: null, window: null }, { save: first.save });
+    await syncRecentBills(first.ctx, fresh(null), { save: first.save });
     const second = setup(updatedListing(), { db });
-    const { stats } = await syncRecentBills(second.ctx, { watermark: "2026-12-02T11:00:00.000Z", window: null }, { save: second.save });
+    const { stats } = await syncRecentBills(second.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: second.save });
     expect(stats).toMatchObject({ listed: 2, skipped: 2, fetched: 0 });
-    expect(second.web.requested.map((r) => r.path)).toEqual(["/bill"]);
+    expect(second.web.requested.map((r) => r.path)).toEqual(["/bill/119"]);
   });
 
-  it("keeps the window when it stops on its budget, and the next run reads the same window without paying twice", async () => {
+  it("keeps the window and its page when it stops on its budget; the next run goes on from that page without paying twice", async () => {
     const listing = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
-    const first = setup(listing, { budget: new RequestBudget(15) });
-    const saved = { watermark: "2026-12-02T11:00:00.000Z", window: null };
-    await expect(syncRecentBills(first.ctx, saved, { save: first.save })).rejects.toBeInstanceOf(RunStoppedError);
+    const first = setup(listing, { budget: new RequestBudget(30), pageSize: 8 });
+    await expect(syncRecentBills(first.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: first.save })).rejects.toBeInstanceOf(RunStoppedError);
     const kept = first.saved.at(-1)!;
-    expect(kept).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: { from: "2026-12-02T10:00:00.000Z", to: NOW.toISOString() } });
+    // Page 1 (8 bills, 2 requests each) and its listing fit; page 2 stopped part way.
+    expect(kept).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: windowOf("2026-12-02T10:00:00.000Z", NOW.toISOString(), { offset: 8, newest: "2026-12-02T10:00:00.000Z" }), retry: [] });
     const readFirst = first.db.bills.size;
-    expect(readFirst).toBeGreaterThan(0);
+    expect(readFirst).toBeGreaterThan(8);
+    expect(first.ctx.fetchFailures).toEqual([]);
 
     const later = new Date("2026-12-02T12:30:00Z");
-    const second = setup(listing, { db: first.db, now: later });
+    const second = setup(listing, { db: first.db, now: later, pageSize: 8 });
     const { cursor, stats } = await syncRecentBills(second.ctx, kept, { save: second.save });
-    expect(second.web.requested[0]!.query.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
-    expect(stats.skipped).toBe(readFirst);
+    const lists = second.web.requested.filter((r) => r.path === "/bill/119");
+    expect(lists.map((r) => r.query.get("offset"))).toEqual(["8", "16"]);
+    expect(lists[0]!.query.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
+    expect(stats.skipped).toBe(readFirst - 8);
     expect(first.db.bills.size).toBe(20);
-    // Finished: the window is cleared and the watermark is the newest update read.
-    expect(cursor).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: null });
+    // Finished: the window is cleared and the watermark is the newest update read, page 1's included.
+    expect(cursor).toEqual(fresh("2026-12-02T11:00:00.000Z"));
+  });
+
+  it("stops itself at the bill step's time limit, keeping its window and page", async () => {
+    const listing = Array.from({ length: 20 }, (_, i) => listEntry(119, "hr", i + 1, "2026-12-02"));
+    let clock = NOW.getTime();
+    const run = setup(listing, { now: () => new Date(clock), pageSize: 8 });
+    const route = run.web.routes["/bill/119"] as (q: URLSearchParams) => unknown;
+    run.web.routes["/bill/119"] = (q: URLSearchParams) => {
+      // The second page is listed 16 minutes in: none of its bills is started.
+      if (q.get("offset") === "8") clock += BILL_STEP_MS + 60_000;
+      return route(q);
+    };
+    const stop = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save }).catch((e: unknown) => e);
+    expect(stop).toBeInstanceOf(RunStoppedError);
+    expect((stop as RunStoppedError).reason).toBe("time_limit");
+    expect(run.db.bills.size).toBe(8);
+    expect(run.saved.at(-1)!.window).toMatchObject({ congressIndex: 0, offset: 8 });
+  });
+
+  it("lists the 120th as well from January 3, 2027", async () => {
+    const jan4 = new Date("2027-01-04T12:00:00Z");
+    const run = setup([listEntry(119, "hr", 1, "2027-01-04")], { now: jan4, listing120: [] });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2027-01-04T11:00:00.000Z"), { save: run.save });
+    expect(run.web.requested.filter((r) => /^\/bill\/\d+$/.test(r.path)).map((r) => r.path)).toEqual(["/bill/119", "/bill/120"]);
+    expect(run.saved[0]!.window!.congresses).toEqual([119, 120]);
+    expect(cursor.window).toBeNull();
+  });
+});
+
+describe("failed bills in the 30-minute sync", () => {
+  const listing = [listEntry(119, "hr", 1, "2026-12-02"), listEntry(119, "hr", 2, "2026-12-02")];
+
+  it("lists a failed bill (the run ends partial), keeps it for retry, and still finishes the window", async () => {
+    const run = setup(listing, { routes: { "/bill/119/hr/1": serverError } });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    expect(run.ctx.fetchFailures).toEqual(["bill 119-hr-1"]);
+    expect(cursor).toEqual({ watermark: "2026-12-02T11:00:00.000Z", window: null, retry: [{ id: "119-hr-1", tries: 1 }] });
+    expect(run.db.bills.has("119-hr-2")).toBe(true);
+    expect(run.ctx.summary.bills).toMatchObject({ failed: 1, retry: 1 });
+  });
+
+  it("reads it again, whole, at the start of the next runs until it works", async () => {
+    const db = new FakeBillsDb();
+    const later = new Date("2026-12-02T12:30:00Z");
+    // Still failing: tried again first, even though the next window doesn't list it.
+    const second = setup([], { db, now: later, routes: { "/bill/119/hr/1": serverError } });
+    const failing = await syncRecentBills(second.ctx, { ...fresh("2026-12-02T11:00:00.000Z"), retry: [{ id: "119-hr-1", tries: 1 }] }, { save: second.save });
+    expect(second.web.requested[0]!.path).toBe("/bill/119/hr/1");
+    expect(second.ctx.fetchFailures).toEqual(["bill 119-hr-1"]);
+    expect(failing.cursor.retry).toEqual([{ id: "119-hr-1", tries: 2 }]);
+
+    // Working again: stored, and off the list.
+    const third = setup([], { db, now: new Date("2026-12-02T13:00:00Z") });
+    const ok = await syncRecentBills(third.ctx, failing.cursor, { save: third.save });
+    expect(third.ctx.fetchFailures).toEqual([]);
+    expect(ok.cursor.retry).toEqual([]);
+    expect(db.bills.has("119-hr-1")).toBe(true);
+    expect(third.ctx.changedTags.has("bill:119-hr-1")).toBe(true);
+  });
+
+  it("gives a bill up after its last try, and says so", async () => {
+    const run = setup([], { routes: { "/bill/119/hr/1": serverError } });
+    const { cursor } = await syncRecentBills(run.ctx, { ...fresh("2026-12-02T11:00:00.000Z"), retry: [{ id: "119-hr-1", tries: MAX_BILL_TRIES - 1 }] }, { save: run.save });
+    expect(cursor.retry).toEqual([]);
+    expect(run.ctx.fetchFailures).toEqual([`bill 119-hr-1 (given up after ${MAX_BILL_TRIES} tries)`]);
+    expect(run.ctx.summary.bills).toMatchObject({ gaveUp: ["119-hr-1"] });
+  });
+
+  it("keeps the retry list when a run stops before reaching it", async () => {
+    const run = setup(listing, { budget: new RequestBudget(0), routes: { "/bill/119/hr/1": serverError } });
+    const retry = [{ id: "119-hr-1", tries: 3 }];
+    await expect(syncRecentBills(run.ctx, { ...fresh("2026-12-02T11:00:00.000Z"), retry }, { save: run.save })).rejects.toBeInstanceOf(RunStoppedError);
+    expect(run.saved.at(-1)!.retry).toEqual(retry);
+    expect(run.ctx.fetchFailures).toEqual([]);
   });
 });

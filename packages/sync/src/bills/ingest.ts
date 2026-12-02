@@ -15,6 +15,7 @@ import { log } from "../log.js";
 import type { JobContext } from "../jobs/context.js";
 import type { BillApi } from "./api.js";
 import {
+  BILL_TYPES,
   dedupeCosponsors,
   hasTime,
   instantOf,
@@ -24,6 +25,7 @@ import {
   parseCommitteesPage,
   parseCosponsorsPage,
   type BillCommitteeRow,
+  type BillType,
   type Json,
   type ListedBill,
   type ParsedAction,
@@ -232,10 +234,21 @@ export async function eachLimit<T>(items: readonly T[], limit: number, fn: (item
 export interface ProcessOptions {
   /** See needsFetch. */
   since: Date | null;
-  /** Leave out bills of earlier Congresses (the incremental's listing covers every Congress). */
+  /** Leave out bills of earlier Congresses than this (a guard; the listings asked for are per Congress). */
   minCongress?: number;
-  /** Read whatever the listing says, lists included (the backfill's retry of earlier failures). */
+  /** Read whatever the listing says, lists included (retries of earlier failures). */
   force?: boolean;
+  /** Epoch ms (on ctx.now()) after which no further bill is started: a RunStoppedError("time_limit"). */
+  deadline?: number;
+  /** Told how each bill read went: true once it's stored (or found unchanged), false when it failed. */
+  onResult?: (id: string, ok: boolean) => void;
+}
+
+/** Throws the clean "time's up" stop when `deadline` (epoch ms, on ctx.now()) has passed. */
+export function checkDeadline(ctx: JobContext, deadline: number | undefined, what: string): void {
+  if (deadline !== undefined && ctx.now().getTime() >= deadline) {
+    throw new RunStoppedError("time_limit", `${what} reached its time limit; the next run picks up where it stopped`);
+  }
 }
 
 /**
@@ -257,6 +270,7 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
   }
 
   await eachLimit(todo, BILL_WORKERS, async (ref) => {
+    checkDeadline(ctx, options.deadline, "the bill step");
     const fetchedAt = ctx.now();
     try {
       const stored = options.force ? null : (states.get(ref.id)?.apiUpdateDate?.toISOString() ?? null);
@@ -266,6 +280,7 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
         stats.requests += result.requests;
         await touchBill(ctx.sql, ref.id, result.bill.apiUpdateDate, fetchedAt);
         updated.set(ref.id, result.bill.apiUpdateDate);
+        options.onResult?.(ref.id, true);
         return;
       }
       stats.fetched += 1;
@@ -279,9 +294,11 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
         stats.written += 1;
         addBillTags(ctx, ref.id);
       }
+      options.onResult?.(ref.id, true);
     } catch (error) {
       if (error instanceof RunStoppedError) throw error;
       stats.failed.push(ref.id);
+      options.onResult?.(ref.id, false);
       log("warn", "bill failed; going on with the others", { bill: ref.id, error: error instanceof Error ? error.message : String(error) });
       if (stats.failed.length >= MAX_FAILURES_PER_RUN) {
         throw new Error(`${stats.failed.length} bills failed in this run (latest ${ref.id}); stopping. See the warnings above.`);
@@ -289,6 +306,14 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
     }
   });
   return updated;
+}
+
+/** A listed-bill reference from a stored ID ("119-hr-1"), for a forced read; null if malformed. */
+export function refFromId(id: string): ListedBill | null {
+  const m = /^(\d+)-([a-z]+)-(\d+)$/.exec(id);
+  if (!m || !(BILL_TYPES as readonly string[]).includes(m[2]!)) return null;
+  // updateDate is unused: a forced read ignores it.
+  return { id, congress: Number(m[1]), billType: m[2] as BillType, number: Number(m[3]), updateDate: "", updateDateIncludingText: null };
 }
 
 /** One page of a bill listing. */

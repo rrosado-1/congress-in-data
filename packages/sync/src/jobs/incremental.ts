@@ -12,11 +12,12 @@
  *    are retried, with a refresh of current members at most every 3 hours when a voter is unknown
  *    (see sessions.ts and jobs/votes.ts).
  *
- * Bills (Phase 2): every bill of the 119th Congress or later updated since the watermark, from
- * /bill?fromDateTime={watermark - 1h}&toDateTime={now}, then each changed bill's item, actions,
- * cosponsors and committees, within the run's 700 requests (see bills/incremental.ts); then votes
- * are linked to the bills whose actions cite them. Bills run after the votes, so a busy day of new
- * bills never holds up a roll call.
+ * Bills (Phase 2): bills that failed on earlier runs, then every bill of the 119th Congress (and
+ * the 120th from January 3, 2027) updated since the watermark, from
+ * /bill/{congress}?fromDateTime={watermark - 1h}&toDateTime={now}, then each changed bill's item,
+ * actions, cosponsors and committees, within the run's 700 requests and 15 minutes (see
+ * bills/incremental.ts); then votes are linked to the bills whose actions cite them. Bills run
+ * after the votes, so a busy day of new bills never holds up a roll call.
  */
 import { RunStoppedError } from "../budget.js";
 import { readIncrementalCursor, syncRecentBills } from "../bills/incremental.js";

@@ -22,7 +22,7 @@ import { HOURLY_TOTAL } from "../budget.js";
 import { log } from "../log.js";
 import type { JobContext } from "../jobs/context.js";
 import { createBillApi, type BillApi, type BillApiOptions } from "./api.js";
-import { briefBillStats, emptyBillStats, listPage, processBills, type BillStats } from "./ingest.js";
+import { briefBillStats, emptyBillStats, listPage, processBills, refFromId, type BillStats } from "./ingest.js";
 import { BILL_TYPES, parseBillList, type BillType, type ListedBill } from "./parse.js";
 import { storedCount } from "./store.js";
 
@@ -80,13 +80,6 @@ export interface BillBackfillOptions {
   apiOptions?: BillApiOptions;
 }
 
-function parseRef(id: string): ListedBill | null {
-  const m = /^(\d+)-([a-z]+)-(\d+)$/.exec(id);
-  if (!m || !(BILL_TYPES as readonly string[]).includes(m[2]!)) return null;
-  // updateDate is unused: a forced read ignores it.
-  return { id, congress: Number(m[1]), billType: m[2] as BillType, number: Number(m[3]), updateDate: "", updateDateIncludingText: null };
-}
-
 /**
  * Reads the Congress's bills from the cursor on. Returns the cursor (done once every type is read
  * and the failures retried); throws RunStoppedError on a clean stop, with the cursor already saved.
@@ -110,9 +103,12 @@ export async function backfillBills(ctx: JobContext, cursor: BillBackfillCursor,
         await ctx.guard.checkpoint();
         const page = parseBillList(await listPage(api, `/bill/${cursor.congress}/${type}`, { offset: cursor.offset }));
         cursor.listed[type] = page.count;
-        await processBills(ctx, api, page.bills, stats, { since });
-        const failedNow = stats.failed.filter((id) => !cursor.failed.includes(id));
-        cursor.failed = [...cursor.failed, ...failedNow].slice(0, MAX_FAILED);
+        // A bill that failed earlier in the pass and reads fine now (the sweep, or listed again) leaves the list.
+        const results = new Map<string, boolean>();
+        await processBills(ctx, api, page.bills, stats, { since, onResult: (id, ok) => results.set(id, ok) });
+        const kept = cursor.failed.filter((id) => results.get(id) !== true);
+        const failedNow = [...results].filter(([id, ok]) => !ok && !kept.includes(id)).map(([id]) => id);
+        cursor.failed = [...kept, ...failedNow].slice(0, MAX_FAILED);
         cursor.offset += page.bills.length + page.skipped;
         const finished = page.bills.length + page.skipped === 0 || cursor.offset >= page.count;
         if (!finished) {
@@ -141,7 +137,7 @@ export async function backfillBills(ctx: JobContext, cursor: BillBackfillCursor,
     // The pass is read; retry what failed, once.
     if (cursor.failed.length > 0) {
       await ctx.guard.checkpoint();
-      const retry = cursor.failed.map(parseRef).filter((r): r is ListedBill => r !== null);
+      const retry = cursor.failed.map(refFromId).filter((r): r is ListedBill => r !== null);
       const before = stats.failed.length;
       await processBills(ctx, api, retry, stats, { since, force: true });
       const stillFailing = stats.failed.slice(before);
