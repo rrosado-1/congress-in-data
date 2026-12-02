@@ -150,3 +150,15 @@ export async function insertReport(
   if (error?.hint === "unread_limit") return "full";
   return "error";
 }
+
+/**
+ * Whether the "Report a problem" form can take reports: the form needs the Turnstile site key (built
+ * into the page) and /api/report needs the Turnstile secret, the database URL and a secret key.
+ * Until all four are set the form says reports aren't open, and /data says so too.
+ */
+export function reportsOpen(env: Record<string, string | undefined> = process.env): boolean {
+  return ["NEXT_PUBLIC_TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"].every((k) => !!env[k]?.trim());
+}
+
+/** The project's public issue tracker, the other way to report a problem (issues are enabled; checked Dec 2, 2026). */
+export const ISSUES_URL = "https://github.com/rrosado-1/congress-in-data/issues";
