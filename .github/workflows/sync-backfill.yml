@@ -7,7 +7,7 @@ name: Sync (backfill)
 on:
   schedule:
     # Hourly, off the 30-minute sync's minutes. Does nothing unless a backfill stopped part way.
-    - cron: "23 * * * *"
+    - cron: "23 0-23 * * *"
   workflow_dispatch:
     inputs:
       request-budget:
