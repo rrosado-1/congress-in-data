@@ -214,6 +214,14 @@ A new session starts on January 3 (the 120th Congress in 2027, its second sessio
 - **Nightly cross-check** runs per session, so one session's error doesn't stop the others being checked. A session with nothing stored isn't asked for. If Congress.gov answers 404 for a session's listing, that counts as "not listed yet" only when it has never listed any of the session's votes (a new session). Otherwise nothing is written and the run fails, so a Congress.gov outage can't clear stored checks or publish votes held back because Congress.gov disagreed.
 - **Before the changeover**, run Actions > **Sync check** (around December 30): it also probes the next session's Senate menu and the Clerk's next-year roll 1, report only.
 
+### Activity feed
+
+The home page (`/`) reads `activity_feed`, a materialized view (`supabase/migrations/20261208000000_activity_feed.sql`) with one row per published roll call, one per bill at a stage from "Reported by committee" on (the stage it's at now, on the day it got there), and one count of new bills per chamber and day. Headlines are built in SQL from stored fields. Only each bill's current stage is stored, so a bill has one row that moves when the bill reaches its next stage. The page shows 7 Eastern days, newest first, filterable by chamber, and pages back by the last day shown (`/?until=2026-03-05&chamber=senate`); "Older" skips to the newest earlier day with anything in it.
+
+After any run whose cache tags show stored votes or bills changed, and after every nightly run, the sync calls `refresh_activity_feed()` (concurrent, except the first refresh of a view that was never filled) and then sends the `feed` tag. A failed refresh doesn't fail the run: the site keeps the previous feed, the log says so, and the run's `sync_runs.summary.activity_feed` is `{ "refreshed": false, "error": ... }`. Count them with `select count(*) from sync_runs where summary -> 'activity_feed' ->> 'refreshed' = 'false'`; refresh by hand with `select * from refresh_activity_feed()`. A Congress's feed is about 5,000 rows and 2 MB.
+
+Materialized views can't have row-level security, so the view itself leaves out unpublished votes and holds only public columns; visitors may select from it and nothing else. Supabase's database linter lists it as a materialized view exposed to the API, which is intended.
+
 ## Things to know
 
 - **Scheduled workflows pause after 60 days without repository activity** in a public repo. GitHub emails a warning first; any commit or re-enabling the workflow restarts them.

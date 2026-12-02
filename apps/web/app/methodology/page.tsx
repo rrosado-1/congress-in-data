@@ -89,6 +89,44 @@ export default function MethodologyPage() {
         <dt>Times</dt>
         <dd>All dates and times are Eastern.</dd>
       </dl>
+
+      <section className="sec" id="feed">
+        <h2>Activity feed</h2>
+        <dl className="defs">
+          <dt>What it shows</dt>
+          <dd>
+            The home page lists, day by day, every published roll call, each bill that reached a new stage, and how many bills
+            and resolutions each chamber introduced. Referrals to committee, new cosponsors and procedural steps aren&apos;t
+            listed, since Congress records dozens a day; a committee report is. Votes held back by the checks above aren&apos;t
+            listed either.
+          </dd>
+          <dt>Bills reaching a stage</dt>
+          <dd>
+            A bill appears on the day it reached the stage it&apos;s at now, from Reported by committee on. The site keeps each
+            bill&apos;s current stage, not every stage it passed through, so when a bill moves on, its entry moves to the new
+            stage and day: a bill that passed the House on Monday and the Senate on Thursday is listed once, on Thursday, as
+            having passed both chambers. The roll calls themselves stay listed on their own days.
+          </dd>
+          <dt>Headlines</dt>
+          <dd>
+            Each headline is put together by the site from the record: the chamber, whether the question passed (from the
+            result the chamber published), the kind of question and the measure&apos;s number, and the official yea and nay
+            totals. When the result doesn&apos;t say whether the question passed, the headline says the chamber voted on it.
+            Party tallies count independents with the party they caucus with, marked *.
+          </dd>
+          <dt>Days and chambers</dt>
+          <dd>
+            Days are Eastern. A roll call belongs to the day it was taken; a bill&apos;s step and its introduction to the day
+            Congress.gov gives. Steps that aren&apos;t one chamber&apos;s alone (passing both chambers, going to the President,
+            becoming law, a veto) show under both the House and the Senate.
+          </dd>
+          <dt>Updates</dt>
+          <dd>
+            The feed is rebuilt after each sync that stores new or changed votes or bills, about every 30 minutes, and once a
+            night. While the bill load of a new Congress is still running, bill steps and counts of new bills can be incomplete.
+          </dd>
+        </dl>
+      </section>
     </>
   );
 }

@@ -15,6 +15,7 @@ import { log } from "./log.js";
 import { revalidate, SYNC_STATUS_TAG } from "./revalidate.js";
 import { MAX_BILL_TAGS } from "./bills/ingest.js";
 import { recomputeBillStatuses } from "./bills/status-run.js";
+import { refreshFeedForRun } from "./feed.js";
 import { runOutcome } from "./outcome.js";
 import { finishRun, saveRunCursor, startRun, type JobName } from "./sync-runs.js";
 import { runBackfill } from "./jobs/backfill.js";
@@ -80,6 +81,7 @@ async function main(argv: string[]): Promise<number> {
         log("info", "status: done", { ...summary });
         if (changed.length > 0) {
           const tags = ["bills", ...changed.slice(0, MAX_BILL_TAGS).map((id) => `bill:${id}`)];
+          tags.push(...(await refreshFeedForRun(sql, { changedTags: tags })));
           await revalidate(tags, env.revalidateUrl, env.revalidateSecret);
         }
         return 0;
@@ -116,6 +118,11 @@ async function main(argv: string[]): Promise<number> {
     }
     const { status, stopReason, error } = runOutcome({ thrown, budgetRemaining: ctx.budget.remaining, fetchFailures: ctx.fetchFailures });
 
+    // The home page's feed, after any run that changed votes or bills (and every nightly run, which
+    // retries a refresh that failed). A failed refresh is logged and recorded, never the run's failure.
+    for (const tag of await refreshFeedForRun(sql, { changedTags: ctx.changedTags, force: job === "nightly", summary: ctx.summary })) {
+      ctx.changedTags.add(tag);
+    }
     if (guard.lastSizeBytes !== null) ctx.summary.database_size_bytes ??= guard.lastSizeBytes;
     await finishRun(sql, run, { status, requestsUsed: ctx.budget.requestsUsed, cursor, error, stopReason, summary: ctx.summary });
     const fields = { run: run.id, requestsUsed: ctx.budget.requestsUsed, ledgerRoundTrips: ctx.budget.ledgerRoundTrips, stopReason, error, summary: ctx.summary };
