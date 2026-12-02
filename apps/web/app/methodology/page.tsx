@@ -132,7 +132,9 @@ export default function MethodologyPage() {
             Each vote page lists who broke with their party on that roll call: anyone who voted yea or nay against the way most
             of their own party group voted, whatever the other party did. Present and not voting don&apos;t count. This mark
             is broader than the count above: on a bipartisan vote, or one where the other party had no side, a member can
-            break with their party on the vote page without it counting as a vote against the party in the statistics.
+            break with their party on the vote page without it counting as a vote against the party in the statistics. The
+            vote-page mark also shows on nomination votes, even while the nomination switch leaves them out of the
+            statistics.
           </dd>
           <dt id="missed-votes">Missed votes</dt>
           <dd>
@@ -146,7 +148,8 @@ export default function MethodologyPage() {
           <dd>
             The House record lists the Speaker only on the roll calls the Speaker votes in, and never as Not voting, so the
             record can&apos;t show a missed vote. The site gives the Speaker no missed-vote rate, only this note. The site
-            finds this from the record itself, not from a list of names, so it applies to whoever is Speaker.
+            finds this from the record itself, not from a list of names. A member who was Speaker for only part of a Congress
+            is listed as Not voting at other times, so they do get a missed-vote rate, over the roll calls that list them.
           </dd>
           <dt id="delegates">Delegates and the Resident Commissioner</dt>
           <dd>
