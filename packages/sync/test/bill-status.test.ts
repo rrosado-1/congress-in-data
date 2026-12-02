@@ -426,6 +426,48 @@ describe("deriveBillStatus, rules", () => {
     expect(deriveBillStatus({ billType: "s", actions })).toMatchObject({ stage: "passed_one_chamber", actionIndex: 1, unmapped: [] });
   });
 
+  it("merges records whose wording differs only by a Record citation or a colon after the LoC prefix", () => {
+    const actions: BillAction[] = [
+      { date: "2025-03-03", text: "Measure transmogrified by the Committee of Correspondence. (consideration: CR S1234-1240; text: CR S1235)", sourceSystem: SENATE },
+      { date: "2025-03-03", text: "Measure transmogrified by the Committee of Correspondence.", code: "99999", sourceSystem: LOC },
+      { date: "2025-03-04", text: "Measure retransmogrified. (CR S1300)", sourceSystem: SENATE },
+      { date: "2025-03-04", text: "Passed/agreed to in Senate Measure retransmogrified.", code: "99998", sourceSystem: LOC },
+    ];
+    // The second step's LoC prefix places it; the Senate record's wording alone would not.
+    expect(deriveBillStatus({ billType: "s", actions })).toMatchObject({
+      stage: "passed_one_chamber",
+      actionIndex: 3,
+      unmapped: ["Measure transmogrified by the Committee of Correspondence."],
+    });
+  });
+
+  it("reads a failed suspension whose motion names no object and whose LoC copy has no colon", () => {
+    const text = "On motion to suspend the rules and pass Failed by the Yeas and Nays: (2/3 required): 212 - 206 (Roll no. 293).";
+    expect(derive("hjres", H_REFERRED, text)).toMatchObject({ stage: "failed", detail: "PROV_KILL:SUSPENSIONFAILED", unmapped: [] });
+    const loc = act("Failed of passage/not agreed to in House On motion to suspend the rules and pass Failed by the Yeas and Nays: (2/3 required): 212 - 206 (Roll no. 293)", { code: "9000", sourceSystem: LOC });
+    expect(derive("hr", H_REFERRED, loc)).toMatchObject({ stage: "failed", detail: "PROV_KILL:SUSPENSIONFAILED", unmapped: [] });
+  });
+
+  it("places a step by any of its records' wording when the LoC copy's isn't recognized", () => {
+    const actions: BillAction[] = [
+      { date: "2025-01-03", text: "Introduced in House", code: "1000", sourceSystem: LOC },
+      { date: "2025-03-03", text: "On passage Passed by recorded vote: 220 - 211 (Roll no. 123).", sourceSystem: HOUSE_FLOOR, recordedVotes: [houseRoll(123)] },
+      { date: "2025-03-03", text: "House transmogrified the measure (Roll no. 123).", code: "99999", sourceSystem: LOC, recordedVotes: [houseRoll(123)] },
+    ];
+    expect(deriveBillStatus({ billType: "hr", actions })).toMatchObject({ stage: "passed_one_chamber", detail: "PASS_OVER:HOUSE", actionIndex: 2, unmapped: [] });
+  });
+
+  it("treats a resolution submitted in either chamber as introduced, by code or wording", () => {
+    for (const [type, action] of [
+      ["hres", { date: ON, text: "Submitted in House", code: "1025", sourceSystem: LOC }],
+      ["hres", { date: ON, text: "Transmogrified in House", code: "1025", sourceSystem: LOC }],
+      ["sres", { date: ON, text: "Submitted in the Senate." }],
+      ["hr", { date: ON, text: "Introduced in House", code: "Intro-H", sourceSystem: LOC }],
+    ] as const) {
+      expect(deriveBillStatus({ billType: type, actions: [action] }), action.text).toMatchObject({ stage: "introduced", unmapped: [] });
+    }
+  });
+
   it("keeps two records from one source system as two steps", () => {
     const actions: BillAction[] = [
       { date: "2025-03-03", text: "Measure transmogrified.", sourceSystem: HOUSE_FLOOR },
@@ -474,5 +516,16 @@ describe("actionsFromCongressGov", () => {
       { date: "2025-01-03", text: "Introduced in House", code: "1000", sourceSystem: LOC, recordedVotes: [] },
       { date: "2025-03-03", text: "On passage Passed by recorded vote: 220 - 211 (Roll no. 123).", code: "H37100", sourceSystem: HOUSE_FLOOR, recordedVotes: [houseRoll(123)] },
     ]);
+  });
+
+  it("fills in a source system's code from its name, as Congress.gov leaves it out for the Senate", () => {
+    const actions = actionsFromCongressGov([
+      { actionDate: "2025-01-20", text: "Passed Senate without amendment by Voice Vote. (consideration: CR S100)", sourceSystem: { name: "Senate" } },
+      { actionDate: "2025-01-20", text: "Passed/agreed to in Senate: Passed Senate without amendment by Voice Vote.", actionCode: "17000", sourceSystem: { code: 9, name: "Library of Congress" } },
+      { actionDate: "2025-01-06", text: "Introduced in Senate", sourceSystem: { name: "Someplace new" } },
+    ]);
+    expect(actions.map((a) => a.sourceSystem)).toEqual([null, LOC, SENATE]);
+    // With the code in, the two records are one step and the LoC copy is cited.
+    expect(deriveBillStatus({ billType: "s", actions })).toMatchObject({ stage: "passed_one_chamber", actionIndex: 1, unmapped: [] });
   });
 });

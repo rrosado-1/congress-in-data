@@ -22,6 +22,7 @@
  * - A non-empty laws list always yields "Became law", whatever the actions say.
  */
 import { voteId } from "../normalize.js";
+import { sourceSystemCode } from "./parse.js";
 
 /**
  * The site's bill stages, in the order a bill usually moves through them.
@@ -140,11 +141,17 @@ const LOC_FLOOR_CODES: Record<string, { chamber: ChamberLetter; passed: boolean 
   "17000": { chamber: "s", passed: true }, // Passed/agreed to in Senate
   "18000": { chamber: "s", passed: false }, // Failed of passage/not agreed to in Senate
 };
-const LOC_INTRODUCED_CODES = new Set(["1000", "10000"]); // Introduced in House, Introduced in Senate
+// 1000 and 10000 are Introduced in House and Senate. Intro-H and 1025 ("Submitted in House", for
+// simple and concurrent resolutions) were seen in real 119th Congress responses; the Senate's
+// counterparts to those two weren't, so Senate submissions are placed by their wording alone.
+const LOC_INTRODUCED_CODES = new Set(["1000", "10000", "Intro-H", "1025"]);
 const LOC_LAW_CODE = "36000"; // Became Public Law
 
-// Library of Congress copies a floor step's text behind a prefix naming chamber and result.
-const LOC_RESULT_PREFIX = /^(Passed\/agreed to in|Failed of passage\/not agreed to in) (House|Senate):\s*/i;
+// Library of Congress copies a floor step's text behind a prefix naming chamber and result. The
+// colon is sometimes missing ("Failed of passage/not agreed to in House On motion to ...").
+const LOC_RESULT_PREFIX = /^(Passed\/agreed to in|Failed of passage\/not agreed to in) (House|Senate):?\s*/i;
+// Record citations that only one source system appends: "(text: CR H277-278)", "(CR S240)".
+const CITATION_SUFFIX = /\s*\((?:text|consideration|CR)\b[^()]*\)\.?\s*$/i;
 const RESOLVING_PREFIX = /^Resolving differences\s*--\s*(?:House|Senate) actions:\s*/i;
 
 // ---------------------------------------------------------------------------
@@ -155,7 +162,7 @@ const HOUSE_MOTIONS = [
   "On passage",
   "Passed House",
   "Two-thirds of the Members present having voted in the affirmative the bill is passed,?",
-  "On motion to suspend the rules and pass the (?:bill|joint resolution|resolution)",
+  "On motion to suspend the rules and pass(?: the (?:bill|joint resolution|resolution))?", // the object is sometimes left out
   "On agreeing to the (?:resolution|joint resolution|concurrent resolution|conference report)",
   "On motion to suspend the rules and agree to the (?:resolution|joint resolution|concurrent resolution|conference report|Senate amendments?(?: to the House amendments?)*)",
   "House Agreed to Senate Amendments?",
@@ -210,7 +217,7 @@ const REPORTED = [
   /Committee on .*\bdischarged\b/i,
 ];
 const REFERRED = /\breferred to\b/i;
-const INTRODUCED = /^Introduced in (?:the )?(?:House|Senate)\b/i;
+const INTRODUCED = /^(?:Introduced|Submitted) in (?:the )?(?:House|Senate)\b/i; // simple and concurrent resolutions are "submitted"
 const CLEARED = /^Cleared for White House/i;
 const PRESENTED = /^Presented to President/i;
 // Anchored: "Signed by President pro tempore" is the enrolled-bill signature, not the President's.
@@ -395,7 +402,12 @@ function stripPrefixes(text: string): string {
 }
 
 function canonical(text: string): string {
-  return stripPrefixes(text).toLowerCase().replace(/\.$/, "");
+  let out = stripPrefixes(text);
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(CITATION_SUFFIX, "");
+  }
+  return out.toLowerCase().replace(/\.$/, "");
 }
 
 function chamberLetter(chamber: string): ChamberLetter | null {
@@ -526,10 +538,8 @@ function parseEnBloc(text: string, input: BillStatusInput, origin: ChamberLetter
   return "other";
 }
 
-/** What one step means, or null if no pattern places it. */
-function classify(step: Step, input: BillStatusInput, origin: ChamberLetter): Event | null {
-  const text = stripPrefixes(step.text);
-
+/** What one action's wording means: an event, null if no stage pattern matches, or "unknown". */
+function classifyText(text: string, input: BillStatusInput, origin: ChamberLetter): Event | "unknown" | null {
   if (/^(?:H|S)\.\s?Amdt\.\s?\d+/i.test(text)) return { kind: "procedural" };
 
   const vote = parseHouseVote(text, origin) ?? parseSenateVote(text, origin);
@@ -550,7 +560,7 @@ function classify(step: Step, input: BillStatusInput, origin: ChamberLetter): Ev
   }
 
   const enBloc = parseEnBloc(text, input, origin);
-  if (enBloc === "unknown") return null;
+  if (enBloc === "unknown") return "unknown";
   if (enBloc === "other") return { kind: "procedural" };
   if (enBloc) return enBloc;
 
@@ -570,23 +580,41 @@ function classify(step: Step, input: BillStatusInput, origin: ChamberLetter): Ev
   if (LAW.test(text)) return { kind: "law" };
   if (REFERRED.test(text)) return { kind: "referred" };
   if (INTRODUCED.test(text)) return { kind: "introduced" };
+  return null;
+}
+
+/**
+ * What one step means, or null if nothing places it. Each record's wording is tried (the primary
+ * first, since source systems word some steps differently), then Library of Congress codes, then
+ * the procedural list.
+ */
+function classify(step: Step, actions: readonly BillAction[], input: BillStatusInput, origin: ChamberLetter): Event | null {
+  const texts = [...new Set([step.primary, ...step.members].map((m) => stripPrefixes(actions[m]!.text)))];
+  let unknown = false;
+  for (const text of texts) {
+    const event = classifyText(text, input, origin);
+    if (event === "unknown") unknown = true;
+    else if (event) return event;
+  }
 
   // Library of Congress codes for steps whose wording no pattern knows.
   if (step.locCode === LOC_LAW_CODE) return { kind: "law" };
   if (step.locCode && LOC_INTRODUCED_CODES.has(step.locCode)) return { kind: "introduced" };
   if (step.loc) {
+    const all = texts.join(" ");
     return {
       kind: "vote",
       chamber: step.loc.chamber,
       voteType: step.loc.chamber === origin ? "vote" : "vote2",
       passed: step.loc.passed,
-      amended: /\bamended\b|with an amendment|with amendments/i.test(text),
-      suspension: /suspend the rules/i.test(text),
+      amended: /\bamended\b|with an amendment|with amendments/i.test(all),
+      suspension: /suspend the rules/i.test(all),
       roll: null,
     };
   }
 
-  if (PROCEDURAL.some((re) => re.test(text))) return { kind: "procedural" };
+  if (unknown) return null;
+  if (texts.some((text) => PROCEDURAL.some((re) => re.test(text)))) return { kind: "procedural" };
   return null;
 }
 
@@ -634,7 +662,7 @@ export function deriveBillStatus(input: BillStatusInput): BillStatus {
   for (const step of steps) {
     const index = step.primary;
     const date = actions[index]!.date;
-    const event = classify(step, input, origin);
+    const event = classify(step, actions, input, origin);
     if (!event) {
       unmapped.push(step.text);
       continue;
@@ -706,8 +734,18 @@ export interface CongressGovAction {
   text: string;
   actionCode?: string | null;
   type?: string | null;
-  sourceSystem?: { code: number; name?: string } | null;
+  /** Senate actions come as { name: "Senate" } with no code. */
+  sourceSystem?: { code?: number | null; name?: string | null } | null;
   recordedVotes?: ReadonlyArray<{ chamber: string; congress: number; sessionNumber: number; rollNumber: number }> | null;
+}
+
+/** The source system with its code filled in from the name where Congress.gov leaves it out. */
+function sourceSystemOf(system: CongressGovAction["sourceSystem"]): BillAction["sourceSystem"] {
+  if (!system) return null;
+  const name = system.name?.trim() || null;
+  const code = typeof system.code === "number" ? system.code : sourceSystemCode(name);
+  if (code === null) return null;
+  return name ? { code, name } : { code };
 }
 
 /** Converts Congress.gov's actions (newest first, as the API returns them) to oldest-first BillActions. */
@@ -718,7 +756,7 @@ export function actionsFromCongressGov(items: readonly CongressGovAction[]): Bil
         date: item.actionDate,
         text: item.text,
         code: item.actionCode ?? null,
-        sourceSystem: item.sourceSystem ?? null,
+        sourceSystem: sourceSystemOf(item.sourceSystem),
         recordedVotes: (item.recordedVotes ?? []).map((v) => ({
           chamber: v.chamber,
           congress: v.congress,

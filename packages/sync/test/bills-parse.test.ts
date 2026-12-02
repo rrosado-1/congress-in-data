@@ -21,6 +21,7 @@ import {
   type ParsedAction,
 } from "../src/bills/parse.js";
 import { needsFetch } from "../src/bills/ingest.js";
+import { actionsFromCongressGov, type CongressGovAction } from "../src/bills/status.js";
 import { pgTextArray } from "../src/bills/store.js";
 import { REAL_BILLS, billFixture, fromPgTextArray } from "./fake-bills.js";
 
@@ -216,7 +217,6 @@ describe("rebuilding PR 6's input from stored rows", () => {
       const raw = (real(`bill-119-${type}-${number}-actions`) as { actions: CongressGovAction[] }).actions;
       const rows = rowsOf({ actions: raw });
       const expected = actionsFromCongressGov(raw)
-        .map((a) => (a.sourceSystem && a.sourceSystem.code === undefined ? { ...a, sourceSystem: { code: sourceSystemCode(a.sourceSystem.name ?? null)!, name: a.sourceSystem.name } } : a))
         .filter((a, i, all) => i === 0 || JSON.stringify(a) !== JSON.stringify(all[i - 1]));
       // Read back in any order: seq decides.
       expect(statusActionsFromRows([...rows].reverse()), `${type} ${number}`).toEqual(expected);
@@ -358,27 +358,3 @@ describe("needsFetch", () => {
     expect(needsFetch(listed("2025-07-02T08:00:00Z", null), stored, null)).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------------------------
-// PR 6's adapter, copied from packages/sync/src/bills/status.ts (local/pr6-status, c46e815), so
-// this test holds the stored rows to it before both land. Replace with an import once PR 6 merges.
-interface CongressGovAction {
-  actionDate: string;
-  text: string;
-  actionCode?: string | null;
-  type?: string | null;
-  sourceSystem?: { code?: number; name?: string } | null;
-  recordedVotes?: ReadonlyArray<{ chamber: string; congress: number; sessionNumber: number; rollNumber: number }> | null;
-}
-
-function actionsFromCongressGov(items: readonly CongressGovAction[]) {
-  return items
-    .map((item) => ({
-      date: item.actionDate,
-      text: item.text,
-      code: item.actionCode ?? null,
-      sourceSystem: item.sourceSystem ?? null,
-      recordedVotes: (item.recordedVotes ?? []).map((v) => ({ chamber: v.chamber, congress: v.congress, session: v.sessionNumber, rollNumber: v.rollNumber })),
-    }))
-    .reverse();
-}
