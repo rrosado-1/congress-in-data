@@ -51,12 +51,12 @@ describe("Throttle", () => {
 });
 
 describe("RequestBudget", () => {
-  it("throws once spent", () => {
+  it("throws once spent", async () => {
     const budget = new RequestBudget(2);
-    budget.take();
-    budget.take();
+    await budget.take();
+    await budget.take();
     expect(budget.remaining).toBe(0);
-    expect(() => budget.take()).toThrow(BudgetExhaustedError);
+    await expect(budget.take()).rejects.toThrow(BudgetExhaustedError);
   });
 });
 
@@ -84,6 +84,16 @@ describe("Congress.gov client", () => {
     const sent = fetchImpl.mock.calls[0]![0] as Request;
     expect(new URL(sent.url).pathname).toBe("/v3/congress/current");
     expect(sent.headers.get("x-api-key")).toBe("KEY");
+  });
+
+  it("stops at once when the budget is spent, without retrying", async () => {
+    const budget = new RequestBudget(0);
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+    const sleep = vi.fn(noSleep);
+    const client = createCongressGovClient({ apiKey: "KEY", budget, retry: { fetchImpl, sleep } });
+    await expect(client.GET("/congress/current")).rejects.toThrow(BudgetExhaustedError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it("types path parameters from the generated schema", async () => {

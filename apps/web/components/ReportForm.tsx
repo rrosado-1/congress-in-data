@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { REPORT_TURNSTILE_ACTION } from "@/lib/report-action";
 
 declare global {
   interface Window {
@@ -47,7 +48,7 @@ export function ReportForm() {
         if (cancelled || !widget.current || !window.turnstile) return;
         widgetId.current = window.turnstile.render(widget.current, {
           sitekey: SITE_KEY,
-          action: "report",
+          action: REPORT_TURNSTILE_ACTION,
           callback: (t: string) => setToken(t),
           "expired-callback": () => setToken(""),
           "error-callback": () => setToken(""),

@@ -7,7 +7,7 @@
  * Every request:
  * - sends format=json (the API now defaults to XML),
  * - sends the key in the X-Api-Key header, so it never appears in logged URLs,
- * - counts against a RequestBudget (5,000/hour per key),
+ * - counts against a RequestBudget (per-run ceiling and the shared hourly ledger; 5,000/hour per key),
  * - retries 429 and 5xx with exponential backoff.
  */
 import createClient from "openapi-fetch";
@@ -29,8 +29,8 @@ export interface CongressGovClientOptions {
 
 export function createCongressGovClient({ apiKey, budget, baseUrl = CONGRESS_GOV_BASE_URL, retry }: CongressGovClientOptions) {
   const baseFetch = retry?.fetchImpl ?? fetch;
-  const countedFetch: typeof fetch = (input, init) => {
-    budget.take();
+  const countedFetch: typeof fetch = async (input, init) => {
+    await budget.take();
     return baseFetch(input, init);
   };
 

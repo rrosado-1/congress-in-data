@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clientHash, clientIp, insertReport, parseReport, turnstileAccepted, verifyTurnstile } from "../lib/report";
+import {
+  clientHash,
+  clientIp,
+  expectedHostnames,
+  insertReport,
+  isTurnstileTestSecret,
+  parseReport,
+  turnstileAccepted,
+  verifyTurnstile,
+} from "../lib/report";
 
 const good = { page_path: "/votes/h-119-1-17", message: "Roll 17 shows the wrong title", contact: "", token: "XXXX.DUMMY.TOKEN.XXXX" };
 
@@ -40,12 +49,44 @@ describe("Turnstile", () => {
     }) as unknown as typeof fetch;
     const result = await verifyTurnstile("tok", "secret", "203.0.113.9", fake);
     expect(sent).toMatchObject({ secret: "secret", response: "tok", remoteip: "203.0.113.9" });
-    expect(turnstileAccepted(result)).toBe(true);
+    expect(result).toMatchObject({ success: true, hostname: "example.com" });
   });
-  it("refuses a failed check or another widget's token", () => {
-    expect(turnstileAccepted({ success: false, "error-codes": ["invalid-input-response"] })).toBe(false);
-    expect(turnstileAccepted({ success: true, action: "login" })).toBe(false);
-    expect(turnstileAccepted({ success: true, action: "report" })).toBe(true);
+
+  const ours = { action: "report", hostnames: ["congress-in-data.vercel.app"] };
+
+  it("accepts a passed check for our action on our hostname", () => {
+    expect(turnstileAccepted({ success: true, action: "report", hostname: "congress-in-data.vercel.app" }, ours)).toBe(true);
+    expect(turnstileAccepted({ success: true, action: "report", hostname: "Congress-In-Data.vercel.app" }, ours)).toBe(true);
+  });
+  it("refuses a failed check", () => {
+    expect(turnstileAccepted({ success: false, "error-codes": ["invalid-input-response"] }, ours)).toBe(false);
+  });
+  it("refuses another action, or none, with a real secret", () => {
+    expect(turnstileAccepted({ success: true, action: "login", hostname: "congress-in-data.vercel.app" }, ours)).toBe(false);
+    expect(turnstileAccepted({ success: true, action: "", hostname: "congress-in-data.vercel.app" }, ours)).toBe(false);
+    expect(turnstileAccepted({ success: true, hostname: "congress-in-data.vercel.app" }, ours)).toBe(false);
+  });
+  it("refuses another hostname, or none, with a real secret", () => {
+    expect(turnstileAccepted({ success: true, action: "report", hostname: "evil.example" }, ours)).toBe(false);
+    expect(turnstileAccepted({ success: true, action: "report", hostname: "" }, ours)).toBe(false);
+    expect(turnstileAccepted({ success: true, action: "report" }, ours)).toBe(false);
+  });
+  it("allows the test secrets' placeholder answer, but still not another action", () => {
+    const test = { ...ours, testSecret: true };
+    expect(turnstileAccepted({ success: true, action: "", hostname: "example.com" }, test)).toBe(true);
+    expect(turnstileAccepted({ success: true, hostname: "example.com" }, test)).toBe(true);
+    expect(turnstileAccepted({ success: true, action: "login", hostname: "example.com" }, test)).toBe(false);
+    expect(turnstileAccepted({ success: false }, test)).toBe(false);
+  });
+  it("knows Cloudflare's test secrets", () => {
+    expect(isTurnstileTestSecret("1x0000000000000000000000000000000AA")).toBe(true);
+    expect(isTurnstileTestSecret("2x0000000000000000000000000000000AA")).toBe(true);
+    expect(isTurnstileTestSecret("0x4AAAAAAAreal-secret")).toBe(false);
+  });
+  it("expects the configured hostnames, or else the request's own host", () => {
+    expect(expectedHostnames("https://congress-in-data.vercel.app/api/report")).toEqual(["congress-in-data.vercel.app"]);
+    expect(expectedHostnames("http://localhost:3000/api/report", "")).toEqual(["localhost"]);
+    expect(expectedHostnames("https://x.vercel.app/api/report", " Example.org , www.example.org ")).toEqual(["example.org", "www.example.org"]);
   });
 });
 

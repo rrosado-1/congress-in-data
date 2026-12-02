@@ -1,4 +1,14 @@
-import { clientHash, clientIp, insertReport, parseReport, turnstileAccepted, verifyTurnstile } from "@/lib/report";
+import {
+  clientHash,
+  clientIp,
+  expectedHostnames,
+  insertReport,
+  isTurnstileTestSecret,
+  parseReport,
+  turnstileAccepted,
+  verifyTurnstile,
+} from "@/lib/report";
+import { REPORT_TURNSTILE_ACTION } from "@/lib/report-action";
 
 /**
  * POST /api/report: the "Report a problem" form.
@@ -8,6 +18,8 @@ import { clientHash, clientIp, insertReport, parseReport, turnstileAccepted, ver
  *   TURNSTILE_SECRET_KEY  the Turnstile widget's secret key
  *   SUPABASE_SECRET_KEY   a Supabase secret key (sb_secret_...)
  * and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_TURNSTILE_SITE_KEY for the form itself.
+ * Optional: TURNSTILE_EXPECTED_HOSTNAME, comma-separated hostnames the token must come from
+ * (default: the host the report was posted to).
  */
 const MAX_BODY_BYTES = 16_384;
 
@@ -41,7 +53,12 @@ export async function POST(request: Request) {
   } catch {
     return reply(502, "The bot check couldn't be reached. Try again in a minute.");
   }
-  if (!turnstileAccepted(check)) return reply(403, "The bot check didn't pass. Reload the page and try again.");
+  const expected = {
+    action: REPORT_TURNSTILE_ACTION,
+    hostnames: expectedHostnames(request.url, process.env.TURNSTILE_EXPECTED_HOSTNAME),
+    testSecret: isTurnstileTestSecret(turnstileSecret),
+  };
+  if (!turnstileAccepted(check, expected)) return reply(403, "The bot check didn't pass. Reload the page and try again.");
 
   const { token: _token, ...fields } = parsed.value;
   let outcome;

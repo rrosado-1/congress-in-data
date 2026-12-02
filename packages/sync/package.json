@@ -10,6 +10,7 @@
     "incremental": "tsx src/cli.ts incremental",
     "nightly": "tsx src/cli.ts nightly",
     "backfill": "tsx src/cli.ts backfill",
+    "maintenance": "tsx src/cli.ts maintenance",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

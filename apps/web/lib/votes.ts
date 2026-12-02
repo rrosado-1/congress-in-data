@@ -1,4 +1,4 @@
-import { getSupabase } from "./supabase";
+import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
 import { sortGroups, type PartyTally, type Position } from "./vote-math";
 
 export const PAGE_SIZE = 50;
@@ -145,9 +145,12 @@ export async function getMember(bioguide: string): Promise<{ member: MemberSumma
   return { member: m, votes };
 }
 
-/** When the last sync finished, for the freshness stamp. */
+/**
+ * When the last sync finished, for the freshness stamp. Cached under its own tag, which the sync
+ * revalidates after every run, so the stamp moves even when no votes changed.
+ */
 export async function lastSynced(): Promise<string | null> {
-  const db = getSupabase(["votes"]);
+  const db = getSupabase([SYNC_STATUS_TAG]);
   if (!db) return null;
   const { data } = await db
     .from("sync_runs")

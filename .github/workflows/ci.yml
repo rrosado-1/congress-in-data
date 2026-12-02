@@ -44,11 +44,28 @@ jobs:
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v5
-      - name: Create Supabase's API roles
-        run: psql -v ON_ERROR_STOP=1 -c "create role anon nologin; create role authenticated nologin;"
+      - name: Create Supabase's API roles, with Supabase's default privileges
+        # Supabase grants anon and authenticated everything on new objects in public by default,
+        # so the privilege checks below only mean something if CI does the same.
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          grant usage on schema public to anon, authenticated;
+          alter default privileges in schema public grant all on tables to anon, authenticated;
+          alter default privileges in schema public grant all on functions to anon, authenticated;
+          alter default privileges in schema public grant all on sequences to anon, authenticated;
+          SQL
       - name: Apply migrations in order
         run: |
           for f in supabase/migrations/*.sql; do
             echo "applying $f"
             psql -v ON_ERROR_STOP=1 -q -f "$f"
           done
+      - name: Reports lockdown, request ledger and size helpers hold
+        run: |
+          for f in supabase/tests/*.sql; do
+            echo "running $f"
+            psql -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+          supabase/tests/api_requests_concurrency.sh

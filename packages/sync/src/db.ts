@@ -7,6 +7,7 @@
 import postgres from "postgres";
 
 export type Sql = postgres.Sql;
+export type ReservedSql = postgres.ReservedSql;
 
 export function connect(databaseUrl: string): Sql {
   return postgres(databaseUrl, {

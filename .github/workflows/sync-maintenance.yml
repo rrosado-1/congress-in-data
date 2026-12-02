@@ -1,0 +1,22 @@
+name: Sync maintenance
+
+# Run by hand: once after Phase 2's PR 3 merges, then whenever dead space builds up.
+# Rewrites raw_payloads (VACUUM FULL) and rebuilds member_votes' indexes (REINDEX CONCURRENTLY) to give dead
+# space back toward the free plan's 500 MB, marks runs left 'running' by killed jobs as failed,
+# and logs the database size before and after. Uses no Congress.gov requests.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sync-maintenance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  maintenance:
+    uses: ./.github/workflows/_sync.yml
+    with:
+      command: maintenance
+    secrets: inherit

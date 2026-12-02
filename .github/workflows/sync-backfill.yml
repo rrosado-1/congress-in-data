@@ -1,24 +1,70 @@
 name: Sync (backfill)
 
-# Run by hand. Each run spends at most the request budget, saves its place in sync_runs,
-# and the next run resumes from there.
+# Run by hand, or resumed by the hourly schedule. Each run stops cleanly on its request budget,
+# its 330-minute time limit or the database size limit, records why in sync_runs, and the next
+# run picks up from there. Congress.gov requests come from the backfill's 3,500-an-hour share of
+# the shared ledger, so a backfill never crowds out the 30-minute sync.
 on:
+  schedule:
+    # Hourly, off the 30-minute sync's minutes. Does nothing unless a backfill stopped part way.
+    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       request-budget:
-        description: Congress.gov requests to spend this run (key allows 5,000/hour)
+        description: Most Congress.gov requests this run may spend (empty for the default, 21,000; the hourly share is 3,500 either way)
         required: false
-        default: "4500"
-
-concurrency:
-  group: sync
-  cancel-in-progress: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  sync:
+  # Cheap check before installing anything: a scheduled run only goes ahead when the latest
+  # backfill stopped part way on its budget, the hourly quota or its time limit (or on the size
+  # limit, once the database is back under it). See backfill_pending() in supabase/migrations.
+  pending:
+    # Scheduled resumes are off until SYNC_ENABLED is set, like the other schedules.
+    if: github.event_name == 'workflow_dispatch' || vars.SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB || '430' }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::notice::SUPABASE_DB_URL is not set; nothing to resume."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Same rule as positiveLimit() in packages/sync/src/guard.ts: a plain positive number, else 430.
+          read -r SIZE_LIMIT_MB <<< "$SIZE_LIMIT_MB" || true  # trims surrounding whitespace
+          if ! [[ "$SIZE_LIMIT_MB" =~ ^[0-9]+(\.[0-9]+)?$ ]] || ! awk -v v="$SIZE_LIMIT_MB" 'BEGIN { exit !(v > 0) }'; then
+            SIZE_LIMIT_MB=430
+          fi
+          if ! pending=$(echo "select backfill_pending((:'size_mb'::numeric * 1048576)::bigint);" \
+              | psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -v size_mb="$SIZE_LIMIT_MB" -qtAX); then
+            echo "::warning::Couldn't ask the database whether a backfill is pending; not resuming this hour."
+            pending=f
+          fi
+          echo "backfill pending: $pending"
+          if [ "$pending" = "t" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+
+  backfill:
+    needs: pending
+    if: needs.pending.outputs.run == 'true'
+    # Its own lane: a six-hour backfill no longer queues the 30-minute sync (group "sync").
+    concurrency:
+      group: sync-backfill
+      cancel-in-progress: false
     uses: ./.github/workflows/_sync.yml
     with:
       command: backfill

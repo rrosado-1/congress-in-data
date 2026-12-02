@@ -3,11 +3,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 /** How long a cached read may be served before it's refetched, when no sync revalidates it sooner. */
 export const REVALIDATE_SECONDS = 3600;
 
+/** Cache tag for sync_runs reads (the "Updated" stamps); the sync revalidates it after every run. */
+export const SYNC_STATUS_TAG = "sync-status";
+
 /**
  * Read-only Supabase client for server components.
  * Uses the publishable key (or the legacy anon key); row-level security allows select on
  * published data only. Reads are cached by Next.js under the given tags, which the sync job
- * revalidates after each run ("votes", "vote:h-119-1-17", "members").
+ * revalidates after each run ("votes", "vote:h-119-1-17", "members", "sync-status").
  * Returns null until the Supabase env vars are set, so pages can render placeholders.
  */
 export function getSupabase(tags: string[] = []): SupabaseClient | null {

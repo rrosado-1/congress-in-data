@@ -60,6 +60,38 @@ describe("POST /api/report", () => {
     expect((await send(report)).status).toBe(503);
   });
 
+  describe("with a real Turnstile secret", () => {
+    beforeEach(() => vi.stubEnv("TURNSTILE_SECRET_KEY", "0x4AAAAAAA-not-a-test-secret"));
+
+    it("stores a report whose token is for our action on our host", async () => {
+      turnstile = { success: true, action: "report", hostname: "site" };
+      expect((await send(report)).status).toBe(200);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("refuses a token solved on another hostname", async () => {
+      turnstile = { success: true, action: "report", hostname: "evil.example" };
+      expect((await send(report)).status).toBe(403);
+      expect(calls).toHaveLength(1);
+    });
+
+    it("refuses a token for another action, or with no action", async () => {
+      turnstile = { success: true, action: "login", hostname: "site" };
+      expect((await send(report)).status).toBe(403);
+      turnstile = { success: true, hostname: "site" };
+      expect((await send(report)).status).toBe(403);
+      expect(calls.filter((c) => c.url.includes("supabase"))).toHaveLength(0);
+    });
+
+    it("checks against TURNSTILE_EXPECTED_HOSTNAME when it's set", async () => {
+      vi.stubEnv("TURNSTILE_EXPECTED_HOSTNAME", "congress-in-data.org, www.congress-in-data.org");
+      turnstile = { success: true, action: "report", hostname: "site" };
+      expect((await send(report)).status).toBe(403);
+      turnstile = { success: true, action: "report", hostname: "www.congress-in-data.org" };
+      expect((await send(report)).status).toBe(200);
+    });
+  });
+
   it("refuses everything until the keys are set", async () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
     expect((await send(report)).status).toBe(503);
