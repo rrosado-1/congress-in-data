@@ -237,6 +237,8 @@ export interface MemberListRow {
   bioguide_id: string;
   chamber: Chamber;
   name: string;
+  /** What a name search looks in: full, first and last name, folded (foldName). */
+  searchText: string;
   /** For sorting: last name, then first. */
   sortName: string;
   state: string;
@@ -256,6 +258,22 @@ export function foldName(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Whether a member's statistics for a Congress belong on the site: some term of theirs on record
+ * overlaps the Congress (in either chamber), or nothing on record covers them yet (no member row,
+ * a stub, members.is_stub, or no terms at all), since congress-legislators can lag behind the roll
+ * calls. False for a member whose terms on record all lie outside the Congress, such as a former
+ * member a roll call still lists after they left (the House listed one who resigned in November
+ * 2024 as Not Voting on the 119th Congress's opening quorum call).
+ */
+export function statsBelongTo(
+  member: { is_stub?: boolean | null; terms?: readonly Pick<MemberTerm, "start_date" | "end_date">[] | null } | null | undefined,
+  congress: number,
+): boolean {
+  if (!member || member.is_stub || !member.terms || member.terms.length === 0) return true;
+  return member.terms.some((t) => termInCongress(t, congress));
+}
+
 /** The day a member's party is read on for a Congress: today, or the Congress's last day once it's over. */
 export function affiliationDay(congress: number, today: string): string {
   const { end } = congressSpan(congress);
@@ -264,8 +282,10 @@ export function affiliationDay(congress: number, today: string): string {
 
 /**
  * One row per member and chamber who served in the Congress: everyone with a term in that
- * chamber overlapping it, plus anyone the statistics list without such a term (so nobody with
- * votes on record is left out; their member record still names them).
+ * chamber overlapping it, plus anyone the statistics list without such a term whose statistics
+ * belong to the Congress (statsBelongTo): a member with a term in the other chamber, or one the
+ * records haven't caught up with yet. A former member whose terms all ended before the Congress
+ * is left out even if a roll call lists them.
  */
 export function buildMemberRows(input: {
   congress: number;
@@ -282,14 +302,15 @@ export function buildMemberRows(input: {
   const keys = new Set<string>();
   for (const m of input.members) for (const t of m.terms) if (termInCongress(t, congress)) keys.add(key(m.bioguide_id, t.chamber));
   const unity = new Map<string, UnityRow[]>();
+  const belongs = (id: string) => statsBelongTo(members.get(id), congress);
   for (const u of input.unity) {
-    if (u.congress !== congress) continue;
+    if (u.congress !== congress || !belongs(u.bioguide_id)) continue;
     unity.set(key(u.bioguide_id, u.chamber), [...(unity.get(key(u.bioguide_id, u.chamber)) ?? []), u]);
     keys.add(key(u.bioguide_id, u.chamber));
   }
   const missed = new Map<string, MissedRow>();
   for (const m of input.missed) {
-    if (m.congress !== congress) continue;
+    if (m.congress !== congress || !belongs(m.bioguide_id)) continue;
     missed.set(key(m.bioguide_id, m.chamber), m);
     keys.add(key(m.bioguide_id, m.chamber));
   }
@@ -304,10 +325,12 @@ export function buildMemberRows(input: {
     const u = unity.get(k) ?? [];
     const first = member?.first_name ?? "";
     const last = member?.last_name ?? id;
+    const name = member?.full_name || `${first} ${last}`.trim();
     rows.push({
       bioguide_id: id,
       chamber,
-      name: member?.full_name || `${first} ${last}`.trim(),
+      name,
+      searchText: foldName(`${name} ${first} ${last}`),
       sortName: foldName(`${last} ${first}`),
       state: term?.state ?? affiliation?.state ?? "",
       district: term?.district ?? null,
@@ -400,7 +423,11 @@ export function isUnfilteredMembers(s: MemberListState): boolean {
   return s.chamber === "all" && s.party === "all" && !s.state && !s.q;
 }
 
-/** The rows the filters keep. */
+/**
+ * The rows the filters keep. The name search looks in the full, first and last names together
+ * (so "Chuck Schumer" finds Charles E. Schumer, whose first name on record is Chuck), ignoring
+ * accents and case; every word searched for must appear in one of them.
+ */
 export function filterMembers(rows: readonly MemberListRow[], s: Pick<MemberListState, "chamber" | "party" | "state" | "q">): MemberListRow[] {
   const words = foldName(s.q).split(" ").filter(Boolean);
   return rows.filter((r) => {
@@ -408,8 +435,7 @@ export function filterMembers(rows: readonly MemberListRow[], s: Pick<MemberList
     if (s.party !== "all" && r.group !== s.party) return false;
     if (s.state && r.state !== s.state) return false;
     if (words.length) {
-      const name = foldName(r.name);
-      if (!words.every((w) => name.includes(w))) return false;
+      if (!words.every((w) => r.searchText.includes(w))) return false;
     }
     return true;
   });
@@ -457,12 +483,18 @@ export interface StatBlock {
 
 /**
  * A member's statistics, one block per Congress and chamber they have figures for, newest Congress
- * first (the House before the Senate within one).
+ * first (the House before the Senate within one). Congresses the member's record doesn't cover
+ * (statsBelongTo) are left out, as on the list.
  */
-export function memberStatBlocks(unity: readonly UnityRow[], missed: readonly MissedRow[], includeNominations: boolean): StatBlock[] {
+export function memberStatBlocks(
+  unity: readonly UnityRow[],
+  missed: readonly MissedRow[],
+  includeNominations: boolean,
+  member: Parameters<typeof statsBelongTo>[0],
+): StatBlock[] {
   const key = (c: number, ch: string) => `${c}|${ch}`;
   const keys = new Map<string, { congress: number; chamber: Chamber }>();
-  for (const r of [...unity, ...missed]) keys.set(key(r.congress, r.chamber), { congress: r.congress, chamber: r.chamber });
+  for (const r of [...unity, ...missed]) if (statsBelongTo(member, r.congress)) keys.set(key(r.congress, r.chamber), { congress: r.congress, chamber: r.chamber });
   return [...keys.values()]
     .sort((a, b) => b.congress - a.congress || a.chamber.localeCompare(b.chamber))
     .map(({ congress, chamber }) => {

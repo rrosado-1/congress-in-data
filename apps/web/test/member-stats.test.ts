@@ -16,12 +16,13 @@ import {
   pickNominations,
   seatText,
   sortMembers,
+  statsBelongTo,
   termInCongress,
   type MemberWithTerms,
   type MissedRow,
   type UnityRow,
 } from "../lib/member-stats";
-import { readAll, statsNotReady } from "../lib/members";
+import { newestDefections, readAll, statsNotReady } from "../lib/members";
 import { COUNT_NOMINATIONS_BY_DEFAULT } from "../lib/vote-math";
 
 const unity = (over: Partial<UnityRow> & Pick<UnityRow, "bioguide_id">): UnityRow => ({
@@ -267,6 +268,29 @@ describe("the members of a Congress", () => {
     expect(filterMembers(rows, { chamber: "all", party: "all", state: "", q: "  BERNARD   sanders " }).map((r) => r.bioguide_id)).toEqual(["S000033"]);
   });
 
+  it("searches the first name on record as well as the full name (Chuck Schumer, Bernie Sanders)", () => {
+    const people = [
+      person("S000148", "Chuck", "Schumer", "Democrat", null, "NY", "senate", { full_name: "Charles E. Schumer" }),
+      person("S000033", "Bernie", "Sanders", "Independent", "Democrat", "VT", "senate", { full_name: "Bernard Sanders" }),
+      person("H001076", "Maggie", "Hassan", "Democrat", null, "NH", "senate", { full_name: "Margaret Wood Hassan" }),
+      person("D000594", "Mónica", "De La Cruz", "Republican", null, "TX", "house", { full_name: "Monica De La Cruz" }),
+      person("B001315", "Nicole (Nikki)", "Budzinski", "Democrat", null, "IL", "house", { full_name: "Nikki Budzinski" }),
+    ];
+    const list = buildMemberRows({ congress: 119, members: people, unity: [], missed: [], includeNominations: false, today: "2026-12-02" });
+    const find = (q: string) => filterMembers(list, { chamber: "all", party: "all", state: "", q }).map((r) => r.bioguide_id).sort();
+    expect(find("Chuck Schumer")).toEqual(["S000148"]);
+    expect(find("charles schumer")).toEqual(["S000148"]);
+    expect(find("BERNIE sanders")).toEqual(["S000033"]);
+    expect(find("Maggie Hassan")).toEqual(["H001076"]);
+    expect(find("margaret wood")).toEqual(["H001076"]);
+    expect(find("monica de la cruz")).toEqual(["D000594"]);
+    expect(find("nikki")).toEqual(["B001315"]);
+    // Every word has to match somewhere.
+    expect(find("Chuck Sanders")).toEqual([]);
+    // The name shown is still the full name.
+    expect(list.find((r) => r.bioguide_id === "S000148")?.name).toBe("Charles E. Schumer");
+  });
+
   it("sorts by unity and missed votes, with members lacking the figure last either way", () => {
     const unityAsc = sortMembers(rows, "unity_asc").map((r) => r.bioguide_id);
     expect(unityAsc.slice(0, 2)).toEqual(["M000001", "SW00001"]);
@@ -295,6 +319,48 @@ describe("the members of a Congress", () => {
       today: "2026-12-02",
     });
     expect(withNoms.find((r) => r.bioguide_id === "S000033")?.unity?.score).toBe(135 / 140);
+  });
+
+  it("leaves out a former member a roll call still lists, but keeps members the records haven't caught up with", () => {
+    const people = [
+      person("D000001", "Dana", "Démocrate", "Democrat", null, "CA", "house"),
+      // Left the House in November 2024, yet listed Not Voting on the 119th's opening quorum call.
+      person("G000578", "Matt", "Gaetz", "Republican", null, "FL", "house", {
+        terms: [
+          { chamber: "house", state: "FL", district: 1, party: "Republican", caucus: null, start_date: "2021-01-03", end_date: "2023-01-03" },
+          { chamber: "house", state: "FL", district: 1, party: "Republican", caucus: null, start_date: "2023-01-03", end_date: "2024-11-13" },
+        ],
+      }),
+      // A stub (a bill sponsor congress-legislators doesn't list yet) and a member with no terms on record.
+      person("STUB001", "Stu", "Stub", "Democrat", null, "OR", "house", { is_stub: true, terms: [] }),
+      person("NOTERM1", "Nora", "Noterms", "Republican", null, "UT", "house", { terms: [] }),
+    ];
+    const list = buildMemberRows({
+      congress: 119,
+      members: people,
+      unity: [unity({ bioguide_id: "G000578", caucus: "R" }), unity({ bioguide_id: "STUB001" }), unity({ bioguide_id: "NOTERM1", caucus: "R" })],
+      missed: [
+        missed({ bioguide_id: "D000001", roll_calls: 600, not_voting: 6 }),
+        missed({ bioguide_id: "G000578", roll_calls: 1, yea: 0, nay: 0, not_voting: 1 }),
+        missed({ bioguide_id: "STUB001" }),
+        missed({ bioguide_id: "NOTERM1" }),
+        // The unknown member (no row at all) is kept too.
+        missed({ bioguide_id: "X000002" }),
+      ],
+      includeNominations: false,
+      today: "2026-12-02",
+    });
+    expect(list.map((r) => r.bioguide_id).sort()).toEqual(["D000001", "NOTERM1", "STUB001", "X000002"]);
+    expect(sortMembers(list, "missed_desc")[0]?.bioguide_id).not.toBe("G000578");
+    // The same member's 118th figures still belong to the 118th.
+    const old = buildMemberRows({ congress: 118, members: people, unity: [], missed: [missed({ bioguide_id: "G000578", congress: 118 })], includeNominations: false, today: "2026-12-02" });
+    expect(old.map((r) => r.bioguide_id)).toEqual(["G000578"]);
+
+    expect(statsBelongTo(people[1], 119)).toBe(false);
+    expect(statsBelongTo(people[1], 118)).toBe(true);
+    expect(statsBelongTo(people[2], 119)).toBe(true);
+    expect(statsBelongTo(people[3], 119)).toBe(true);
+    expect(statsBelongTo(undefined, 119)).toBe(true);
   });
 
   it("writes a seat", () => {
@@ -341,12 +407,58 @@ describe("the member page's blocks", () => {
       ],
       [missed({ bioguide_id: "A", congress: 119, chamber: "house" }), missed({ bioguide_id: "A", congress: 120, chamber: "senate" })],
       false,
+      {
+        terms: [
+          { start_date: "2023-01-03", end_date: "2025-01-03" },
+          { start_date: "2025-01-03", end_date: "2031-01-03" },
+        ],
+      },
     );
     expect(blocks.map((b) => [b.congress, b.chamber, b.hasNominations, b.unity?.unityVotes ?? null, b.missed.kind])).toEqual([
       [120, "senate", false, 10, "rate"],
       [119, "house", false, null, "rate"],
       [119, "senate", true, 10, "none"],
     ]);
+  });
+
+  it("leaves out Congresses the member's terms don't cover, as the list does", () => {
+    const gaetz = {
+      is_stub: false,
+      terms: [
+        { start_date: "2021-01-03", end_date: "2023-01-03" },
+        { start_date: "2023-01-03", end_date: "2024-11-13" },
+      ],
+    };
+    const u = [unity({ bioguide_id: "G000578", congress: 118, caucus: "R" })];
+    const m = [missed({ bioguide_id: "G000578", congress: 119, roll_calls: 1, not_voting: 1 }), missed({ bioguide_id: "G000578", congress: 118 })];
+    expect(memberStatBlocks(u, m, false, gaetz).map((b) => [b.congress, b.chamber])).toEqual([[118, "house"]]);
+    // A stub or a member with no terms yet keeps every block.
+    expect(memberStatBlocks(u, m, false, { is_stub: true, terms: [] }).map((b) => b.congress)).toEqual([119, 118]);
+    expect(memberStatBlocks(u, m, false, { terms: [] }).map((b) => b.congress)).toEqual([119, 118]);
+  });
+});
+
+describe("latest votes against the party", () => {
+  it("orders roll calls in the same minute by roll_order, newest first", () => {
+    const d = (vote_id: string, voted_at: string) => ({ vote_id, voted_at });
+    const rows = [
+      d("h-119-1-99", "2025-03-05T18:30:00+00:00"),
+      // Three in one minute; by vote_id as a string "h-119-1-100" would sort below "h-119-1-98".
+      d("h-119-1-98", "2025-03-05T18:31:00+00:00"),
+      d("h-119-1-100", "2025-03-05T18:31:00+00:00"),
+      d("h-119-1-101", "2025-03-05T18:31:00+00:00"),
+      d("h-119-1-100", "2025-03-05T18:31:00+00:00"),
+      d("h-119-1-200", "2025-04-01T14:00:00+00:00"),
+    ];
+    const order = new Map([
+      ["h-119-1-98", 98],
+      ["h-119-1-99", 99],
+      ["h-119-1-100", 100],
+      ["h-119-1-101", 101],
+      ["h-119-1-200", 200],
+    ]);
+    expect(newestDefections(rows, order, 10).map((r) => r.vote_id)).toEqual(["h-119-1-200", "h-119-1-101", "h-119-1-100", "h-119-1-98", "h-119-1-99"]);
+    expect(newestDefections(rows, order, 3).map((r) => r.vote_id)).toEqual(["h-119-1-200", "h-119-1-101", "h-119-1-100"]);
   });
 });
 

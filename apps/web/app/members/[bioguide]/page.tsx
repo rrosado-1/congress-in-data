@@ -14,6 +14,7 @@ import {
   missedNote,
   percent,
   pickNominations,
+  statsBelongTo,
   type StatBlock,
 } from "@/lib/member-stats";
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
@@ -155,7 +156,7 @@ function Statistics({
       </section>
     );
   }
-  const blocks = memberStatBlocks(stats.unity, stats.missed, includeNominations);
+  const blocks = memberStatBlocks(stats.unity, stats.missed, includeNominations, member);
   if (blocks.length === 0) return null;
   const switchShown = blocks.some((b) => b.hasNominations);
   const today = easternToday();
@@ -186,7 +187,7 @@ function Statistics({
           noCaucus={affiliationOn({ ...member, terms: member.terms.filter((t) => t.chamber === b.chamber) }, affiliationDay(b.congress, today))?.caucus === "I"}
         />
       ))}
-      <LatestAgainst latest={stats.latest} nominationsLeftOut={!includeNominations && switchShown} />
+      <LatestAgainst latest={stats.latest.filter((d) => statsBelongTo(member, d.congress))} nominationsLeftOut={!includeNominations && switchShown} />
     </section>
   );
 }

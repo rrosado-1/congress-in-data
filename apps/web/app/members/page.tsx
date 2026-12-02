@@ -11,6 +11,7 @@ import {
   isUnfilteredMembers,
   MAX_NAME_SEARCH,
   MEMBER_SORTS,
+  memberHref,
   memberListState,
   membersHref,
   nominationsParam,
@@ -184,7 +185,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Sear
                   </thead>
                   <tbody>
                     {rows.map((r) => (
-                      <Row key={`${r.bioguide_id}-${r.chamber}`} r={r} showChamber={showChamber} statsReady={statsReady} />
+                      <Row key={`${r.bioguide_id}-${r.chamber}`} r={r} showChamber={showChamber} statsReady={statsReady} nominations={s.nominations} />
                     ))}
                   </tbody>
                 </table>
@@ -198,13 +199,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Sear
   );
 }
 
-function Row({ r, showChamber, statsReady }: { r: MemberListRow; showChamber: boolean; statsReady: boolean }) {
+function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; showChamber: boolean; statsReady: boolean; nominations: boolean }) {
   const u = r.unity;
   const m = r.missed;
   return (
     <tr>
       <td data-l="" className="l">
-        <Link href={`/members/${r.bioguide_id}`}>{r.name}</Link> <span className="note">{affiliationLabel(r.affiliation)}</span>
+        <Link href={memberHref(r.bioguide_id, nominations)}>{r.name}</Link> <span className="note">{affiliationLabel(r.affiliation)}</span>
         <div className="note">
           {seatText(r.chamber, r.state, r.district)}
           {r.changedCaucus ? " · changed caucus§" : ""}

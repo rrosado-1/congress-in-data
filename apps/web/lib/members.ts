@@ -9,11 +9,9 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { schemaNotReady } from "./bills";
 import { congressSpan, type MemberWithTerms, type MissedRow, type UnityRow } from "./member-stats";
+import { PARTY_STATS_TAG } from "./party-stats";
 import { getSupabase } from "./supabase";
 import type { VoteRow } from "./votes";
-
-/** The sync's tag for the party statistics views (packages/sync/src/party-stats.ts PARTY_STATS_TAG). */
-export const PARTY_STATS_TAG = "party-stats";
 
 /** Rows a request asks for: the API's max rows. */
 export const READ_PAGE_SIZE = 1000;
@@ -57,7 +55,7 @@ const UNITY_COLUMNS = "congress, chamber, bioguide_id, caucus, nomination, unity
 const MISSED_COLUMNS =
   "congress, chamber, bioguide_id, roll_calls, yea, nay, present, not_voting, nomination_roll_calls, nomination_not_voting, first_voted_at, last_voted_at, independent, span_roll_calls, unlisted_roll_calls, coverage";
 const TERM_COLUMNS = "chamber, state, district, party, caucus, start_date, end_date";
-const MEMBER_COLUMNS = `bioguide_id, first_name, last_name, full_name, terms(${TERM_COLUMNS}), party_periods(start_date, end_date, party, caucus)`;
+const MEMBER_COLUMNS = `bioguide_id, first_name, last_name, full_name, is_stub, terms(${TERM_COLUMNS}), party_periods(start_date, end_date, party, caucus)`;
 
 export type Stats<T> = { state: "ok"; rows: T[] } | { state: "not_ready" };
 
@@ -71,8 +69,9 @@ export interface CongressMembers {
 
 /**
  * Every member with a term in the Congress (only those terms embedded), their party periods, and
- * the Congress's unity and missed-vote rows; members the statistics name but no term covers are
- * read apart, so the list leaves nobody with votes out.
+ * the Congress's unity and missed-vote rows. Members the statistics name but no term in the
+ * Congress covers are read apart, with all their terms, so buildMemberRows can tell the lag case
+ * (a stub or no terms yet: listed) from a former member a roll call still lists (left out).
  */
 export async function listCongressMembers(congress: number): Promise<CongressMembers | null> {
   const members = getSupabase(["members"]);
@@ -174,25 +173,49 @@ export interface MemberStats {
 /** How many of the latest votes against the party the member page lists. */
 export const LATEST_DEFECTIONS = 10;
 
+/**
+ * The newest `limit` of a member's votes against the party: by time, and within a minute (voted_at
+ * is to the minute) by vote_party_sides.roll_order, as /parties orders roll calls; vote_id last.
+ */
+export function newestDefections<T extends Pick<Defection, "vote_id" | "voted_at">>(rows: readonly T[], rollOrder: ReadonlyMap<string, number>, limit: number): T[] {
+  const time = (d: T) => Date.parse(d.voted_at);
+  const order = (d: T) => rollOrder.get(d.vote_id) ?? -1;
+  return [...new Map(rows.map((d) => [d.vote_id, d])).values()]
+    .sort((a, b) => time(b) - time(a) || order(b) - order(a) || (a.vote_id < b.vote_id ? 1 : a.vote_id > b.vote_id ? -1 : 0))
+    .slice(0, limit);
+}
+
 export async function getMemberStats(bioguide: string, markVoteIds: string[], includeNominations: boolean): Promise<MemberStats | { state: "not_ready" } | null> {
   const db = getSupabase([PARTY_STATS_TAG]);
   if (!db) return null;
   const columns = "vote_id, congress, chamber, voted_at, nomination, caucus, party_at_vote, position, party_side";
-  let latestQuery = db.from("party_defections").select(columns).eq("bioguide_id", bioguide);
-  if (!includeNominations) latestQuery = latestQuery.eq("nomination", false);
+  const defections = () => {
+    const q = db.from("party_defections").select(columns).eq("bioguide_id", bioguide);
+    return includeNominations ? q : q.eq("nomination", false);
+  };
   let markedQuery = db.from("party_defections").select(columns).eq("bioguide_id", bioguide).in("vote_id", markVoteIds);
   if (!includeNominations) markedQuery = markedQuery.eq("nomination", false);
   const [unity, missed, marked, latest] = await Promise.all([
     db.from("member_unity").select(UNITY_COLUMNS).eq("bioguide_id", bioguide).limit(READ_PAGE_SIZE),
     db.from("member_missed_votes").select(MISSED_COLUMNS).eq("bioguide_id", bioguide).limit(READ_PAGE_SIZE),
     markVoteIds.length ? markedQuery : Promise.resolve({ data: [], error: null }),
-    latestQuery.order("voted_at", { ascending: false }).order("vote_id", { ascending: false }).limit(LATEST_DEFECTIONS),
+    defections().order("voted_at", { ascending: false }).order("vote_id", { ascending: false }).limit(LATEST_DEFECTIONS),
   ]);
   for (const r of [unity, missed, marked, latest]) if (statsNotReady(r.error)) return { state: "not_ready" };
   for (const [what, r] of [["unity", unity], ["missed votes", missed], ["votes against the party", marked], ["latest votes against the party", latest]] as const) {
     if (r.error) throw new Error(`member ${bioguide} ${what}: ${r.error.message}`);
   }
-  const latestRows = (latest.data ?? []) as Defection[];
+  // voted_at is to the minute: when the last one read shares its minute with others, read those
+  // too, then put them all in roll call order (roll_order) and keep the newest.
+  let candidates = (latest.data ?? []) as Defection[];
+  const cutoff = candidates.length >= LATEST_DEFECTIONS ? candidates.at(-1)!.voted_at : null;
+  if (cutoff) {
+    const same = await defections().eq("voted_at", cutoff).order("vote_id").limit(READ_PAGE_SIZE);
+    if (same.error) throw new Error(`member ${bioguide} latest votes against the party: ${same.error.message}`);
+    candidates = [...candidates, ...((same.data ?? []) as Defection[])];
+  }
+  const rollOrder = await rollOrders(db, candidates.map((d) => d.vote_id));
+  const latestRows = newestDefections(candidates, rollOrder, LATEST_DEFECTIONS);
   const votes = await votesById(latestRows.map((d) => d.vote_id));
   return {
     state: "ok",
@@ -201,6 +224,18 @@ export async function getMemberStats(bioguide: string, markVoteIds: string[], in
     marked: new Map(((marked.data ?? []) as Defection[]).map((d) => [d.vote_id, d])),
     latest: latestRows.map((d) => ({ ...d, vote: votes.get(d.vote_id) ?? null })),
   };
+}
+
+/** vote_party_sides.roll_order of these roll calls, 100 IDs a request. */
+async function rollOrders(db: Db, ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 100) {
+    const { data, error } = await db.from("vote_party_sides").select("vote_id, roll_order").in("vote_id", unique.slice(i, i + 100));
+    if (error) throw new Error(`roll call order: ${error.message}`);
+    for (const r of (data ?? []) as { vote_id: string; roll_order: number }[]) out.set(r.vote_id, r.roll_order);
+  }
+  return out;
 }
 
 async function votesById(ids: string[]): Promise<Map<string, NonNullable<DefectionVote["vote"]>>> {
