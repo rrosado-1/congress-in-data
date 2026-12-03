@@ -136,10 +136,12 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                   {votes.map((mv) => (
                     <tr key={mv.vote.id}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
-                        {shortDate(mv.vote.voted_at)}
-                        <br />
-                        <span className="note">
-                          {chamberName(mv.vote.chamber)} {mv.vote.roll_number}
+                        <span>
+                          {shortDate(mv.vote.voted_at)}
+                          <br />
+                          <span className="note">
+                            {chamberName(mv.vote.chamber)} {mv.vote.roll_number}
+                          </span>
                         </span>
                       </td>
                       <td data-l="" className="l">
