@@ -219,4 +219,4 @@ h1.long{font-size:clamp(24px,3.2vw,34px);max-width:46ch}
 tr.close td{background:color-mix(in srgb,var(--teal) 8%,var(--bg))}
 /* Phones: the unlabeled cell (a row's title, with its notes, tally bar and tags) takes the row's
    full width, left-aligned, instead of being one more label-value pair; long values wrap. */
-@media(max-width:600px){.stack td[data-l=""]{display:block;text-align:left;padding:4px 0 6px}.stack td[data-l=""]::before{content:none}.stack td{white-space:normal!important}.stack td>*:last-child{min-width:0}.stack tr.close{background:color-mix(in srgb,var(--teal) 8%,var(--bg));padding-inline:8px}.stack tr.close td{background:none}}
+@media(max-width:600px){.stack td[data-l=""]{display:block;text-align:left;padding:4px 0 6px}.stack td[data-l=""]::before{content:none}.stack td{white-space:normal!important}.stack .note{font-size:12px}.stack tr.close{background:color-mix(in srgb,var(--teal) 8%,var(--bg));padding-inline:8px}.stack tr.close td{background:none}}
