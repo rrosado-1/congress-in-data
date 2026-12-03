@@ -1,6 +1,8 @@
 import type { PeriodRow } from "./bill-view";
+import { PARTY_STATS_TAG, statsNotReady } from "./party-stats";
 import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
 import { sortGroups, type CandidateTotal, type ElectionChoice, type PartyTally, type Position } from "./vote-math";
+import { DEFAULT_TAG_SETTINGS, VOTE_TAG_COLUMNS, type TagSettings, type VoteTagDef, type VoteTagRow } from "./vote-tags";
 
 export const PAGE_SIZE = 50;
 
@@ -44,26 +46,100 @@ export interface VoteList {
   tallies: Map<string, PartyTally[]>;
   /** False until the vote_party_tallies view exists (it arrives with the Phase 1 migration). */
   talliesAvailable: boolean;
+  tags: Map<string, VoteTagRow>;
+  /** False until the vote_tags view exists (it arrives with the vote tags migration). */
+  tagsAvailable: boolean;
 }
 
-export async function listVotes(congress: number, chamber: ChamberFilter, nominations: NominationFilter, page: number): Promise<VoteList | null> {
-  const db = getSupabase(["votes"]);
+export async function listVotes(
+  congress: number,
+  chamber: ChamberFilter,
+  nominations: NominationFilter,
+  page: number,
+  tag: VoteTagDef | null = null,
+): Promise<VoteList | null> {
+  // vote_tags reads the party statistics views, so a tag-filtered list also follows their refresh.
+  const db = getSupabase(tag ? ["votes", PARTY_STATS_TAG] : ["votes"]);
   if (!db) return null;
-  let query = db
-    .from("votes")
-    .select(VOTE_COLUMNS, { count: "exact" })
-    .eq("congress", congress)
-    .order("voted_at", { ascending: false })
-    .order("roll_number", { ascending: false });
-  if (chamber !== "all") query = query.eq("chamber", chamber);
-  if (nominations === "only") query = query.not("nomination_ref", "is", null);
-  if (nominations === "hide") query = query.is("nomination_ref", null);
   const from = (page - 1) * PAGE_SIZE;
-  const { data, count, error } = await query.range(from, from + PAGE_SIZE - 1);
-  if (error) throw new Error(`votes list: ${error.message}`);
-  const votes = (data ?? []) as VoteRow[];
-  const { tallies, available } = await partyTallies(votes.map((v) => v.id));
-  return { votes, total: count ?? votes.length, tallies, talliesAvailable: available };
+  let votes: VoteRow[];
+  let total: number;
+  if (tag) {
+    // Filtered by a tag: page through vote_tags (in the list's order), then read those votes.
+    let query = db
+      .from("vote_tags")
+      .select("vote_id", { count: "exact" })
+      .eq("congress", congress)
+      .eq(tag.key, true)
+      .order("voted_at", { ascending: false })
+      .order("roll_number", { ascending: false });
+    if (chamber !== "all") query = query.eq("chamber", chamber);
+    if (nominations === "only") query = query.eq("nomination", true);
+    if (nominations === "hide") query = query.eq("nomination", false);
+    const { data, count, error } = await query.range(from, from + PAGE_SIZE - 1);
+    if (error) {
+      // Not there yet (the migration isn't applied): say so. A page past the end (PGRST103) is
+      // just empty. Anything else is a real failure.
+      if (statsNotReady(error) || error.code === "PGRST103") {
+        return { votes: [], total: 0, tallies: new Map(), talliesAvailable: true, tags: new Map(), tagsAvailable: error.code === "PGRST103" };
+      }
+      throw new Error(`votes list (tag ${tag.slug}): ${error.message}`);
+    }
+    const ids = ((data ?? []) as { vote_id: string }[]).map((r) => r.vote_id);
+    total = count ?? ids.length;
+    votes = [];
+    if (ids.length > 0) {
+      const { data: rows, error: vError } = await db.from("votes").select(VOTE_COLUMNS).in("id", ids);
+      if (vError) throw new Error(`votes list: ${vError.message}`);
+      const byId = new Map(((rows ?? []) as VoteRow[]).map((v) => [v.id, v]));
+      votes = ids.flatMap((id) => byId.get(id) ?? []);
+    }
+  } else {
+    let query = db
+      .from("votes")
+      .select(VOTE_COLUMNS, { count: "exact" })
+      .eq("congress", congress)
+      .order("voted_at", { ascending: false })
+      .order("roll_number", { ascending: false });
+    if (chamber !== "all") query = query.eq("chamber", chamber);
+    if (nominations === "only") query = query.not("nomination_ref", "is", null);
+    if (nominations === "hide") query = query.is("nomination_ref", null);
+    const { data, count, error } = await query.range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`votes list: ${error.message}`);
+    votes = (data ?? []) as VoteRow[];
+    total = count ?? votes.length;
+  }
+  const ids = votes.map((v) => v.id);
+  const [{ tallies, available }, tagged] = await Promise.all([partyTallies(ids), voteTags(ids)]);
+  return { votes, total, tallies, talliesAvailable: available, tags: tagged.tags, tagsAvailable: tagged.available };
+}
+
+/**
+ * Tags (vote_tags) for these votes; `available` is false until the view exists. Cached under the
+ * party statistics tag too, since the view is built on vote_party_sides, which the sync refreshes
+ * after it stores votes.
+ */
+export async function voteTags(ids: string[]): Promise<{ tags: Map<string, VoteTagRow>; available: boolean }> {
+  const tags = new Map<string, VoteTagRow>();
+  const db = getSupabase(["votes", PARTY_STATS_TAG]);
+  if (!db || ids.length === 0) return { tags, available: true };
+  const { data, error } = await db.from("vote_tags").select(VOTE_TAG_COLUMNS).in("vote_id", ids);
+  if (error) {
+    if (statsNotReady(error)) return { tags, available: false };
+    throw new Error(`vote tags: ${error.message}`);
+  }
+  for (const row of (data ?? []) as VoteTagRow[]) tags.set(row.vote_id, row);
+  return { tags, available: true };
+}
+
+/** The margins the tags use (vote_tag_settings), or the defaults until the table exists. */
+export async function tagSettings(): Promise<TagSettings> {
+  const db = getSupabase(["votes"]);
+  if (!db) return DEFAULT_TAG_SETTINGS;
+  const { data, error } = await db.from("vote_tag_settings").select("close_max_switch_house, close_max_switch_senate, lopsided_share").maybeSingle();
+  if (error || !data) return DEFAULT_TAG_SETTINGS;
+  const s = data as TagSettings;
+  return { close_max_switch_house: Number(s.close_max_switch_house), close_max_switch_senate: Number(s.close_max_switch_senate), lopsided_share: Number(s.lopsided_share) };
 }
 
 /** Party tallies (vote_party_tallies) for these votes; `available` is false until the view exists. */

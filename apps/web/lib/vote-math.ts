@@ -99,6 +99,12 @@ export const REQUIRED_TEXT: Record<string, string> = {
   "2/3": "Two-thirds of those voting",
 };
 
+/** The required majority in words; a House three-fifths vote counts those voting, not members sworn. */
+export function requiredText(majority: string, chamber: "house" | "senate"): string {
+  if (majority === "3/5" && chamber === "house") return "Three-fifths of those voting";
+  return REQUIRED_TEXT[majority] ?? majority;
+}
+
 /** Senate nomination votes are left out of party statistics unless the reader turns them on. */
 export const COUNT_NOMINATIONS_BY_DEFAULT = false;
 
