@@ -347,7 +347,7 @@ function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; ta
                       </div>
                     ) : null}
                     {others.length > 0 ? <div className="note">{others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}</div> : null}
-                    {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups)} /> : null}
+                    {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups, v)} /> : null}
                   </td>
                   <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
                     {`${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}

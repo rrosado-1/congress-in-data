@@ -22,10 +22,10 @@ import {
   type FeedWindow,
 } from "@/lib/feed-view";
 import { chamberName, ordinal, voteTitle } from "@/lib/format";
-import { passMark, type PartyTally } from "@/lib/vote-math";
+import { passMark, type PartyTally, type PassMark } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
 import { pageMetadata, siteUrl } from "@/lib/site";
-import { lastSynced, partyTallies, voteRules } from "@/lib/votes";
+import { lastSynced, partyTallies, voteRules, type VoteRule } from "@/lib/votes";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -122,7 +122,13 @@ function BillLoadNote({ load, congress }: { load: Awaited<ReturnType<typeof bill
   return null;
 }
 
-function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTally[]; rules: Map<string, string | null>; congress: number }) {
+/** The pass line for a feed vote, or none when its rule couldn't be read. */
+function markFor(rule: VoteRule | undefined, chamber: FeedRow["chamber"], groups: PartyTally[]): PassMark | null {
+  if (!rule || (chamber !== "house" && chamber !== "senate")) return null;
+  return passMark(rule.majority_required, chamber, groups, rule);
+}
+
+function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTally[]; rules: Map<string, VoteRule>; congress: number }) {
   const href = rowHref(row, congress);
   const body = (
     <>
@@ -152,7 +158,7 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
           <>
             <div className="q">{cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }))}</div>
             {groups.length > 0 ? (
-              <TallyBar groups={groups} mark={rules.has(row.vote_id ?? "") ? passMark(rules.get(row.vote_id ?? "") ?? null, row.chamber, groups) : null} />
+              <TallyBar groups={groups} mark={markFor(rules.get(row.vote_id ?? ""), row.chamber, groups)} />
             ) : null}
             <div className="tags">
               {row.nomination ? <span className="nomt">Nomination</span> : null}

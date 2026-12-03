@@ -1,6 +1,6 @@
 /* Design tokens and components from the Congress in Data mockup (Dec 1, 2026).
    Blue and vermilion are only for party data; teal is the site's own chrome. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#c99700,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#a87e00,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}

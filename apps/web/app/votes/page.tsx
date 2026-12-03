@@ -144,7 +144,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                             {others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}
                           </div>
                         ) : null}
-                        {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups)} /> : null}
+                        {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups, v)} /> : null}
                         {tags.length > 0 ? (
                           <div className="tags" title={closeReason(tagRow) ?? undefined}>
                             {tags.map((t) => (

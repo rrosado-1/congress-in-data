@@ -127,20 +127,43 @@ function ruleWords(rule: string, chamber: "house" | "senate"): string {
   return `${rule} of those voting`;
 }
 
-export function passMark(majority: string | null, chamber: "house" | "senate" | null, groups: readonly Tally[]): PassMark | null {
+/** A published result read as passed (true), failed (false) or unclear (null), with the same words as the vote_tags view. */
+export function resultPassed(result: string | null | undefined): boolean | null {
+  if (!result) return null;
+  if (/\b(veto sustained|reject|fail|defeat|not sustained|not well taken|not agreed|not passed|not guilty|not confirmed|not invoked)/i.test(result)) return false;
+  if (/\b(pass|agreed|confirm|sustained|well taken|overridden|guilty|adopted|invoked|ordered)/i.test(result)) return true;
+  return null;
+}
+
+/** What else passMark needs to know about the vote: its published result and whether the Vice President broke a tie. */
+export interface PassContext {
+  result?: string | null;
+  tie_breaker?: unknown;
+}
+
+export function passMark(
+  majority: string | null,
+  chamber: "house" | "senate" | null,
+  groups: readonly Tally[],
+  context: PassContext = {},
+): PassMark | null {
   if (!chamber) return null;
   const yea = groups.reduce((n, g) => n + g.yea, 0);
-  const voting = yea + groups.reduce((n, g) => n + g.nay, 0);
+  const nay = groups.reduce((n, g) => n + g.nay, 0);
+  const voting = yea + nay;
   if (voting === 0) return null;
   const rule = majority ?? "1/2";
   const m = rule.match(/^(\d+)\/(\d+)$/);
   if (!m || Number(m[2]) === 0) return null;
   const share = Number(m[1]) / Number(m[2]);
+  // A Senate tie on a simple-majority question that the Vice President broke.
+  const vpTie = chamber === "senate" && rule === "1/2" && yea === nay && context.tie_breaker != null;
   let need: number;
   let at: number;
   if (rule === "1/2") {
     need = Math.floor(voting / 2) + 1;
-    at = 0.5;
+    // Just past the middle, so a tie (which fails) stops short of the line; a broken tie sits on it.
+    at = vpTie ? 0.5 : need / voting;
   } else if (rule === "3/5" && chamber === "senate") {
     const listed = groups.reduce((n, g) => n + g.yea + g.nay + g.present + g.not_voting, 0);
     need = Math.ceil(0.6 * listed);
@@ -149,8 +172,14 @@ export function passMark(majority: string | null, chamber: "house" | "senate" | 
     need = Math.ceil(share * voting);
     at = share;
   }
+  // Where the published result disagrees with the rule (a rare record quirk), the line would mislead, so none is drawn.
+  const passed = resultPassed(context.result);
+  if (passed !== null && passed !== (vpTie || yea >= need)) return null;
   const inferred = majority === null;
-  const label = `Needed to pass: ${need.toLocaleString("en-US")} ${need === 1 ? "yea" : "yeas"}, ${ruleWords(rule, chamber)}${inferred ? " (the usual rule; the House record doesn't name one)" : ""}.`;
+  const yeas = `${need.toLocaleString("en-US")} ${need === 1 ? "yea" : "yeas"}`;
+  const label = vpTie
+    ? `Needed to pass: ${yeas}, a simple majority of those voting, or a tie broken by the Vice President.`
+    : `Needed to pass: ${yeas}, ${ruleWords(rule, chamber)}${inferred ? " (assumed; the House record doesn't name a rule)" : ""}.`;
   return { at, need, rule, inferred, label };
 }
 

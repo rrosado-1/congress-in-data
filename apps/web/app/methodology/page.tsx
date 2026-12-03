@@ -186,11 +186,15 @@ export default async function MethodologyPage() {
           whose yeas reach the line passed by its rule. The rule comes from the official record: the Senate&apos;s majority
           requirement on each roll call, and the fraction in the House Clerk&apos;s vote type (&ldquo;2/3 YEA-AND-NAY&rdquo; for
           a motion to suspend the rules or a veto override). When the House record names no fraction, the vote is shown as
-          needing a simple majority, the House&apos;s usual rule, and the line&apos;s label says so.
+          needing a simple majority, the House&apos;s usual rule, and the line&apos;s label says it&apos;s assumed. On the rare
+          vote where the published result disagrees with its stated rule, no line is drawn.
         </p>
         <dl className="defs">
           <dt>Simple majority</dt>
-          <dd>More yeas than nays among those voting; a tie fails. The line is at the middle of the bar.</dd>
+          <dd>
+            More yeas than nays among those voting; a tie fails. The line is just past the middle of the bar. In the Senate the Vice
+            President can break a tie, and a tie broken that way reaches the line.
+          </dd>
           <dt>Two-thirds</dt>
           <dd>At least twice as many yeas as nays among those voting. The line is two-thirds of the way along.</dd>
           <dt>Three-fifths</dt>
@@ -198,7 +202,8 @@ export default async function MethodologyPage() {
             In the Senate, three-fifths of the senators listed on the roll call, usually 60 of 100, however many vote; most cloture
             votes on legislation need it. Senators who didn&apos;t vote aren&apos;t on the bar, so the line sits further right
             when some are absent, and at the end of the bar when even every yea and nay together falls short. Cloture on
-            nominations needs only a simple majority. In the House, three-fifths of those voting.
+            a single nomination needs only a simple majority; the line follows whatever rule the Senate&apos;s record states for
+            each vote. In the House, three-fifths of those voting.
           </dd>
         </dl>
       </section>

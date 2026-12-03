@@ -92,7 +92,7 @@ export default async function VotePage({ params }: { params: Params }) {
   const total = tallyOf(positions.map((p) => p.position));
   const official = v.official_totals ?? total;
   const align = alignment(groups);
-  const mark = passMark(v.majority_required, v.chamber, groups);
+  const mark = passMark(v.majority_required, v.chamber, groups, v);
   const d = byCaucus.get("D");
   const r = byCaucus.get("R");
   const sideWord = (g: PartyTally | undefined) => (g && g.yea > g.nay ? "yea" : "nay");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, resultPassed, sortGroups, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -84,11 +84,26 @@ describe("Speaker elections", () => {
 
 describe("pass line", () => {
   const g = (caucus: string, yea: number, nay: number, present = 0, not_voting = 0): PartyTally => ({ caucus, yea, nay, present, not_voting, independents: 0 });
-  it("puts a simple majority at the middle", () => {
+  it("puts a simple majority just past the middle, so a tie falls short", () => {
     const m = passMark("1/2", "senate", [g("D", 47, 0), g("R", 2, 50)]);
-    expect(m?.at).toBe(0.5);
+    expect(m?.at).toBeCloseTo(50 / 99);
     expect(m?.need).toBe(50);
     expect(m?.inferred).toBe(false);
+    const tie = passMark("1/2", "senate", [g("D", 47, 3), g("R", 3, 47)]);
+    expect(tie?.need).toBe(51);
+    expect(tie!.at).toBeGreaterThan(0.5);
+  });
+  it("lets a tie the Vice President broke reach the line, and says so", () => {
+    const m = passMark("1/2", "senate", [g("D", 0, 47), g("R", 50, 3)], { result: "Nomination Confirmed", tie_breaker: { by_whom: "Vice President", vote: "Yea" } });
+    expect(m?.at).toBe(0.5);
+    expect(m?.label).toContain("tie broken by the Vice President");
+  });
+  it("draws no line where the published result disagrees with the stated rule", () => {
+    // s-119-1-334: marked three-fifths, yet "Motion Agreed to" at 51-48.
+    expect(passMark("3/5", "senate", [g("D", 0, 47), g("R", 51, 1, 0, 1)], { result: "Motion Agreed to" })).toBeNull();
+    // Agreeing results keep the line.
+    expect(passMark("3/5", "senate", [g("D", 4, 43), g("R", 53, 0)], { result: "Cloture on the Motion to Proceed Rejected" })?.need).toBe(60);
+    expect(passMark("2/3", "house", [g("D", 207, 0), g("R", 203, 0)], { result: "Passed" })?.need).toBe(274);
   });
   it("puts Senate cloture at 60 of the senators listed, not of those voting", () => {
     // Senate 254: cloture rejected 57-43, every senator voting.
@@ -113,7 +128,16 @@ describe("pass line", () => {
     expect(m?.rule).toBe("1/2");
     expect(m?.inferred).toBe(true);
     expect(m?.need).toBe(212);
-    expect(m?.label).toContain("doesn't name one");
+    expect(m?.label).toContain("assumed");
+  });
+  it("reads published results the way the vote tags do", () => {
+    expect(resultPassed("Cloture on the Motion to Proceed Rejected")).toBe(false);
+    expect(resultPassed("Veto Sustained")).toBe(false);
+    expect(resultPassed("Point of Order Not Well Taken")).toBe(false);
+    expect(resultPassed("Nomination Confirmed")).toBe(true);
+    expect(resultPassed("Passed")).toBe(true);
+    expect(resultPassed("Quorum present")).toBeNull();
+    expect(resultPassed(null)).toBeNull();
   });
   it("has no line for a vote with no yeas or nays", () => {
     expect(passMark(null, "house", [g("D", 0, 0, 200), g("R", 0, 0, 210)])).toBeNull();
