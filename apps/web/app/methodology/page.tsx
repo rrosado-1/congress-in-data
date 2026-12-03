@@ -193,7 +193,7 @@ export default async function MethodologyPage() {
             majority the vote needed: more yeas than nays for a simple majority (a tie fails), twice as many yeas as nays for
             two-thirds of those voting, and three-fifths of the senators listed on the roll call (60 of 100) for three-fifths
             (in the House, three-fifths of those voting). A tie the Vice President broke takes one switch. Whether a vote
-            passed is taken from its published result. When flipping it would take more switches than there are members on
+            passed is taken from its published result, or, where its wording isn&apos;t a familiar one, from that majority. When flipping it would take more switches than there are members on
             the winning side (a cloture vote failing 58-1 with many senators absent), its switches are unknown.
           </dd>
           <dt id="tag-close">Close</dt>

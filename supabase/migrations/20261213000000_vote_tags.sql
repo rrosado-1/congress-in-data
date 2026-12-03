@@ -24,8 +24,9 @@
 --       3/5: yeas at least three-fifths of the senators listed on the roll call (60 of 100); in the
 --            House, three-fifths of those voting
 --     A tie the Vice President broke is 1. It's unknown when it would take more switches than there
---     are members on the winning side (a cloture vote failing 58-1 with 41 absent). Where the result doesn't match the majority the vote file
---     states (it happens: a 3/5 vote shown as agreed to 51-48), it's unknown and the vote isn't close.
+--     are members on the winning side (a cloture vote failing 58-1 with 41 absent). Where the result
+--     doesn't match the majority the vote file states (it happens: a 3/5 vote shown as agreed to
+--     51-48), it's unknown and the vote isn't close.
 --   Crossovers. Democrats* and Republicans who voted yea or nay against their own party's side (as in
 --     party statistics: an independent counts with the caucus they vote with). A party with no side
 --     (a tie within it) has none.
@@ -118,8 +119,8 @@ outcome as (
     case
       when b.yeas + b.nays = 0 then null
       -- Failing words first: "Veto Sustained" (an override that failed), "Not Agreed to", "Not Guilty".
-      when b.result ~* '(veto sustained|reject|fail|defeat|not sustained|not well taken|not agreed|not passed|not guilty|not confirmed|not invoked)' then false
-      when b.result ~* '(pass|agreed|confirm|sustained|well taken|overridden|guilty|adopted|invoked|ordered)' then true
+      when b.result ~* '\m(veto sustained|reject|fail|defeat|not sustained|not well taken|not agreed|not passed|not guilty|not confirmed|not invoked)' then false
+      when b.result ~* '\m(pass|agreed|confirm|sustained|well taken|overridden|guilty|adopted|invoked|ordered)' then true
       -- No result, or words not listed above: go by the majority the vote needed.
       when b.majority_required = '2/3' then b.yeas >= 2 * b.nays
       when b.majority_required = '3/5' then b.yeas >= b.three_fifths

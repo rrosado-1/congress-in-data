@@ -49,3 +49,12 @@ describe("vote tags", () => {
     expect(percent(0.875)).toBe("87.5%");
   });
 });
+
+describe("requiredText", () => {
+  it("words a House three-fifths vote as those voting", async () => {
+    const { requiredText } = await import("../lib/vote-math");
+    expect(requiredText("3/5", "house")).toBe("Three-fifths of those voting");
+    expect(requiredText("3/5", "senate")).toBe("Three-fifths of senators sworn (usually 60)");
+    expect(requiredText("2/3", "house")).toBe("Two-thirds of those voting");
+  });
+});

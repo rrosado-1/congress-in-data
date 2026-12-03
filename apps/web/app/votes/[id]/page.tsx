@@ -15,7 +15,7 @@ import {
   groupName,
   memberLabel,
   POSITION_LABEL,
-  REQUIRED_TEXT,
+  requiredText,
   sortGroups,
   tallyOf,
   type PartyTally,
@@ -160,7 +160,7 @@ export default async function VotePage({ params }: { params: Params }) {
             </div>
             <p className="note">
               Yea–nay.
-              {v.majority_required ? ` Required: ${REQUIRED_TEXT[v.majority_required] ?? v.majority_required}.` : null}
+              {v.majority_required ? ` Required: ${requiredText(v.majority_required, v.chamber)}.` : null}
               {official.present ? ` ${official.present} answered present.` : null}
               {v.tie_breaker?.vote ? ` Tie broken by the ${v.tie_breaker.by_whom ?? "Vice President"}, voting ${v.tie_breaker.vote.toLowerCase()}.` : null}
             </p>
