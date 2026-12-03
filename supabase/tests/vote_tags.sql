@@ -44,7 +44,7 @@ select id, id, id, id from (
 create function pg_temp.add_vote(
   p_id text, p_majority text, p_result text,
   r_yea int, r_nay int, d_yea int, d_nay int,
-  p_nv_r int default 0, p_tie jsonb default null, p_nom text default null
+  p_nv_r int default 0, p_tie jsonb default null, p_nom text default null, p_nv_d int default 0
 ) returns void language plpgsql as $$
 declare
   v_chamber chamber := case when p_id like 'h-%' then 'house'::chamber else 'senate'::chamber end;
@@ -61,8 +61,9 @@ begin
   from generate_series(1, r_yea + r_nay + p_nv_r) g
   union all
   select p_id, 'TD' || lpad(g::text, 3, '0'),
-         (case when g <= d_yea then 'yea' else 'nay' end)::vote_position, 'x', 'D', 'D', 'XX'
-  from generate_series(1, d_yea + d_nay) g;
+         (case when g <= d_yea then 'yea' when g <= d_yea + d_nay then 'nay' else 'not_voting' end)::vote_position,
+         'x', 'D', 'D', 'XX'
+  from generate_series(1, d_yea + d_nay + p_nv_d) g;
 end $$;
 
 -- House. Republicans are the majority on each roll call by members listed (not-voting Republicans
@@ -80,6 +81,14 @@ select pg_temp.add_vote('h-998-1-4', '2/3', 'Failed', 190, 10, 90, 140, 40);
 select pg_temp.add_vote('h-998-1-5', null, 'Passed', 215, 5, 205, 5);
 -- 6: majority party lost: Republicans' side (yea) lost 200-230; 16 switches flip it. Not close.
 select pg_temp.add_vote('h-998-1-6', null, 'Failed', 195, 10, 5, 220, 30);
+-- 8: a 3/5 vote in the House counts three-fifths of those voting: 261-170 needs 259 of 431, so 3
+--    switches fail it (of everyone listed, 271 of 451, it would have failed). 81 crossed. Close.
+select pg_temp.add_vote('h-998-1-8', '3/5', 'Passed', 200, 20, 61, 150, 20);
+-- 9: 220-214, only 2 Republicans crossing: 3 switches flip it, but only 2 crossed. Not close.
+select pg_temp.add_vote('h-998-1-9', null, 'Passed', 220, 2, 0, 212);
+-- 10: a result in words the view doesn't list ("Concurred in"): the majority rule decides. 215-205,
+--     5 switches, 5 Democrats crossed. Close.
+select pg_temp.add_vote('h-998-1-10', null, 'Concurred in', 210, 0, 5, 205, 20);
 -- 7: a quorum call: no yea or nay votes, no tags.
 insert into votes (id, chamber, congress, session, roll_number, voted_at, question, result, official_totals, status, source_url)
 values ('h-998-1-7', 'house', 998, 1, 7, '2029-02-02 15:00+00', 'Call of the House', 'Passed', '{}'::jsonb, 'published', 'https://example.test/h-998-1-7');
@@ -98,6 +107,16 @@ select pg_temp.add_vote('s-998-1-4', '3/5', 'Motion Agreed to', 51, 2, 0, 46);
 -- 5: a 3/5 vote with 99 senators listed (a vacancy): 60 still needed (ceil 59.4); 58-41 fails by 2
 --    switches, with 10 crossing. Close, and the majority party's side lost.
 select pg_temp.add_vote('s-998-1-5', '3/5', 'Cloture Motion Rejected', 50, 2, 8, 39);
+-- 6: a veto override (2/3) that failed, "Veto Sustained": 63-37, 4 switches short, 10 Democrats
+--    crossed. Not close (4 > 3); the majority party's side (yea) lost.
+select pg_temp.add_vote('s-998-1-6', '2/3', 'Veto Sustained', 53, 0, 10, 37);
+-- 7: "Amendment Not Agreed to", 50-50 with no tie-breaker: 1 switch, 3 Republicans crossed. Close.
+select pg_temp.add_vote('s-998-1-7', '1/2', 'Amendment Not Agreed to', 3, 50, 47, 0);
+-- 8: an impeachment trial (2/3), "Not Guilty" 47-53 on party lines: 20 switches. Party-line.
+select pg_temp.add_vote('s-998-1-8', '2/3', 'Not Guilty', 0, 53, 47, 0);
+-- 9: cloture failing 58-1 with 41 absent: 60 needed, but only 1 senator voted nay, so no number of
+--    switches flips it (unknown). Bipartisan, lopsided, and the majority party's side lost.
+select pg_temp.add_vote('s-998-1-9', '3/5', 'Cloture Motion Rejected', 50, 1, 8, 0, 2, null, null, 39);
 
 refresh materialized view party_defections with no data;
 refresh materialized view member_missed_votes with no data;
@@ -116,29 +135,34 @@ begin
            case when bipartisan then 'B' else '.' end, case when lopsided then 'L' else '.' end,
            case when majority_lost then 'M' else '.' end, case when tie_breaker then 'T' else '.' end), ', ' order by vote_id)
     into got from vote_tags where congress = 998;
-  want := 'h-998-1-1 4/0 true .P...., h-998-1-2 1/14 true C....., h-998-1-3 1/120 true C....., '
-       || 'h-998-1-4 7/100 false C...M., h-998-1-5 205/10 true ..BL.., h-998-1-6 16/15 false ....M., '
-       || 'h-998-1-7 -/0 - ......, s-998-1-1 2/8 true C....., s-998-1-2 1/3 true C....T, '
-       || 's-998-1-3 3/0 true .P...., s-998-1-4 -/2 true ......, s-998-1-5 2/10 false C...M.';
+  want := 'h-998-1-1 4/0 true .P...., h-998-1-10 5/5 true C....., h-998-1-2 1/14 true C....., '
+       || 'h-998-1-3 1/120 true C....., h-998-1-4 7/100 false C...M., h-998-1-5 205/10 true ..BL.., '
+       || 'h-998-1-6 16/15 false ....M., h-998-1-7 -/0 - ......, h-998-1-8 3/81 true C....., '
+       || 'h-998-1-9 3/2 true ......, s-998-1-1 2/8 true C....., s-998-1-2 1/3 true C....T, '
+       || 's-998-1-3 3/0 true .P...., s-998-1-4 -/2 true ......, s-998-1-5 2/10 false C...M., '
+       || 's-998-1-6 4/10 false ....M., s-998-1-7 1/3 false C....., s-998-1-8 20/0 false .P...., '
+       || 's-998-1-9 -/1 false ..BLM.';
   if got is distinct from want then raise exception E'vote tags\n got: %\nwant: %', got, want; end if;
 
-  -- Tighter margins drop votes 4 (7 switches) and s-1 (2 switches); the change shows at once.
-  update vote_tag_settings set close_max_switch_house = 5, close_max_switch_senate = 1 where id = 1;
+  -- Tighter margins drop h-4 (7 switches), s-1 and s-5 (2 each); the change shows at once, and the
+  -- settings row records when it changed.
+  update vote_tag_settings set close_max_switch_house = 5, close_max_switch_senate = 1, updated_at = '2000-01-01' where id = 1;
+  if (select updated_at from vote_tag_settings) < now() then raise exception 'updated_at should be set on update'; end if;
   select string_agg(vote_id, ', ' order by vote_id) into got from vote_tags where congress = 998 and close;
-  want := 'h-998-1-2, h-998-1-3, s-998-1-2';
+  want := 'h-998-1-10, h-998-1-2, h-998-1-3, h-998-1-8, s-998-1-2, s-998-1-7';
   if got is distinct from want then raise exception 'close after tightening: got %, want %', got, want; end if;
 
   update vote_tag_settings set lopsided_share = 0.6 where id = 1;
   select string_agg(vote_id, ', ' order by vote_id) into got from vote_tags where congress = 998 and lopsided;
-  want := 'h-998-1-3, h-998-1-4, h-998-1-5, s-998-1-1';
+  want := 'h-998-1-3, h-998-1-4, h-998-1-5, h-998-1-8, s-998-1-1, s-998-1-6, s-998-1-9';
   if got is distinct from want then raise exception 'lopsided at 60%%: got %, want %', got, want; end if;
 end $$;
 
--- Visitors see the same rows (published votes only, through row-level security on votes).
+-- Visitors see the same rows.
 set local role anon;
 do $$
 begin
-  if (select count(*) from vote_tags where congress = 998) <> 12 then raise exception 'anon should see 12 tagged roll calls'; end if;
+  if (select count(*) from vote_tags where congress = 998) <> 19 then raise exception 'anon should see 19 tagged roll calls'; end if;
 end $$;
 reset role;
 

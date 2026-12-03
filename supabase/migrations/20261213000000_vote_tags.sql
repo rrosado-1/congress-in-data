@@ -12,15 +12,19 @@
 --
 -- Definitions (the /methodology page states them in words):
 --   Outcome. passed is from the published result ("Passed", "Agreed to", "Confirmed", "Sustained",
---     "Well Taken" pass; "Rejected", "Failed", "Defeated", "Not Sustained", "Not Well Taken" fail),
---     so a tie the Vice President broke counts the way the VP voted. A roll call with no yea or nay
---     votes (a quorum call) gets no outcome and no tags.
+--     "Well Taken", "Overridden", "Guilty" pass; "Rejected", "Failed", "Defeated", "Not Agreed to",
+--     "Not Sustained", "Not Well Taken", "Veto Sustained", "Not Guilty" fail), so a tie the Vice
+--     President broke counts the way the VP voted. A result in other words, or none, goes by the
+--     majority the vote needed. A roll call with no yea or nay votes (a quorum call) gets no
+--     outcome and no tags.
 --   Switches to flip (switch_to_flip). The fewest members who, switching from the winning side to the
 --     losing side, would have changed the result, given the majority the vote needed:
 --       1/2 (and the House's votes with no stated majority): more yeas than nays; a tie fails
 --       2/3: yeas at least twice the nays (two-thirds of those voting)
---       3/5: yeas at least three-fifths of the senators listed on the roll call (60 of 100)
---     A tie the Vice President broke is 1. Where the result doesn't match the majority the vote file
+--       3/5: yeas at least three-fifths of the senators listed on the roll call (60 of 100); in the
+--            House, three-fifths of those voting
+--     A tie the Vice President broke is 1. It's unknown when it would take more switches than there
+--     are members on the winning side (a cloture vote failing 58-1 with 41 absent). Where the result doesn't match the majority the vote file
 --     states (it happens: a 3/5 vote shown as agreed to 51-48), it's unknown and the vote isn't close.
 --   Crossovers. Democrats* and Republicans who voted yea or nay against their own party's side (as in
 --     party statistics: an independent counts with the caucus they vote with). A party with no side
@@ -54,6 +58,18 @@ create table if not exists vote_tag_settings (
 
 insert into vote_tag_settings (id) values (1) on conflict (id) do nothing;
 
+create or replace function vote_tag_settings_touch() returns trigger language plpgsql
+set search_path = pg_catalog, public as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists vote_tag_settings_touch on vote_tag_settings;
+create trigger vote_tag_settings_touch before update on vote_tag_settings
+  for each row execute function vote_tag_settings_touch();
+revoke all on function vote_tag_settings_touch() from public, anon, authenticated;
+
 alter table vote_tag_settings enable row level security;
 drop policy if exists "public read" on vote_tag_settings;
 create policy "public read" on vote_tag_settings for select to anon, authenticated using (true);
@@ -78,9 +94,6 @@ with base as (
     s.alignment,
     (s.d_yea + s.r_yea + s.other_yea)                                                       as yeas,
     (s.d_nay + s.r_nay + s.other_nay)                                                       as nays,
-    (s.d_yea + s.d_nay + s.d_present + s.d_not_voting
-      + s.r_yea + s.r_nay + s.r_present + s.r_not_voting
-      + s.other_yea + s.other_nay + s.other_present + s.other_not_voting)                     as listed,
     (s.d_yea + s.d_nay + s.d_present + s.d_not_voting)                                      as d_listed,
     (s.r_yea + s.r_nay + s.r_present + s.r_not_voting)                                      as r_listed,
     (case s.d_side when 'yea' then s.d_nay when 'nay' then s.d_yea else 0 end)
@@ -88,6 +101,12 @@ with base as (
     s.d_side,
     s.r_side,
     coalesce(v.majority_required, '1/2')                                                    as majority_required,
+    -- Yeas a 3/5 vote needs: three-fifths of the senators listed in the Senate (60 of 100, as
+    -- Senate Rule XXII counts senators "duly chosen and sworn"), of those voting in the House.
+    ceil(0.6 * case s.chamber when 'senate'
+      then (s.d_yea + s.d_nay + s.d_present + s.d_not_voting + s.r_yea + s.r_nay + s.r_present + s.r_not_voting
+            + s.other_yea + s.other_nay + s.other_present + s.other_not_voting)
+      else (s.d_yea + s.r_yea + s.other_yea + s.d_nay + s.r_nay + s.other_nay) end)          as three_fifths,
     v.result,
     v.tie_breaker is not null                                                               as tie_breaker
   from vote_party_sides s
@@ -98,24 +117,26 @@ outcome as (
     b.*,
     case
       when b.yeas + b.nays = 0 then null
-      when b.result ~* '(reject|fail|defeat|not sustained|not well taken)' then false
-      when b.result is not null then true
+      -- Failing words first: "Veto Sustained" (an override that failed), "Not Agreed to", "Not Guilty".
+      when b.result ~* '(veto sustained|reject|fail|defeat|not sustained|not well taken|not agreed|not passed|not guilty|not confirmed|not invoked)' then false
+      when b.result ~* '(pass|agreed|confirm|sustained|well taken|overridden|guilty|adopted|invoked|ordered)' then true
+      -- No result, or words not listed above: go by the majority the vote needed.
       when b.majority_required = '2/3' then b.yeas >= 2 * b.nays
-      when b.majority_required = '3/5' then b.yeas >= ceil(0.6 * b.listed)
+      when b.majority_required = '3/5' then b.yeas >= b.three_fifths
       else b.yeas > b.nays
     end as passed,
     -- The rule's own outcome, to check the result against.
     case
       when b.majority_required = '2/3' then b.yeas >= 2 * b.nays
-      when b.majority_required = '3/5' then b.yeas >= ceil(0.6 * b.listed)
+      when b.majority_required = '3/5' then b.yeas >= b.three_fifths
       else b.yeas > b.nays
     end as passes_rule,
     -- Switches to flip under the rule, from whichever side the rule says won.
     case
       when b.majority_required = '2/3' and b.yeas >= 2 * b.nays then floor((b.yeas - 2 * b.nays) / 3.0)::int + 1
       when b.majority_required = '2/3' then ceil((2 * b.nays - b.yeas) / 3.0)::int
-      when b.majority_required = '3/5' and b.yeas >= ceil(0.6 * b.listed) then (b.yeas - ceil(0.6 * b.listed))::int + 1
-      when b.majority_required = '3/5' then (ceil(0.6 * b.listed) - b.yeas)::int
+      when b.majority_required = '3/5' and b.yeas >= b.three_fifths then (b.yeas - b.three_fifths)::int + 1
+      when b.majority_required = '3/5' then (b.three_fifths - b.yeas)::int
       when b.yeas > b.nays then ceil((b.yeas - b.nays) / 2.0)::int
       else floor((b.nays - b.yeas) / 2.0)::int + 1
     end as rule_switch,
@@ -131,7 +152,9 @@ figures as (
     case
       when o.passed is null then null
       when o.tie_breaker then 1
-      when o.passed = o.passes_rule then o.rule_switch
+      -- Only members who voted on the winning side can switch; with many absences a 3/5 vote can
+      -- need more switches than there are winners (cloture failing 58-1), and then it's unknown.
+      when o.passed = o.passes_rule and o.rule_switch <= case when o.passed then o.yeas else o.nays end then o.rule_switch
     end as switch_to_flip
   from outcome o
 )

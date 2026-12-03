@@ -1,5 +1,5 @@
 import type { PeriodRow } from "./bill-view";
-import { PARTY_STATS_TAG } from "./party-stats";
+import { PARTY_STATS_TAG, statsNotReady } from "./party-stats";
 import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
 import { sortGroups, type CandidateTotal, type ElectionChoice, type PartyTally, type Position } from "./vote-math";
 import { DEFAULT_TAG_SETTINGS, VOTE_TAG_COLUMNS, type TagSettings, type VoteTagDef, type VoteTagRow } from "./vote-tags";
@@ -77,7 +77,14 @@ export async function listVotes(
     if (nominations === "only") query = query.eq("nomination", true);
     if (nominations === "hide") query = query.eq("nomination", false);
     const { data, count, error } = await query.range(from, from + PAGE_SIZE - 1);
-    if (error) return { votes: [], total: 0, tallies: new Map(), talliesAvailable: true, tags: new Map(), tagsAvailable: false };
+    if (error) {
+      // Not there yet (the migration isn't applied): say so. A page past the end (PGRST103) is
+      // just empty. Anything else is a real failure.
+      if (statsNotReady(error) || error.code === "PGRST103") {
+        return { votes: [], total: 0, tallies: new Map(), talliesAvailable: true, tags: new Map(), tagsAvailable: error.code === "PGRST103" };
+      }
+      throw new Error(`votes list (tag ${tag.slug}): ${error.message}`);
+    }
     const ids = ((data ?? []) as { vote_id: string }[]).map((r) => r.vote_id);
     total = count ?? ids.length;
     votes = [];
@@ -117,7 +124,10 @@ export async function voteTags(ids: string[]): Promise<{ tags: Map<string, VoteT
   const db = getSupabase(["votes", PARTY_STATS_TAG]);
   if (!db || ids.length === 0) return { tags, available: true };
   const { data, error } = await db.from("vote_tags").select(VOTE_TAG_COLUMNS).in("vote_id", ids);
-  if (error) return { tags, available: false };
+  if (error) {
+    if (statsNotReady(error)) return { tags, available: false };
+    throw new Error(`vote tags: ${error.message}`);
+  }
   for (const row of (data ?? []) as VoteTagRow[]) tags.set(row.vote_id, row);
   return { tags, available: true };
 }
