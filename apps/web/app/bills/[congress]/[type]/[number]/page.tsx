@@ -25,7 +25,7 @@ import { getBill, type BillVote } from "@/lib/bills";
 import { committeeHref } from "@/lib/committee-view";
 import { currentCongress } from "@/lib/congress";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "@/lib/format";
-import { groupName, type PartyTally } from "@/lib/vote-math";
+import { groupName, passMark, type PartyTally } from "@/lib/vote-math";
 import { lastSynced } from "@/lib/votes";
 import { JsonLd } from "@/components/JsonLd";
 import { billDescription, breadcrumbLd } from "@/lib/page-meta";
@@ -347,7 +347,7 @@ function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; ta
                       </div>
                     ) : null}
                     {others.length > 0 ? <div className="note">{others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}</div> : null}
-                    {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+                    {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups, v)} /> : null}
                   </td>
                   <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
                     {`${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}

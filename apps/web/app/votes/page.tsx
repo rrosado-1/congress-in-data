@@ -6,7 +6,7 @@ import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { listDescription } from "@/lib/page-meta";
 import { pageMetadata } from "@/lib/site";
 import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
-import { candidateRows, electionWinner, groupName } from "@/lib/vote-math";
+import { candidateRows, electionWinner, groupName, passMark } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 import { closeReason, tagBySlug, tagsOf, VOTE_TAGS } from "@/lib/vote-tags";
 
@@ -144,7 +144,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                             {others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}
                           </div>
                         ) : null}
-                        {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+                        {groups.length > 0 ? <TallyBar groups={groups} mark={passMark(v.majority_required, v.chamber, groups, v)} /> : null}
                         {tags.length > 0 ? (
                           <div className="tags" title={closeReason(tagRow) ?? undefined}>
                             {tags.map((t) => (

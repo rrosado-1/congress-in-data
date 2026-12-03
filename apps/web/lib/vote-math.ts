@@ -105,6 +105,84 @@ export function requiredText(majority: string, chamber: "house" | "senate"): str
   return REQUIRED_TEXT[majority] ?? majority;
 }
 
+/**
+ * Where a vote's pass line falls on its yea–nay bar (0 to 1 from the left), and the yeas it needed.
+ * The rule comes from the source: the Senate's majority requirement, or the fraction in the House
+ * Clerk's vote type ("2/3 YEA-AND-NAY"). Where the House record gives none it's a simple majority,
+ * and `inferred` is true. A three-fifths Senate vote counts every senator on the roll call (60 of
+ * 100, as Rule XXII counts senators sworn), the same as the vote tags; elsewhere it's those voting.
+ */
+export interface PassMark {
+  at: number;
+  need: number;
+  rule: string;
+  inferred: boolean;
+  label: string;
+}
+
+function ruleWords(rule: string, chamber: "house" | "senate"): string {
+  if (rule === "1/2") return "a simple majority of those voting";
+  if (rule === "2/3") return "two-thirds of those voting";
+  if (rule === "3/5") return chamber === "senate" ? "three-fifths of the senators on the roll call" : "three-fifths of those voting";
+  return `${rule} of those voting`;
+}
+
+/** A published result read as passed (true), failed (false) or unclear (null), with the same words as the vote_tags view. */
+export function resultPassed(result: string | null | undefined): boolean | null {
+  if (!result) return null;
+  if (/\b(veto sustained|reject|fail|defeat|not sustained|not well taken|not agreed|not passed|not guilty|not confirmed|not invoked)/i.test(result)) return false;
+  if (/\b(pass|agreed|confirm|sustained|well taken|overridden|guilty|adopted|invoked|ordered)/i.test(result)) return true;
+  return null;
+}
+
+/** What else passMark needs to know about the vote: its published result and whether the Vice President broke a tie. */
+export interface PassContext {
+  result?: string | null;
+  tie_breaker?: unknown;
+}
+
+export function passMark(
+  majority: string | null,
+  chamber: "house" | "senate" | null,
+  groups: readonly Tally[],
+  context: PassContext = {},
+): PassMark | null {
+  if (!chamber) return null;
+  const yea = groups.reduce((n, g) => n + g.yea, 0);
+  const nay = groups.reduce((n, g) => n + g.nay, 0);
+  const voting = yea + nay;
+  if (voting === 0) return null;
+  const rule = majority ?? "1/2";
+  const m = rule.match(/^(\d+)\/(\d+)$/);
+  if (!m || Number(m[2]) === 0) return null;
+  const share = Number(m[1]) / Number(m[2]);
+  // A Senate tie on a simple-majority question that the Vice President broke.
+  const vpTie = chamber === "senate" && rule === "1/2" && yea === nay && context.tie_breaker != null;
+  let need: number;
+  let at: number;
+  if (rule === "1/2") {
+    need = Math.floor(voting / 2) + 1;
+    // Just past the middle, so a tie (which fails) stops short of the line; a broken tie sits on it.
+    at = vpTie ? 0.5 : need / voting;
+  } else if (rule === "3/5" && chamber === "senate") {
+    const listed = groups.reduce((n, g) => n + g.yea + g.nay + g.present + g.not_voting, 0);
+    need = Math.ceil(0.6 * listed);
+    at = Math.min(1, need / voting);
+  } else {
+    need = Math.ceil(share * voting);
+    at = share;
+  }
+  // Where the published result disagrees with the rule (a rare record quirk), the line would mislead, so none is drawn.
+  const passed = resultPassed(context.result);
+  if (passed !== null && passed !== (vpTie || yea >= need)) return null;
+  const inferred = majority === null;
+  const yeas = `${need.toLocaleString("en-US")} ${need === 1 ? "yea" : "yeas"}`;
+  const label = vpTie
+    ? `Needed to pass: ${yeas}, a simple majority of those voting, or a tie broken by the Vice President.`
+    : `Needed to pass: ${yeas}, ${ruleWords(rule, chamber)}${inferred ? " (assumed; the House record doesn't name a rule)" : ""}.`;
+  return { at, need, rule, inferred, label };
+}
+
 /** Senate nomination votes are left out of party statistics unless the reader turns them on. */
 export const COUNT_NOMINATIONS_BY_DEFAULT = false;
 

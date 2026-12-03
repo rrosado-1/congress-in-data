@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, resultPassed, sortGroups, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -79,5 +79,68 @@ describe("Speaker elections", () => {
     // Present doesn't count toward the votes cast: 216 of 431 named is a majority.
     expect(electionWinner(candidateRows([], [{ candidate: "A", total: 216 }, { candidate: "B", total: 215 }, { candidate: "Present", total: 3 }]))?.candidate).toBe("A");
     expect(electionWinner(candidateRows([], [{ candidate: "A", total: 1 }, { candidate: "B", total: 1 }]))).toBeNull();
+  });
+});
+
+describe("pass line", () => {
+  const g = (caucus: string, yea: number, nay: number, present = 0, not_voting = 0): PartyTally => ({ caucus, yea, nay, present, not_voting, independents: 0 });
+  it("puts a simple majority just past the middle, so a tie falls short", () => {
+    const m = passMark("1/2", "senate", [g("D", 47, 0), g("R", 2, 50)]);
+    expect(m?.at).toBeCloseTo(50 / 99);
+    expect(m?.need).toBe(50);
+    expect(m?.inferred).toBe(false);
+    const tie = passMark("1/2", "senate", [g("D", 47, 3), g("R", 3, 47)]);
+    expect(tie?.need).toBe(51);
+    expect(tie!.at).toBeGreaterThan(0.5);
+  });
+  it("lets a tie the Vice President broke reach the line, and says so", () => {
+    const m = passMark("1/2", "senate", [g("D", 0, 47), g("R", 50, 3)], { result: "Nomination Confirmed", tie_breaker: { by_whom: "Vice President", vote: "Yea" } });
+    expect(m?.at).toBe(0.5);
+    expect(m?.label).toContain("tie broken by the Vice President");
+  });
+  it("draws no line where the published result disagrees with the stated rule", () => {
+    // s-119-1-334: marked three-fifths, yet "Motion Agreed to" at 51-48.
+    expect(passMark("3/5", "senate", [g("D", 0, 47), g("R", 51, 1, 0, 1)], { result: "Motion Agreed to" })).toBeNull();
+    // Agreeing results keep the line.
+    expect(passMark("3/5", "senate", [g("D", 4, 43), g("R", 53, 0)], { result: "Cloture on the Motion to Proceed Rejected" })?.need).toBe(60);
+    expect(passMark("2/3", "house", [g("D", 207, 0), g("R", 203, 0)], { result: "Passed" })?.need).toBe(274);
+  });
+  it("puts Senate cloture at 60 of the senators listed, not of those voting", () => {
+    // Senate 254: cloture rejected 57-43, every senator voting.
+    const full = passMark("3/5", "senate", [g("D", 4, 43), g("R", 53, 0)]);
+    expect(full?.need).toBe(60);
+    expect(full?.at).toBeCloseTo(0.6);
+    // With absences the line moves right: 60 of 100 needed, 90 voting.
+    const absent = passMark("3/5", "senate", [g("D", 3, 37, 0, 5), g("R", 50, 0, 0, 5)]);
+    expect(absent?.need).toBe(60);
+    expect(absent?.at).toBeCloseTo(60 / 90);
+    // Fewer yeas and nays together than the 60 needed: the line sits at the end.
+    expect(passMark("3/5", "senate", [g("D", 0, 1, 0, 46), g("R", 58, 0, 0, 0)])?.at).toBe(1);
+  });
+  it("counts House three-fifths and two-thirds among those voting", () => {
+    expect(passMark("3/5", "house", [g("D", 100, 100), g("R", 100, 0)])?.need).toBe(180);
+    const s = passMark("2/3", "house", [g("D", 200, 10), g("R", 80, 130)]);
+    expect(s?.at).toBeCloseTo(2 / 3);
+    expect(s?.need).toBe(280);
+  });
+  it("assumes a simple majority where the House record names no rule, and says so", () => {
+    const m = passMark(null, "house", [g("D", 210, 0), g("R", 4, 208)]);
+    expect(m?.rule).toBe("1/2");
+    expect(m?.inferred).toBe(true);
+    expect(m?.need).toBe(212);
+    expect(m?.label).toContain("assumed");
+  });
+  it("reads published results the way the vote tags do", () => {
+    expect(resultPassed("Cloture on the Motion to Proceed Rejected")).toBe(false);
+    expect(resultPassed("Veto Sustained")).toBe(false);
+    expect(resultPassed("Point of Order Not Well Taken")).toBe(false);
+    expect(resultPassed("Nomination Confirmed")).toBe(true);
+    expect(resultPassed("Passed")).toBe(true);
+    expect(resultPassed("Quorum present")).toBeNull();
+    expect(resultPassed(null)).toBeNull();
+  });
+  it("has no line for a vote with no yeas or nays", () => {
+    expect(passMark(null, "house", [g("D", 0, 0, 200), g("R", 0, 0, 210)])).toBeNull();
+    expect(passMark("1/2", null, [g("D", 1, 0)])).toBeNull();
   });
 });
