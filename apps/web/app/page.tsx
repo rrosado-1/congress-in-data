@@ -22,10 +22,10 @@ import {
   type FeedWindow,
 } from "@/lib/feed-view";
 import { chamberName, ordinal, voteTitle } from "@/lib/format";
-import type { PartyTally } from "@/lib/vote-math";
+import { passMark, type PartyTally } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
 import { pageMetadata, siteUrl } from "@/lib/site";
-import { lastSynced, partyTallies } from "@/lib/votes";
+import { lastSynced, partyTallies, voteRules } from "@/lib/votes";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -41,7 +41,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
   const [page, synced, load] = await Promise.all([listFeed(w), lastSynced(), billLoad(congress)]);
   const ok = page?.state === "ok" ? page : null;
   const voteIds = ok ? ok.rows.filter((r) => r.kind === "vote" && !r.election && r.vote_id).map((r) => r.vote_id!) : [];
-  const { tallies } = await partyTallies(voteIds);
+  const [{ tallies }, rules] = await Promise.all([partyTallies(voteIds), voteRules(voteIds)]);
   const range = rangeText(w.from, w.until);
   const chip = (label: string, chamber: FeedChamber) => (
     <Link
@@ -91,7 +91,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
                     {dayHeading(d.day, w.today)}
                   </div>
                   {d.rows.map((r) => (
-                    <Item key={r.id} row={r} groups={tallies.get(r.vote_id ?? "") ?? []} congress={congress} />
+                    <Item key={r.id} row={r} groups={tallies.get(r.vote_id ?? "") ?? []} rules={rules} congress={congress} />
                   ))}
                 </div>
               ))
@@ -122,7 +122,7 @@ function BillLoadNote({ load, congress }: { load: Awaited<ReturnType<typeof bill
   return null;
 }
 
-function Item({ row, groups, congress }: { row: FeedRow; groups: PartyTally[]; congress: number }) {
+function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTally[]; rules: Map<string, string | null>; congress: number }) {
   const href = rowHref(row, congress);
   const body = (
     <>
@@ -151,7 +151,9 @@ function Item({ row, groups, congress }: { row: FeedRow; groups: PartyTally[]; c
         {row.kind === "vote" ? (
           <>
             <div className="q">{cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }))}</div>
-            {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+            {groups.length > 0 ? (
+              <TallyBar groups={groups} mark={rules.has(row.vote_id ?? "") ? passMark(rules.get(row.vote_id ?? "") ?? null, row.chamber, groups) : null} />
+            ) : null}
             <div className="tags">
               {row.nomination ? <span className="nomt">Nomination</span> : null}
               {row.election ? <span>Speaker election</span> : null}

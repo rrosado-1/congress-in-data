@@ -105,6 +105,55 @@ export function requiredText(majority: string, chamber: "house" | "senate"): str
   return REQUIRED_TEXT[majority] ?? majority;
 }
 
+/**
+ * Where a vote's pass line falls on its yea–nay bar (0 to 1 from the left), and the yeas it needed.
+ * The rule comes from the source: the Senate's majority requirement, or the fraction in the House
+ * Clerk's vote type ("2/3 YEA-AND-NAY"). Where the House record gives none it's a simple majority,
+ * and `inferred` is true. A three-fifths Senate vote counts every senator on the roll call (60 of
+ * 100, as Rule XXII counts senators sworn), the same as the vote tags; elsewhere it's those voting.
+ */
+export interface PassMark {
+  at: number;
+  need: number;
+  rule: string;
+  inferred: boolean;
+  label: string;
+}
+
+function ruleWords(rule: string, chamber: "house" | "senate"): string {
+  if (rule === "1/2") return "a simple majority of those voting";
+  if (rule === "2/3") return "two-thirds of those voting";
+  if (rule === "3/5") return chamber === "senate" ? "three-fifths of the senators on the roll call" : "three-fifths of those voting";
+  return `${rule} of those voting`;
+}
+
+export function passMark(majority: string | null, chamber: "house" | "senate" | null, groups: readonly Tally[]): PassMark | null {
+  if (!chamber) return null;
+  const yea = groups.reduce((n, g) => n + g.yea, 0);
+  const voting = yea + groups.reduce((n, g) => n + g.nay, 0);
+  if (voting === 0) return null;
+  const rule = majority ?? "1/2";
+  const m = rule.match(/^(\d+)\/(\d+)$/);
+  if (!m || Number(m[2]) === 0) return null;
+  const share = Number(m[1]) / Number(m[2]);
+  let need: number;
+  let at: number;
+  if (rule === "1/2") {
+    need = Math.floor(voting / 2) + 1;
+    at = 0.5;
+  } else if (rule === "3/5" && chamber === "senate") {
+    const listed = groups.reduce((n, g) => n + g.yea + g.nay + g.present + g.not_voting, 0);
+    need = Math.ceil(0.6 * listed);
+    at = Math.min(1, need / voting);
+  } else {
+    need = Math.ceil(share * voting);
+    at = share;
+  }
+  const inferred = majority === null;
+  const label = `Needed to pass: ${need.toLocaleString("en-US")} ${need === 1 ? "yea" : "yeas"}, ${ruleWords(rule, chamber)}${inferred ? " (the usual rule; the House record doesn't name one)" : ""}.`;
+  return { at, need, rule, inferred, label };
+}
+
 /** Senate nomination votes are left out of party statistics unless the reader turns them on. */
 export const COUNT_NOMINATIONS_BY_DEFAULT = false;
 

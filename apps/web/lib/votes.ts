@@ -158,6 +158,17 @@ export async function partyTallies(ids: string[]): Promise<{ tallies: Map<string
   return { tallies, available: true };
 }
 
+/** Each vote's required majority (votes.majority_required), for the pass line on its tally bar. */
+export async function voteRules(ids: string[]): Promise<Map<string, string | null>> {
+  const rules = new Map<string, string | null>();
+  const db = getSupabase(["votes"]);
+  if (!db || ids.length === 0) return rules;
+  const { data, error } = await db.from("votes").select("id, majority_required").in("id", ids);
+  if (error) return rules;
+  for (const row of (data ?? []) as { id: string; majority_required: string | null }[]) rules.set(row.id, row.majority_required);
+  return rules;
+}
+
 export interface MemberPosition {
   bioguide_id: string;
   position: Position;

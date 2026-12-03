@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Roster, type RosterMember } from "@/components/Roster";
 import { Stamp } from "@/components/Stamp";
+import { TallyBar } from "@/components/TallyBar";
 import { billLabel, billUrl, chamberName, dayDate, longDateTime, ordinal, voteTitle } from "@/lib/format";
 import {
   alignment,
@@ -15,6 +16,7 @@ import {
   groupName,
   memberLabel,
   POSITION_LABEL,
+  passMark,
   requiredText,
   sortGroups,
   tallyOf,
@@ -90,6 +92,7 @@ export default async function VotePage({ params }: { params: Params }) {
   const total = tallyOf(positions.map((p) => p.position));
   const official = v.official_totals ?? total;
   const align = alignment(groups);
+  const mark = passMark(v.majority_required, v.chamber, groups);
   const d = byCaucus.get("D");
   const r = byCaucus.get("R");
   const sideWord = (g: PartyTally | undefined) => (g && g.yea > g.nay ? "yea" : "nay");
@@ -158,9 +161,10 @@ export default async function VotePage({ params }: { params: Params }) {
             <div className="big">
               {official.yea}–{official.nay}
             </div>
+            {groups.length > 0 ? <TallyBar groups={groups} mark={mark} /> : null}
             <p className="note">
               Yea–nay.
-              {v.majority_required ? ` Required: ${requiredText(v.majority_required, v.chamber)}.` : null}
+              {mark ? ` ${mark.label}` : v.majority_required ? ` Required: ${requiredText(v.majority_required, v.chamber)}.` : null}
               {official.present ? ` ${official.present} answered present.` : null}
               {v.tie_breaker?.vote ? ` Tie broken by the ${v.tie_breaker.by_whom ?? "Vice President"}, voting ${v.tie_breaker.vote.toLowerCase()}.` : null}
             </p>

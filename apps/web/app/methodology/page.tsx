@@ -179,6 +179,30 @@ export default async function MethodologyPage() {
         </dl>
       </section>
 
+      <section className="sec" id="pass-line">
+        <h2>What a vote needed to pass</h2>
+        <p className="note">
+          The yellow line on a vote&apos;s yea–nay bar marks how many yeas it needed. Yeas fill the bar from the left, so a vote
+          whose yeas reach the line passed by its rule. The rule comes from the official record: the Senate&apos;s majority
+          requirement on each roll call, and the fraction in the House Clerk&apos;s vote type (&ldquo;2/3 YEA-AND-NAY&rdquo; for
+          a motion to suspend the rules or a veto override). When the House record names no fraction, the vote is shown as
+          needing a simple majority, the House&apos;s usual rule, and the line&apos;s label says so.
+        </p>
+        <dl className="defs">
+          <dt>Simple majority</dt>
+          <dd>More yeas than nays among those voting; a tie fails. The line is at the middle of the bar.</dd>
+          <dt>Two-thirds</dt>
+          <dd>At least twice as many yeas as nays among those voting. The line is two-thirds of the way along.</dd>
+          <dt>Three-fifths</dt>
+          <dd>
+            In the Senate, three-fifths of the senators listed on the roll call, usually 60 of 100, however many vote; most cloture
+            votes on legislation need it. Senators who didn&apos;t vote aren&apos;t on the bar, so the line sits further right
+            when some are absent, and at the end of the bar when even every yea and nay together falls short. Cloture on
+            nominations needs only a simple majority. In the House, three-fifths of those voting.
+          </dd>
+        </dl>
+      </section>
+
       <section className="sec" id="vote-tags">
         <h2>Vote tags</h2>
         <p className="note">

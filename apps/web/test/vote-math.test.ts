@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, sortGroups, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -79,5 +79,44 @@ describe("Speaker elections", () => {
     // Present doesn't count toward the votes cast: 216 of 431 named is a majority.
     expect(electionWinner(candidateRows([], [{ candidate: "A", total: 216 }, { candidate: "B", total: 215 }, { candidate: "Present", total: 3 }]))?.candidate).toBe("A");
     expect(electionWinner(candidateRows([], [{ candidate: "A", total: 1 }, { candidate: "B", total: 1 }]))).toBeNull();
+  });
+});
+
+describe("pass line", () => {
+  const g = (caucus: string, yea: number, nay: number, present = 0, not_voting = 0): PartyTally => ({ caucus, yea, nay, present, not_voting, independents: 0 });
+  it("puts a simple majority at the middle", () => {
+    const m = passMark("1/2", "senate", [g("D", 47, 0), g("R", 2, 50)]);
+    expect(m?.at).toBe(0.5);
+    expect(m?.need).toBe(50);
+    expect(m?.inferred).toBe(false);
+  });
+  it("puts Senate cloture at 60 of the senators listed, not of those voting", () => {
+    // Senate 254: cloture rejected 57-43, every senator voting.
+    const full = passMark("3/5", "senate", [g("D", 4, 43), g("R", 53, 0)]);
+    expect(full?.need).toBe(60);
+    expect(full?.at).toBeCloseTo(0.6);
+    // With absences the line moves right: 60 of 100 needed, 90 voting.
+    const absent = passMark("3/5", "senate", [g("D", 3, 37, 0, 5), g("R", 50, 0, 0, 5)]);
+    expect(absent?.need).toBe(60);
+    expect(absent?.at).toBeCloseTo(60 / 90);
+    // Fewer yeas and nays together than the 60 needed: the line sits at the end.
+    expect(passMark("3/5", "senate", [g("D", 0, 1, 0, 46), g("R", 58, 0, 0, 0)])?.at).toBe(1);
+  });
+  it("counts House three-fifths and two-thirds among those voting", () => {
+    expect(passMark("3/5", "house", [g("D", 100, 100), g("R", 100, 0)])?.need).toBe(180);
+    const s = passMark("2/3", "house", [g("D", 200, 10), g("R", 80, 130)]);
+    expect(s?.at).toBeCloseTo(2 / 3);
+    expect(s?.need).toBe(280);
+  });
+  it("assumes a simple majority where the House record names no rule, and says so", () => {
+    const m = passMark(null, "house", [g("D", 210, 0), g("R", 4, 208)]);
+    expect(m?.rule).toBe("1/2");
+    expect(m?.inferred).toBe(true);
+    expect(m?.need).toBe(212);
+    expect(m?.label).toContain("doesn't name one");
+  });
+  it("has no line for a vote with no yeas or nays", () => {
+    expect(passMark(null, "house", [g("D", 0, 0, 200), g("R", 0, 0, 210)])).toBeNull();
+    expect(passMark("1/2", null, [g("D", 1, 0)])).toBeNull();
   });
 });
