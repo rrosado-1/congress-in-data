@@ -254,6 +254,20 @@ Four materialized views (`supabase/migrations/20261209000000_party_stats.sql`) h
 
 `party_vote_summary` and `party_unity_totals` are plain views over them for the parties page. After any run whose cache tags show stored votes changed, and after every nightly run, the sync calls `refresh_party_stats()` (all four views in one transaction, concurrent except the first refresh of a view that was never filled) and then sends the `party-stats` tag. A failed refresh is handled like the feed's: the site keeps the previous figures and the run's `sync_runs.summary.party_stats` is `{ "refreshed": false, "error": ... }`. Refresh by hand with `select * from refresh_party_stats()`. The views take under 3 MB a Congress; `supabase/checks/party_stats.sql` has data checks to run by hand once they're filled. Visitors may select from them and nothing else.
 
+### Vote tags
+
+`supabase/migrations/20261213000000_vote_tags.sql` adds `vote_tags`, a plain view with one row per published yea-or-nay roll call and a boolean per tag: `close`, `party_line`, `bipartisan`, `lopsided`, `majority_lost` and `tie_breaker`, with the figures behind them (`switch_to_flip`, the fewest members switching sides that would change the result, and `crossovers`, Democrats* and Republicans who voted against their party's side). A vote is close when `switch_to_flip` is within the chamber's margin and at least that many members crossed party lines. The /votes list filters by one tag (`?tag=close`) and highlights close votes; vote pages show their tags and why a close vote is close; /methodology states the definitions with the current margins.
+
+The margins live in `vote_tag_settings` (one row) and visitors can read them. To change them, run SQL against the database (the SQL editor in Supabase, or `psql "$SUPABASE_DB_URL"`):
+
+```sql
+update vote_tag_settings
+set close_max_switch_house = 10, close_max_switch_senate = 3, lopsided_share = 0.9, updated_at = now()
+where id = 1;
+```
+
+The view reads the settings on every query, so nothing needs refreshing; the site shows the change within its cache time (an hour) or after the next sync that stores votes. The view is built on `vote_party_sides`, so tags follow the party statistics refresh. `supabase/tests/vote_tags.sql` checks the definitions on built roll calls.
+
 ### Committees
 
 Phase 4's data layer (`supabase/migrations/20261210000000_committees.sql`, `packages/sync/src/committees/`). Codes are Congress.gov's `systemCode`, as `bill_committees` stores them: four letters and two digits (`hsju00`, `hsag03`). Most full committees end in `00` and most subcommittees share their committee's first four letters, but not all (`hlqj00` is a select subcommittee under `hsju00`, `hzgo34` a task force under `hsgo00`), so a committee's parent comes from the sources, never from its code. congress-legislators' IDs map to them by lower case plus `00`, or plus the subcommittee's ID (`HSAG` + `03` is `hsag03`), except two House select bodies Congress.gov codes `hl`: `HSZS` is `hlzs00` and `HSQJ` is `hlqj00` (`LEGISLATORS_PREFIX_ALIASES`). On the files of Dec 2, 2026 every congress-legislators committee, subcommittee and roster maps to a code Congress.gov lists, and so do all 69 codes in `bill_committees`.

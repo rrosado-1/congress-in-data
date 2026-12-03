@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site";
 import Link from "next/link";
+import { percent } from "@/lib/vote-tags";
+import { tagSettings } from "@/lib/votes";
 
 export const metadata: Metadata = pageMetadata({
   title: "Methodology",
@@ -8,7 +10,8 @@ export const metadata: Metadata = pageMetadata({
   path: "/methodology",
 });
 
-export default function MethodologyPage() {
+export default async function MethodologyPage() {
+  const tags = await tagSettings();
   return (
     <>
       <h1>Methodology and definitions</h1>
@@ -173,6 +176,51 @@ export default function MethodologyPage() {
             Party statistics are worked out again after each sync that stores new or changed votes, and after each nightly sync. If that
             fails, the previous figures stay up until the next one succeeds.
           </dd>
+        </dl>
+      </section>
+
+      <section className="sec" id="vote-tags">
+        <h2>Vote tags</h2>
+        <p className="note">
+          Labels on the <Link href="/votes">Votes</Link> list and vote pages that pick out kinds of roll calls; the list can be
+          filtered to one. They count published yea-or-nay roll calls, not Speaker elections, and group members as above. A roll
+          call with no yea or nay votes, such as a quorum call, gets no tags. The margins below are settings the site can change.
+        </p>
+        <dl className="defs">
+          <dt id="tag-switch">Switches to flip the result</dt>
+          <dd>
+            The fewest members who, moving from the winning side to the losing side, would have changed the result, given the
+            majority the vote needed: more yeas than nays for a simple majority (a tie fails), twice as many yeas as nays for
+            two-thirds of those voting, and three-fifths of the senators listed on the roll call (60 of 100) for three-fifths. A
+            tie the Vice President broke takes one switch. Whether a vote passed is taken from its published result.
+          </dd>
+          <dt id="tag-close">Close</dt>
+          <dd>
+            {tags.close_max_switch_house} or fewer House members, or {tags.close_max_switch_senate} or fewer senators, switching
+            sides would have changed the result, and at least that many Democrats* and Republicans actually voted against their
+            own party&apos;s side. A narrow vote along party lines isn&apos;t close by this test: with every member voting with
+            their party, the result was never really in doubt. Close votes are highlighted on the Votes list. If a vote&apos;s
+            published result doesn&apos;t match the majority it says it needed, its switches are unknown and it isn&apos;t
+            tagged close.
+          </dd>
+          <dt id="tag-party-line">Party-line</dt>
+          <dd>
+            A <a href="#party-unity">party unity vote</a> where every Democrat* and Republican who voted yea or nay took their
+            party&apos;s side.
+          </dd>
+          <dt>Bipartisan</dt>
+          <dd>
+            A <a href="#bipartisan">bipartisan vote</a>, as defined above.
+          </dd>
+          <dt id="tag-lopsided">Lopsided</dt>
+          <dd>The larger side had {percent(tags.lopsided_share)} or more of the yea and nay votes.</dd>
+          <dt id="tag-majority-lost">Majority party lost</dt>
+          <dd>
+            The side of the party with more members listed on the roll call lost. With equal numbers, or if that party had no
+            side, no party lost.
+          </dd>
+          <dt id="tag-tie-breaker">VP tie-breaker</dt>
+          <dd>The Senate tied and the Vice President cast the deciding vote.</dd>
         </dl>
       </section>
 

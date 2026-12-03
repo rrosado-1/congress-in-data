@@ -8,6 +8,7 @@ import { pageMetadata } from "@/lib/site";
 import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
 import { candidateRows, electionWinner, groupName } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
+import { closeReason, tagBySlug, tagsOf, VOTE_TAGS } from "@/lib/vote-tags";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -28,14 +29,17 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
   const chamber = pick<ChamberFilter>(params.chamber, ["all", "house", "senate"], "all");
   const nominations = pick<NominationFilter>(params.nominations, ["all", "only", "hide"], "all");
   const page = Math.max(1, Math.min(1000, Number.parseInt(String(params.page ?? "1"), 10) || 1));
+  const tagDef = tagBySlug(params.tag);
+  const tag = tagDef?.slug ?? "any";
 
-  const [list, synced] = await Promise.all([listVotes(congress, chamber, nominations, page), lastSynced()]);
+  const [list, synced] = await Promise.all([listVotes(congress, chamber, nominations, page, tagDef), lastSynced()]);
   const href = (change: Record<string, string | number>) => {
-    const next = { congress, chamber, nominations, page: 1, ...change } as Record<string, string | number>;
+    const next = { congress, chamber, nominations, tag, page: 1, ...change } as Record<string, string | number>;
     const q = new URLSearchParams();
     if (Number(next.congress) !== latest) q.set("congress", String(next.congress));
     if (next.chamber !== "all") q.set("chamber", String(next.chamber));
     if (next.nominations !== "all") q.set("nominations", String(next.nominations));
+    if (next.tag !== "any") q.set("tag", String(next.tag));
     if (next.page !== 1) q.set("page", String(next.page));
     const s = q.toString();
     return s ? `/votes?${s}` : "/votes";
@@ -67,13 +71,24 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
           {chip("Nominations only", { nominations: "only" }, nominations === "only")}
           {chip("Hide nominations", { nominations: "hide" }, nominations === "hide")}
         </div>
+        <div className="chips" role="group" aria-label="Tags">
+          {chip("Any vote", { tag: "any" }, tag === "any")}
+          {VOTE_TAGS.map((t) => chip(t.label, { tag: t.slug }, tag === t.slug))}
+        </div>
       </div>
+      {tagDef ? (
+        <p className="note">
+          Showing {tagDef.label.toLowerCase()} votes. <Link href={`/methodology#${tagDef.anchor}`}>What counts</Link>.
+        </p>
+      ) : null}
 
       {!list ? (
         <p className="note">The database isn&apos;t connected yet.</p>
+      ) : tagDef && !list.tagsAvailable ? (
+        <p className="note">Vote tags appear once the site&apos;s database update is applied.</p>
       ) : list.votes.length === 0 ? (
         <p className="note">
-          {chamber === "all" && nominations === "all" && page === 1 ? `No votes in the ${ordinal(congress)} Congress yet.` : "No votes match."}
+          {chamber === "all" && nominations === "all" && tag === "any" && page === 1 ? `No votes in the ${ordinal(congress)} Congress yet.` : "No votes match."}
           {congress === latest && congressChoices(now).includes(congress - 1) ? (
             <>
               {" "}
@@ -106,8 +121,10 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                   const totals = v.official_totals;
                   const election = isElection(v);
                   const winner = election ? electionWinner(candidateRows([], totals?.candidates)) : null;
+                  const tagRow = list.tags.get(v.id);
+                  const tags = tagsOf(tagRow);
                   return (
-                    <tr key={v.id}>
+                    <tr key={v.id} className={tagRow?.close ? "close" : undefined}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
                         {shortDate(v.voted_at)}
                         <br />
@@ -126,6 +143,15 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                           </div>
                         ) : null}
                         {groups.length > 0 ? <TallyBar groups={groups} /> : null}
+                        {tags.length > 0 ? (
+                          <div className="tags" title={closeReason(tagRow) ?? undefined}>
+                            {tags.map((t) => (
+                              <span key={t.key} className={t.key === "close" ? "closet" : undefined}>
+                                {t.label}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </td>
                       <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
                         {election ? (winner ? `${winner.candidate} ${winner.total}` : "No winner") : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}

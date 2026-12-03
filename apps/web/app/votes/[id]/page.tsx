@@ -22,7 +22,9 @@ import {
 } from "@/lib/vote-math";
 import { billPath, shortTitle, stageText } from "@/lib/bill-view";
 import { getVoteBillLink, type VoteBillLink } from "@/lib/bills";
-import { getVote, isElection, lastSynced, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
+import { getVote, isElection, lastSynced, voteTags, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
+import { closeReason, tagsOf, type VoteTagDef } from "@/lib/vote-tags";
+import { currentCongress } from "@/lib/congress";
 import { JsonLd } from "@/components/JsonLd";
 import { breadcrumbLd, voteDescription } from "@/lib/page-meta";
 import { pageMetadata, siteUrl } from "@/lib/site";
@@ -77,7 +79,7 @@ const POS_CLASS = { yea: "y", nay: "n", present: "v", not_voting: "v" } as const
 export default async function VotePage({ params }: { params: Params }) {
   const { id } = await params;
   if (!VOTE_ID.test(id)) notFound();
-  const [detail, synced, link] = await Promise.all([getVote(id), lastSynced(), getVoteBillLink(id)]);
+  const [detail, synced, link, tagged] = await Promise.all([getVote(id), lastSynced(), getVoteBillLink(id), voteTags([id])]);
   if (detail === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
   if (detail === null) notFound();
   if (isElection(detail.vote)) return <ElectionPage vote={detail.vote} choices={detail.choices} synced={synced} />;
@@ -105,6 +107,11 @@ export default async function VotePage({ params }: { params: Params }) {
   // this roll call), on its page here once it's stored, else on Congress.gov.
   const billId = link?.linked_bill_id ?? v.bill_id;
   const billHref = billId ? (link?.bill ? billPath(billId) : billUrl(billId)) : null;
+  const tagRow = tagged.tags.get(v.id);
+  // Tags from the vote_tags view; until it exists, the bipartisan label from the page's own count.
+  const tags = tagRow ? tagsOf(tagRow) : [];
+  const why = closeReason(tagRow);
+  const tagHref = (t: VoteTagDef) => `/votes?${v.congress !== currentCongress(new Date()) ? `congress=${v.congress}&` : ""}tag=${t.slug}`;
 
   return (
     <>
@@ -120,7 +127,14 @@ export default async function VotePage({ params }: { params: Params }) {
       </div>
       <div className="tags">
         {v.nomination_ref ? <span className="nomt">Nomination</span> : null}
-        {align === "unity" ? <span>Party unity vote</span> : align === "bipartisan" ? <span>Bipartisan</span> : null}
+        {align === "unity" ? <span>Party unity vote</span> : align === "bipartisan" && !tagRow ? <span>Bipartisan</span> : null}
+        {tags.map((t) => (
+          <span key={t.key} className={t.key === "close" ? "closet" : undefined}>
+            <Link href={tagHref(t)} style={{ textDecoration: "none" }}>
+              {t.label}
+            </Link>
+          </span>
+        ))}
       </div>
       <h1 style={{ maxWidth: "30ch" }}>{voteTitle(v)}</h1>
       <p className="lede">
@@ -164,6 +178,11 @@ export default async function VotePage({ params }: { params: Params }) {
               )}{" "}
               <Link href="/methodology">Definitions</Link>
             </p>
+            {why ? (
+              <p style={{ margin: "10px 0 0" }}>
+                <b>Close vote.</b> {why} <Link href="/methodology#tag-close">What counts</Link>
+              </p>
+            ) : null}
           </div>
           <div className="scroll" style={{ marginTop: 22 }}>
             <table>
