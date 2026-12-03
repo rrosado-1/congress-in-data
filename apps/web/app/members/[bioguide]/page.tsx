@@ -136,10 +136,12 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                   {votes.map((mv) => (
                     <tr key={mv.vote.id}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
-                        {shortDate(mv.vote.voted_at)}
-                        <br />
-                        <span className="note">
-                          {chamberName(mv.vote.chamber)} {mv.vote.roll_number}
+                        <span>
+                          {shortDate(mv.vote.voted_at)}
+                          <br />
+                          <span className="note">
+                            {chamberName(mv.vote.chamber)} {mv.vote.roll_number}
+                          </span>
                         </span>
                       </td>
                       <td data-l="" className="l">
@@ -147,13 +149,15 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                         {mv.vote.nomination_ref ? <span className="note"> (nomination)</span> : null}
                       </td>
                       <td data-l={member.last_name}>
-                        <span className={`pos ${POS_CLASS[mv.position]}`}>{POSITION_LABEL[mv.position]}</span>
-                        {mv.party_at_vote !== mv.caucus_at_vote ? <div className="note">counted with {groupName(mv.caucus_at_vote)}</div> : null}
-                        {marked.has(mv.vote.id) ? (
-                          <div className="note">
-                            <span className="pos n">Against party</span>
-                          </div>
-                        ) : null}
+                        <div>
+                          <span className={`pos ${POS_CLASS[mv.position]}`}>{POSITION_LABEL[mv.position]}</span>
+                          {mv.party_at_vote !== mv.caucus_at_vote ? <div className="note">counted with {groupName(mv.caucus_at_vote)}</div> : null}
+                          {marked.has(mv.vote.id) ? (
+                            <div className="note">
+                              <span className="pos n">Against party</span>
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
                       <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
                         {mv.vote.result}

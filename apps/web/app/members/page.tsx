@@ -219,10 +219,10 @@ function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; sh
       {showChamber ? <td data-l="Chamber">{chamberName(r.chamber)}</td> : null}
       <td data-l="Party unity" style={{ whiteSpace: "nowrap" }}>
         {!statsReady ? "–" : u && u.score !== null ? (
-          <>
+          <div>
             {percent(u.score)}
             <div className="note">of {count(u.withParty + u.againstParty, "vote")}</div>
-          </>
+          </div>
         ) : (
           <span className="note">{r.group === "I" ? "No party side" : "–"}</span>
         )}
@@ -232,13 +232,13 @@ function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; sh
         {!statsReady ? (
           "–"
         ) : m.kind === "rate" ? (
-          <>
+          <div>
             {percent(m.rate)}
             {m.partial ? "‡" : ""}
             <div className="note">
               {m.missed.toLocaleString("en-US")} of {count(m.rollCalls, "roll call")}
             </div>
-          </>
+          </div>
         ) : m.kind === "only_when_voting" ? (
           <span className="note">Not shown†</span>
         ) : (

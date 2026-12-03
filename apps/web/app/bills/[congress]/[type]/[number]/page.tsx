@@ -331,10 +331,12 @@ function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; ta
               return (
                 <tr key={v.id}>
                   <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
-                    {mediumDate(v.voted_at)}
-                    <br />
-                    <span className="note">
-                      {chamberName(v.chamber)} {v.roll_number}
+                    <span>
+                      {mediumDate(v.voted_at)}
+                      <br />
+                      <span className="note">
+                        {chamberName(v.chamber)} {v.roll_number}
+                      </span>
                     </span>
                   </td>
                   <td data-l="" className="l">

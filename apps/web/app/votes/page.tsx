@@ -126,10 +126,12 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                   return (
                     <tr key={v.id} className={tagRow?.close ? "close" : undefined}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
-                        {shortDate(v.voted_at)}
-                        <br />
-                        <span className="note">
-                          {chamberName(v.chamber)} {v.roll_number}
+                        <span>
+                          {shortDate(v.voted_at)}
+                          <br />
+                          <span className="note">
+                            {chamberName(v.chamber)} {v.roll_number}
+                          </span>
                         </span>
                       </td>
                       <td data-l="" className="l">
