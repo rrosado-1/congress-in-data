@@ -10,9 +10,10 @@
 --           "Act for Fiscal Year 2026"; or a short title of up to 80 characters that doesn't start
 --           like a description (Laken Riley Act, Lulu's Law, GENIUS Act, LACA)
 --   not a name: over 150 characters, holds a semicolon, ends in a full stop otherwise, starts with
---           To, A, An, The, On, Resolution, Motion, Amendment, Confirmation, Cloture, In the matter, or
---           a word ending in -ing (Providing, Expressing, Making, Censuring), or is a bare number
---           as the House Clerk writes one (H R 30)
+--           To, A, An, The, On, Of, Relative, Resolution, Motion, Amendment, Confirmation, Cloture,
+--           In the matter, Senate or House amendment, Conference report, or a word ending in -ing
+--           (Providing, Expressing, Making, Censuring), or starts with a measure's number in any
+--           spelling (H R 30 as the House Clerk writes it, H.R. 30, HR 30, S. 5)
 -- The words of a name do go into the headline (unlike a vote's question, which never does); they're
 -- the measure's title as published, the same text the line under the headline showed before.
 --
@@ -38,10 +39,12 @@ immutable
 set search_path = public, pg_temp
 as $$
   select case
-    when t = '' or length(t) > 150 or t ~ ';' or t ~ '^[A-Z]( [A-Z]+)* \d+$' then null
+    when t = '' or length(t) > 150 or t ~ ';' then null
+    -- A measure's number in any spelling: H R 30 (the Clerk's), H.R. 30, HR 30, S. 5, H.J.Res. 4, S. Con. Res. 9.
+    when t ~* '^[hs][. ]*((r|res|j[. ]*res|con[. ]*res)[. ]*)?\d+\M' then null
     when t ~ '\m(Act|Law)((,| of) \d{4})?( [IVX]+)?\.?$' or t ~ '\mAct for Fiscal Years? \d{4}\.?$' then regexp_replace(t, '\.$', '')
     when t ~ '\.$' then null
-    when t ~* '^(to|a|an|the|on|resolution|joint resolution|concurrent resolution|motion|amendment|confirmation|cloture|in the matter)\M' then null
+    when t ~* '^(to|a|an|the|on|of|relative|resolution|joint resolution|concurrent resolution|motion|amendment|confirmation|cloture|in the matter|senate amendment|house amendment|conference report)\M' then null
     when t ~ '^[A-Z][a-z]+ing\M' then null
     when length(t) > 80 then null
     else t

@@ -112,15 +112,19 @@ begin
 end $$;
 
 -- Size: a synthetic Congress a little busier than the 119th: 2,000 roll calls, and 18,000 bills of
--- which 2,500 got past committee, introduced on 300 days in each chamber, all with 120-character titles.
+-- which 2,500 got past committee, introduced on 300 days in each chamber. Half the titles are a 50-character
+-- name, which the headline and bill_name repeat (real names average 36); the rest are 120-character
+-- descriptions, which aren't names.
 insert into votes (id, chamber, congress, session, roll_number, voted_at, question, title, result, bill_id, official_totals, status, kind, source_url)
 select 'h-998-1-' || g, 'house', 998, 1, g, timestamptz '2029-01-06 15:00+00' + g * interval '8 hours',
-  'On Motion to Suspend the Rules and Pass, as Amended', repeat('t', 120), 'Passed', '998-hr-' || g,
+  'On Motion to Suspend the Rules and Pass, as Amended',
+  case when g % 2 = 0 then rpad('Synthetic Vote ' || g, 46, 'x') || ' Act' else repeat('t', 120) end, 'Passed', '998-hr-' || g,
   '{"yea": 300, "nay": 120, "present": 1, "not_voting": 10}', 'published', 'roll_call', 'https://example.test/' || g
 from generate_series(1, 2000) g;
 
 insert into bills (id, congress, bill_type, number, title, introduced_date, origin_chamber, status_stage, status_date, status_detail)
-select '998-' || t || '-' || g, 998, t, g, repeat('b', 120), date '2029-01-06' + (g % 300) * 2, case when t = 'hr' then 'house' else 'senate' end::chamber,
+select '998-' || t || '-' || g, 998, t, g,
+  case when g % 2 = 0 then rpad('Synthetic Bill ' || g, 46, 'x') || ' Act' else repeat('b', 120) end, date '2029-01-06' + (g % 300) * 2, case when t = 'hr' then 'house' else 'senate' end::chamber,
   case when g % 36 < 5 then 'reported' else 'referred' end, date '2029-01-06' + (g % 700) + 30,
   case when g % 36 < 5 then 'REPORTED' else 'REFERRED' end
 from generate_series(1, 9000) g, unnest(array['hr', 's']) t;

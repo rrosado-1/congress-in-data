@@ -192,7 +192,6 @@ export function timeOfDay(iso: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
 
-/** A long title cut at a word, with an ellipsis. */
 /**
  * The line under a row's headline: the measure's number when the headline already names it
  * ("House passes Laken Riley Act" over "H.R. 30"), else the title the headline leaves out.
@@ -203,6 +202,7 @@ export function subline(row: FeedRow): string {
   return cutTitle(row.title);
 }
 
+/** A long title cut at a word, with an ellipsis. */
 export function cutTitle(title: string | null | undefined, max = 160): string {
   const t = (title ?? "").replace(/\s+/g, " ").trim();
   if (t.length <= max) return t;

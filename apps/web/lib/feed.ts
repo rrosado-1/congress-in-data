@@ -17,11 +17,12 @@ const COLUMNS =
 
 /**
  * Errors meaning the feed isn't there yet rather than broken: the view doesn't exist (the
- * migration isn't applied, or PostgREST hasn't reloaded its schema) or has never been filled.
+ * migration isn't applied, or PostgREST hasn't reloaded its schema), has never been filled, or
+ * lacks a column the site reads (the site deployed a moment before the migration that adds it).
  */
 function notReady(error: PostgrestError | null): boolean {
   if (!error) return false;
-  return ["42P01", "PGRST205", "55000"].includes(error.code) || /has not been populated/i.test(error.message);
+  return ["42P01", "PGRST205", "55000", "42703"].includes(error.code) || /has not been populated/i.test(error.message);
 }
 
 export type FeedPage =
