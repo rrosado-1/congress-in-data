@@ -5,7 +5,7 @@ import { affiliationLabel } from "@/lib/bill-view";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { listDescription } from "@/lib/page-meta";
 import { pageMetadata } from "@/lib/site";
-import { chamberName, ordinal } from "@/lib/format";
+import { chamberName, dayDate, ordinal } from "@/lib/format";
 import {
   buildMemberRows,
   count,
@@ -170,6 +170,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Sear
               <p className="note" role="status" style={{ marginBottom: 10 }}>
                 {count(rows.length, "member")}
                 {isUnfilteredMembers(s) ? "" : " match"}.
+                {rows.some((r) => r.joined || r.left) ? " The count includes members who left or joined mid-term, so it can be more than the number of seats." : ""}
               </p>
               <div className="scroll">
                 <table className="stack">
@@ -214,6 +215,8 @@ function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; sh
         <div className="note">
           {seatText(r.chamber, r.state, r.district)}
           {r.changedCaucus ? " · changed caucus§" : ""}
+          {r.joined ? ` · joined ${dayDate(r.joined)}` : ""}
+          {r.left ? ` · left ${dayDate(r.left)}` : ""}
         </div>
       </td>
       {showChamber ? <td data-l="Chamber">{chamberName(r.chamber)}</td> : null}

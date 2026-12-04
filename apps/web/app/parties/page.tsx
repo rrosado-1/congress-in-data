@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
-import { TallyBar } from "@/components/TallyBar";
+import { TallyBar, TallyKey } from "@/components/TallyBar";
 import { congressChoices, currentCongress } from "@/lib/congress";
 import { listDescription } from "@/lib/page-meta";
 import { pageMetadata } from "@/lib/site";
-import { chamberName, mediumDate, ordinal, voteTitle } from "@/lib/format";
+import { chamberName, mediumDate, ordinal } from "@/lib/format";
 import { loadParties, type ChamberStats, type MemberInfo, type VoteInfo } from "@/lib/party-stats";
 import {
   againstCount,
@@ -28,7 +28,8 @@ import {
   type UnityRow,
 } from "@/lib/party-view";
 import { groupColor, POSITION_LABEL } from "@/lib/vote-math";
-import { lastSynced } from "@/lib/votes";
+import { billNames, lastSynced } from "@/lib/votes";
+import { VoteName } from "@/components/VoteName";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -42,6 +43,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
   const p = partiesParams(await searchParams, now);
   const latest = currentCongress(now);
   const [data, synced] = await Promise.all([loadParties(p.congress, p.nominations), lastSynced()]);
+  const names = data && data.state !== "not_ready" ? await billNames([...data.votes.values()].map((v) => v.bill_id)) : new Map<string, string>();
   const href = (change: Partial<PartiesParams>) => partiesHref({ ...p, ...change }, now);
   const chip = (label: string, change: Partial<PartiesParams>, on: boolean) => (
     <Link key={label} className="chip" href={href(change)} data-on={on || undefined} aria-current={on ? "true" : undefined}>
@@ -90,6 +92,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
             unity={data.unity}
             stats={data.chambers[chamber]}
             votes={data.votes}
+            names={names}
             members={data.members}
             earlier={p.congress === latest && congressChoices(now).includes(p.congress - 1) ? href({ congress: p.congress - 1 }) : null}
             countNominations={href({ nominations: true })}
@@ -107,6 +110,7 @@ function ChamberSection(props: {
   unity: UnityRow[];
   stats: ChamberStats;
   votes: Map<string, VoteInfo>;
+  names: Map<string, string>;
   members: Map<string, MemberInfo>;
   earlier: string | null;
   countNominations: string;
@@ -219,7 +223,13 @@ function ChamberSection(props: {
               </table>
             </div>
           )}
-          {parties.some((u) => u.independents) ? <p className="note">* Counts independents who caucus with the party.</p> : null}
+          {parties.length > 0 ? (
+            <p className="note">
+              {parties.some((u) => u.independents) ? "* Counts independents who caucus with the party. " : ""}
+              {chamber === "senate" ? "Senators" : "Members"} counts everyone who voted with the party on a party unity vote this Congress, including
+              members who left or joined mid-term, so the total can be more than the number of seats.
+            </p>
+          ) : null}
 
           <div className="two" style={{ marginTop: 28 }}>
             <RecentVotes
@@ -227,6 +237,7 @@ function ChamberSection(props: {
               term="/methodology#party-unity"
               rows={stats.recentUnity}
               votes={votes}
+              names={props.names}
               starred={starred}
               empty="No party unity votes yet."
             />
@@ -235,6 +246,7 @@ function ChamberSection(props: {
               term="/methodology#bipartisan"
               rows={stats.recentBipartisan}
               votes={votes}
+              names={props.names}
               starred={starred}
               empty="No bipartisan votes yet."
             />
@@ -309,9 +321,7 @@ function ChamberSection(props: {
                           {mediumDate(sides.voted_at)} · Roll call {sides.roll_number}
                         </span>
                       </div>
-                      <Link className="ttl" href={`/votes/${sides.vote_id}`} style={{ display: "block" }}>
-                        {voteTitle(v ?? { title: null, question: null, bill_id: null, roll_number: sides.roll_number })}
-                      </Link>
+                      <VoteName className="ttl" v={v ?? { id: sides.vote_id, title: null, question: null, bill_id: null, roll_number: sides.roll_number }} names={props.names} />
                       <p style={{ margin: "4px 0 0", fontSize: 15 }}>
                         {shown.map((r, i) => {
                           const m = members.get(r.bioguide_id);
@@ -350,6 +360,7 @@ function RecentVotes(props: {
   term: string;
   rows: SidesRow[];
   votes: Map<string, VoteInfo>;
+  names: Map<string, string>;
   starred: Map<string, boolean>;
   empty: string;
 }) {
@@ -364,7 +375,9 @@ function RecentVotes(props: {
       {props.rows.length === 0 ? (
         <p className="note">{props.empty}</p>
       ) : (
-        props.rows.map((s) => {
+        <>
+          <TallyKey pass={false} />
+          {props.rows.map((s) => {
           const v = props.votes.get(s.vote_id);
           return (
             <div key={s.vote_id} className="billrow" style={{ padding: "12px 0" }}>
@@ -375,9 +388,7 @@ function RecentVotes(props: {
                 {s.nomination ? <span>Nomination</span> : null}
                 {v?.result ? <span>{v.result}</span> : null}
               </div>
-              <Link className="ttl" href={`/votes/${s.vote_id}`} style={{ display: "block" }}>
-                {voteTitle(v ?? { title: null, question: null, bill_id: null, roll_number: s.roll_number })}
-              </Link>
+              <VoteName className="ttl" v={v ?? { id: s.vote_id, title: null, question: null, bill_id: null, roll_number: s.roll_number }} names={props.names} />
               <TallyBar groups={sidesTallies(s)} />
               <div className="note">
                 Dem.{star("D")} {s.d_yea}–{s.d_nay} · Rep.{star("R")} {s.r_yea}–{s.r_nay}
@@ -385,7 +396,8 @@ function RecentVotes(props: {
               </div>
             </div>
           );
-        })
+        })}
+        </>
       )}
     </section>
   );

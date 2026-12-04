@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
-import { TallyBar } from "@/components/TallyBar";
+import { TallyBar, TallyKey } from "@/components/TallyBar";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { listDescription } from "@/lib/page-meta";
 import { pageMetadata } from "@/lib/site";
-import { chamberName, ordinal, shortDate, voteTitle } from "@/lib/format";
+import { chamberName, ordinal, shortDate } from "@/lib/format";
+import { Term } from "@/components/Term";
+import { VoteName } from "@/components/VoteName";
 import { candidateRows, electionWinner, groupName, passMark } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 import { closeReason, tagBySlug, tagsOf, VOTE_TAGS } from "@/lib/vote-tags";
@@ -98,6 +100,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
         </p>
       ) : (
         <>
+          {list.talliesAvailable ? <TallyKey /> : null}
           <div className="scroll">
             <table className="stack">
               <thead>
@@ -105,7 +108,11 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                   <th>Date</th>
                   <th className="l">Vote</th>
                   <th>Result</th>
-                  <th>Dem.*</th>
+                  <th>
+                    <Term k="independents" align="right">
+                      Dem.*
+                    </Term>
+                  </th>
                   <th>Rep.</th>
                 </tr>
               </thead>
@@ -130,15 +137,14 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                           {shortDate(v.voted_at)}
                           <br />
                           <span className="note">
-                            {chamberName(v.chamber)} {v.roll_number}
+                            {chamberName(v.chamber)} roll call {v.roll_number}
                           </span>
                         </span>
                       </td>
                       <td data-l="" className="l">
-                        <Link href={`/votes/${v.id}`}>{voteTitle(v)}</Link>
-                        {v.nomination_ref ? <span className="note"> (nomination)</span> : null}
-                        {election ? <span className="note"> (Speaker election)</span> : null}
-                        {v.question && voteTitle(v) !== v.question ? <div className="note">{v.question}</div> : null}
+                        <VoteName v={v} names={list.names} />
+                        {v.nomination_ref ? <div className="note">Nomination</div> : null}
+                        {election ? <div className="note">Speaker election</div> : null}
                         {others.length > 0 ? (
                           <div className="note">
                             {others.map((o) => `${groupName(o.caucus)} ${o.yea}–${o.nay}`).join(" · ")}

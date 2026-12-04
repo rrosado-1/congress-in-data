@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
 import { Stamp } from "@/components/Stamp";
-import { TallyBar } from "@/components/TallyBar";
+import { TallyBar, TallyKey } from "@/components/TallyBar";
 import { currentCongress } from "@/lib/congress";
 import { billLoad, listFeed } from "@/lib/feed";
 import {
@@ -80,6 +80,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
         <div className="homegrid">
           <section aria-label="Activity">
             <BillLoadNote load={load} congress={congress} />
+            {page.rows.some((r) => r.kind === "vote" && (tallies.get(r.vote_id ?? "")?.length ?? 0) > 0) ? <TallyKey /> : null}
             {page.rows.length === 0 ? (
               <p className="note">
                 No roll calls, bill steps or new bills{w.chamber === "all" ? "" : ` in the ${chamberName(w.chamber)}`}, {range}.
@@ -137,7 +138,7 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
           <>
             <b>{row.occurred_at ? timeOfDay(row.occurred_at) : ""}</b>
             <span>
-              {row.chamber ? chamberName(row.chamber) : ""} {row.roll_number}
+              {row.chamber ? chamberName(row.chamber) : ""} roll call {row.roll_number}
             </span>
           </>
         ) : row.kind === "bill_stage" ? (

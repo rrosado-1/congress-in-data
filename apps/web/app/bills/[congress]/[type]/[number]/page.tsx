@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { StageTrack } from "@/components/StageTrack";
 import { Stamp } from "@/components/Stamp";
-import { TallyBar } from "@/components/TallyBar";
+import { RecordIds } from "@/components/RecordIds";
+import { TallyBar, TallyKey } from "@/components/TallyBar";
 import {
   affiliationLabel,
   affiliationOn,
@@ -164,6 +165,7 @@ export default async function BillPage({ params }: { params: Params }) {
       {ownVotes.length || related.length ? (
         <section className="sec" aria-labelledby="rollcalls">
           <h2 id="rollcalls">Roll calls</h2>
+          {talliesAvailable ? <TallyKey /> : null}
           {ownVotes.length ? (
             <VoteTable votes={ownVotes} tallies={tallies} />
           ) : (
@@ -260,9 +262,8 @@ export default async function BillPage({ params }: { params: Params }) {
                     </Link>
                   ) : (
                     <b>{g.parent ? "Subcommittee" : "Committee"}</b>
-                  )}{" "}
-                  <span className="pp">{g.code.toUpperCase()}</span>
-                  <div className="note">{g.activities.map((a) => `${a.activity} ${dayDate(a.date)}`).join(" · ")}</div>
+                  )}
+                  <div className="note">{g.activities.map((a) => `${activityWord(a.activity)} ${dayDate(a.date)}`).join(" · ")}</div>
                 </li>
               ))}
             </ul>
@@ -270,6 +271,7 @@ export default async function BillPage({ params }: { params: Params }) {
           {groups.some((g) => !g.name) ? (
             <p className="note">Some committees aren&apos;t on record yet; the actions above name each committee in full.</p>
           ) : null}
+          <RecordIds items={groups.map((g) => ({ label: g.name ?? (g.parent ? "Subcommittee" : "Committee"), value: g.code.toUpperCase() }))} />
         </section>
       </div>
 
@@ -367,4 +369,9 @@ function VoteTable({ votes, tallies, showBill = false }: { votes: BillVote[]; ta
       {star ? <p className="note">* Including independents who caucus with the Democrats.</p> : null}
     </>
   );
+}
+
+/** "Referred Mar 24, 2025" rather than Congress.gov's "Referred to Mar 24, 2025": the committee is named above. */
+function activityWord(activity: string): string {
+  return activity.replace(/\s+(to|from|by)$/i, "");
 }

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site";
 import Link from "next/link";
+import { Fragment } from "react";
 import { percent } from "@/lib/vote-tags";
 import { tagSettings } from "@/lib/votes";
+import { GLOSSARY } from "@/lib/glossary";
 
 export const metadata: Metadata = pageMetadata({
   title: "Methodology",
@@ -358,6 +360,19 @@ export default async function MethodologyPage() {
             The feed is rebuilt after each sync that stores new or changed votes or bills, which is set to run every 30 minutes, and once a
             night. Until the bill load of a new Congress has finished, bill steps and counts of new bills can be incomplete.
           </dd>
+        </dl>
+      </section>
+
+      <section className="sec" id="key-terms">
+        <h2>Key terms</h2>
+        <p className="note">The procedural words that come up in vote questions and bill actions, in plain English.</p>
+        <dl className="defs">
+          {GLOSSARY.map((t) => (
+            <Fragment key={t.key}>
+              <dt id={`term-${t.key}`}>{t.term}</dt>
+              <dd>{t.def}</dd>
+            </Fragment>
+          ))}
         </dl>
       </section>
     </>
