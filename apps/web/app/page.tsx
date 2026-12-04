@@ -116,8 +116,8 @@ function BillLoadNote({ load, congress }: { load: Awaited<ReturnType<typeof bill
       </p>
     );
   }
-  if (load.running) {
-    return <p className="note">The bill load is still running, so bill steps and counts of new bills may be incomplete.</p>;
+  if (load.unfinished) {
+    return <p className="note">The bill load isn&apos;t finished yet, so bill steps and counts of new bills may be incomplete.</p>;
   }
   return null;
 }
