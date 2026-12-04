@@ -239,6 +239,7 @@ details.term summary:focus-visible{outline:2px solid var(--teal);outline-offset:
 @media(max-width:900px){details.term{position:static}details.term[open]{display:inline}.gpop{position:static;display:block;width:auto;margin:6px 0 2px;box-shadow:none}}
 .scroll details.term{position:static}.scroll details.term[open]{display:inline}.scroll .gpop{position:static;display:block;width:auto;max-width:320px;margin:6px 0 2px;box-shadow:none}
 .gpop.r{left:auto;right:-8px}
+@media(min-width:901px){.two>:last-child .gpop{left:auto;right:-8px}}
 details.recids{margin-top:10px;font-size:13px;color:var(--mut)}
 details.recids summary{cursor:pointer;width:max-content}
 details.recids dl{display:flex;flex-wrap:wrap;gap:2px 18px;margin:6px 0 0}
