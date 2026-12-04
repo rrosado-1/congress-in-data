@@ -332,7 +332,7 @@ async function Committee({
       <section className="sec" aria-labelledby="h-bills">
         <h2 id="h-bills">Bills</h2>
         {load && load.unfinished ? (
-          <p className="note">The bill load isn&apos;t finished yet, so these counts are still growing.</p>
+          <p className="note">The bill load isn&apos;t finished yet, so these counts may be incomplete.</p>
         ) : null}
         {!d.counts ? (
           <p className="note">Bill counts appear once the site&apos;s database update is applied.</p>

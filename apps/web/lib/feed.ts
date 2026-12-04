@@ -71,7 +71,7 @@ export async function listFeed(w: Pick<FeedWindow, "from" | "until" | "chamber">
 export interface BillLoad {
   /** Bills stored for the Congress. */
   stored: number;
-  /** No pass of the bill load has read every bill type yet. */
+  /** A pass of the bill load has started for the Congress and none has read every bill type yet. */
   unfinished: boolean;
 }
 
@@ -79,17 +79,17 @@ export interface BillLoad {
  * Whether the bill load is done, for the notes on the feed and committee pages: until the backfill
  * has read every bill type once, bill steps, daily counts and committee counts are partial.
  *
- * Finished means a backfill pass reached its end (bill_load_finished(), which reads the run cursor
- * visitors can't). The latest run's status isn't enough: a pass that ends with a few bills it
- * couldn't read ends 'partial' and nothing resumes it. Before the function exists (a deploy ahead of
- * its migration) the load counts as unfinished, as the old check said.
+ * bill_load_finished() reads the run cursor, which visitors can't: unfinished while a pass of the
+ * Congress has started and none has finished. The latest run's status isn't enough: a pass that ends
+ * with a few bills it couldn't read ends 'partial' and nothing resumes it. If the call fails (say, a
+ * deploy ahead of its migration) the note shows, the safe side.
  */
 export async function billLoad(congress: number): Promise<BillLoad | null> {
   const db = getSupabase(["bills", SYNC_STATUS_TAG]);
   if (!db) return null;
   const [bills, finished] = await Promise.all([
     db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress),
-    db.rpc("bill_load_finished", { p_congress: congress }),
+    db.rpc("bill_load_finished", { p_congress: congress }, { get: true }),
   ]);
   return { stored: bills.error ? 0 : (bills.count ?? 0), unfinished: finished.error ? true : finished.data !== true };
 }

@@ -113,7 +113,7 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
         </p>
       )}
       {load && load.unfinished ? (
-        <p className="note">The bill load isn&apos;t finished yet, so the bill counts are still growing.</p>
+        <p className="note">The bill load isn&apos;t finished yet, so the bill counts may be incomplete.</p>
       ) : null}
       {!counts ? <p className="note">Bill counts appear once the site&apos;s database update is applied.</p> : null}
       {list.capped ? <p className="note">Only part of the list could be read; some committees or members may be missing.</p> : null}

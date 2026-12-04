@@ -1,7 +1,8 @@
 /**
  * bill_load_finished() (supabase/migrations/20261215000000_bill_load_finished.sql), in a real
  * Postgres (PGlite) with every migration applied: the site's "bill load isn't finished" note goes
- * away once a backfill pass has read every bill type, whatever the run's status.
+ * away once a backfill pass has read every bill type, whatever the run's status, and doesn't
+ * show for a Congress no pass has started.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -31,12 +32,18 @@ async function run(job: string, status: string, cursor: unknown, startedAt: stri
 }
 
 describe("bill_load_finished", () => {
-  it("is false with no runs, and while a pass is under way", async () => {
-    expect(await finished(119)).toBe(false);
+  it("is false while a pass is under way", async () => {
     await run("backfill", "succeeded", { congress: 119, stage: "votes-done", offset: 0 }, "2026-12-01T10:00Z");
     await run("backfill", "partial", { congress: 119, stage: "bills", offset: 0 }, "2026-12-01T11:00Z");
     await run("backfill", "running", { congress: 119, stage: "bills", offset: 0 }, "2026-12-01T12:00Z");
     expect(await finished(119)).toBe(false);
+  });
+
+  it("is true for a Congress no pass has started (the 30-minute sync stores a new Congress's bills)", async () => {
+    expect(await finished(120)).toBe(true);
+    await run("backfill", "partial", { congress: 119, stage: "bills", offset: 0 }, "2026-12-01T11:00Z");
+    await run("backfill", "succeeded", { congress: 119, stage: "votes-done", offset: 0 }, "2026-12-01T10:00Z");
+    expect(await finished(120)).toBe(true);
   });
 
   it("is true once a pass finished, even when it ended partial with bills it couldn't read", async () => {
@@ -52,7 +59,8 @@ describe("bill_load_finished", () => {
 
   it("counts only the backfill, for the Congress asked about", async () => {
     await run("backfill", "succeeded", { congress: 119, stage: "bills-done", offset: 0 }, "2026-12-01T11:00Z");
-    await run("nightly", "succeeded", { congress: 120, stage: "bills-done", offset: 0 }, "2026-12-01T12:00Z");
+    await run("backfill", "partial", { congress: 120, stage: "bills", offset: 0 }, "2026-12-01T12:00Z");
+    await run("nightly", "succeeded", { congress: 120, stage: "bills-done", offset: 0 }, "2026-12-01T13:00Z");
     expect(await finished(120)).toBe(false);
   });
 
