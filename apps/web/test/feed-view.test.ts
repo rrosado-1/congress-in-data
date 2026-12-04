@@ -12,6 +12,7 @@ import {
   newerUntil,
   rangeText,
   rowHref,
+  subline,
   tallyLine,
   timeOfDay,
   type FeedRow,
@@ -27,6 +28,7 @@ const row = (over: Partial<FeedRow> & Pick<FeedRow, "id" | "kind" | "occurred_on
   stage: null,
   headline: "",
   title: null,
+  bill_name: null,
   question: null,
   result: null,
   roll_number: null,
@@ -152,5 +154,15 @@ describe("titles", () => {
     expect(cut.length).toBeLessThanOrEqual(81);
     expect(cut.endsWith("…")).toBe(true);
     expect(cutTitle(null)).toBe("");
+  });
+
+  it("puts the number under a headline that names the measure, else the title", () => {
+    const vote = { id: "vote:h-119-2-50", kind: "vote" as const, occurred_on: "2026-12-03", bill_id: "119-hr-3495", roll_number: 50 };
+    const title = "Direct Seller and Real Estate Agent Harmonization Act";
+    expect(subline(row({ ...vote, title, bill_name: title }))).toBe("H.R. 3495");
+    expect(subline(row({ ...vote, title: "Providing for consideration of the bill (H.R. 3495)" }))).toBe("Providing for consideration of the bill (H.R. 3495)");
+    expect(subline(row({ ...vote, title: "H R 3495" }))).toBe("H.R. 3495");
+    expect(subline(row({ id: "stage:119-hr-30", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-hr-30", title: "Laken Riley Act", bill_name: "Laken Riley Act" }))).toBe("H.R. 30");
+    expect(subline(row({ id: "stage:119-hres-9", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-hres-9", title: "Expressing support." }))).toBe("Expressing support.");
   });
 });

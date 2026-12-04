@@ -4,6 +4,7 @@
  * activity_feed view (supabase/migrations/20261208000000_activity_feed.sql), which builds headlines.
  */
 import { billListState, billPath, billsHref } from "./bill-view";
+import { billLabel, voteTitle } from "./format";
 import { groupName, type PartyTally } from "./vote-math";
 
 export type FeedKind = "vote" | "bill_stage" | "bills_introduced";
@@ -24,6 +25,8 @@ export interface FeedRow {
   stage: string | null;
   headline: string;
   title: string | null;
+  /** The measure's name (short title) when the headline leads with it; the number then goes under it. */
+  bill_name: string | null;
   question: string | null;
   result: string | null;
   roll_number: number | null;
@@ -187,6 +190,16 @@ export function countRows(rows: readonly FeedRow[]): FeedCounts {
 /** "3:12 PM", Eastern. */
 export function timeOfDay(iso: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
+/**
+ * The line under a row's headline: the measure's number when the headline already names it
+ * ("House passes Laken Riley Act" over "H.R. 30"), else the title the headline leaves out.
+ */
+export function subline(row: FeedRow): string {
+  if (row.bill_name && row.bill_id) return billLabel(row.bill_id);
+  if (row.kind === "vote") return cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }));
+  return cutTitle(row.title);
 }
 
 /** A long title cut at a word, with an ellipsis. */

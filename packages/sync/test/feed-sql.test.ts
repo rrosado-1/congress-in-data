@@ -41,6 +41,7 @@ interface FeedRow {
   stage: string | null;
   headline: string;
   title: string | null;
+  bill_name: string | null;
   result: string | null;
   yea: number | null;
   nay: number | null;
@@ -94,7 +95,7 @@ describe("headline wording", () => {
 
   it.each(votes)("%s: %s / %s on %s", async (chamber, question, result, bill, nomination, yea, nay, expected) => {
     const headline = await one<string>(
-      "select activity_feed_vote_headline($1::chamber, 'roll_call', $2, $3, $4, $5, $6, $7, 7, null)",
+      "select activity_feed_vote_headline($1::chamber, 'roll_call', $2, $3, $4, $5, $6, $7, 7, null, null)",
       [chamber, question, result, bill, nomination, yea, nay],
     );
     expect(headline).toBe(expected);
@@ -102,7 +103,7 @@ describe("headline wording", () => {
 
   it("words a Speaker election by whether anyone won a majority, never by a candidate's name", async () => {
     const election = (winner: boolean | null) =>
-      one<string>("select activity_feed_vote_headline('house', 'election', 'Election of the Speaker', 'Johnson (LA)', null, false, null, null, 2, $1)", [winner]);
+      one<string>("select activity_feed_vote_headline('house', 'election', 'Election of the Speaker', 'Johnson (LA)', null, false, null, null, 2, $1, null)", [winner]);
     expect(await election(true)).toBe("House elects a Speaker");
     expect(await election(false)).toBe("House ballot for Speaker ends without a majority");
     expect(await election(null)).toBe("House votes for Speaker");
@@ -131,8 +132,70 @@ describe("headline wording", () => {
   ];
 
   it.each(stages)("%s %s (%s)", async (bill, stage, detail, chamber, expected) => {
-    const headline = await one<string>("select activity_feed_stage_headline($1, $2, $3, $4::chamber)", [bill, stage, detail, chamber]);
+    const headline = await one<string>("select activity_feed_stage_headline($1, $2, $3, $4::chamber, null)", [bill, stage, detail, chamber]);
     expect(headline).toBe(expected);
+  });
+
+  it("leads with the measure's name when it has one", async () => {
+    const vote = (question: string, result: string, bill: string | null, name: string | null) =>
+      one<string>("select activity_feed_vote_headline('house', 'roll_call', $1, $2, $3, false, 237, 180, 7, null, $4)", [question, result, bill, name]);
+    expect(await vote("On Passage", "Passed", "119-hr-3495", "Direct Seller and Real Estate Agent Harmonization Act")).toBe(
+      "House passes Direct Seller and Real Estate Agent Harmonization Act, 237–180",
+    );
+    expect(await vote("On Agreeing to the Amendment", "Failed", "119-hr-30", "Laken Riley Act")).toBe("House rejects an amendment to Laken Riley Act, 237–180");
+    expect(await vote("On Motion to Recommit", "Failed", "119-hr-30", "Laken Riley Act")).toBe("House rejects a motion to recommit Laken Riley Act, 237–180");
+    expect(await vote("On Passage", "Passed", "119-hr-30", null)).toBe("House passes H.R. 30, 237–180");
+    const stage = (name: string | null) =>
+      one<string>("select activity_feed_stage_headline('119-hr-30', 'became_law', 'ENACTED:SIGNED', null, $1)", [name]);
+    expect(await stage("Laken Riley Act")).toBe("Laken Riley Act became law");
+    expect(await stage(null)).toBe("H.R. 30 became law");
+  });
+
+  it("takes a short title as a name and leaves a description out", async () => {
+    const name = (title: string | null) => one<string | null>("select activity_feed_bill_name($1)", [title]);
+    for (const [title, expected] of [
+      ["Laken Riley Act", "Laken Riley Act"],
+      ["Recruiting Families Using Data Act of 2025", "Recruiting Families Using Data Act of 2025"],
+      ["Continuing Appropriations Act, 2027", "Continuing Appropriations Act, 2027"],
+      ["Homeland Security and Further Additional Continuing Appropriations Act, 2026.", "Homeland Security and Further Additional Continuing Appropriations Act, 2026"],
+      ["National Defense Authorization Act for Fiscal Year 2026", "National Defense Authorization Act for Fiscal Year 2026"],
+      ["Epstein Files Transparency Act II", "Epstein Files Transparency Act II"],
+      ["A Stronger Workforce for America Act", "A Stronger Workforce for America Act"],
+      ["Lulu’s Law", "Lulu’s Law"],
+      ["LACA", "LACA"],
+      ["  GENIUS Act  ", "GENIUS Act"],
+      ["To amend the Clean Air Act with respect to the ethanol waiver, and for other purposes.", null],
+      ["A joint resolution terminating the national emergency declared with respect to energy.", null],
+      ["An act to provide for reconciliation pursuant to title II of H. Con. Res. 14.", null],
+      ["Providing for consideration of the bill (H.R. 3495) Direct Seller and Real Estate Agent Harmonization Act; and for other purposes", null],
+      ["Making continuing appropriations for fiscal year 2027, and for other purposes", null],
+      ["Reaffirming Iran remains the largest state sponsor of terrorism", null],
+      ["Censuring Representative Al Green of Texas.", null],
+      ["Motion to Proceed to S.J. Res. 209", null],
+      ["H R 3383", null],
+      ["H.R. 30", null],
+      ["HR 30", null],
+      ["S. 5", null],
+      ["H.J.Res. 4", null],
+      ["S. Con. Res. 9", null],
+      ["H.R. 7148, as Amended", null],
+      ["Senate amendment to H.R. 1968", null],
+      ["Conference report", null],
+      ["Of inquiry requesting the President to transmit certain documents", null],
+      ["Relative to the death of the Honorable Jane Doe", null],
+      ["To repeal the Jones Act", null],
+      ["To reauthorize the Older Americans Act.", null],
+      ["A bill to repeal the Affordable Care Act", null],
+      ["A resolution supporting the Voting Rights Act", null],
+      ["Motion to waive the Budget Act", null],
+      ["TOP Act", "TOP Act"],
+      ["SHIELD Act", "SHIELD Act"],
+      ["Help Act", "Help Act"],
+      ["", null],
+      [null, null],
+    ] as const) {
+      expect(await name(title)).toBe(expected);
+    }
   });
 
   type ChamberCase = [stage: string, detail: string, type: string, source: number | null, committees: string[] | null, expected: string | null];
@@ -308,6 +371,9 @@ describe("the view", () => {
     // 11:30 PM Eastern on March 4 is March 5 in UTC.
     await vote("h-119-2-50", "house", 50, "2026-03-05T04:30:00Z", { question: "On Passage", title: "Passed House Act", result: "Passed", bill: "119-hr-103", totals: { yea: 220, nay: 211, present: 0, not_voting: 2 } });
     await vote("s-119-2-80", "senate", 80, "2026-03-05T18:00:00Z", { question: "On the Nomination", title: "Jane Doe, of Ohio, to be a Judge", result: "Nomination Confirmed", nomination: "PN123", totals: { yea: 52, nay: 47, present: 0, not_voting: 1 } });
+    // A House roll call under the name the Clerk gave that day; a Senate one, whose title describes the motion.
+    await vote("h-119-2-52", "house", 52, "2026-03-05T05:00:00Z", { question: "On Motion to Recommit", title: "Old Name Act", result: "Failed", bill: "119-hr-103", totals: { yea: 200, nay: 215, present: 0, not_voting: 2 } });
+    await vote("s-119-2-81", "senate", 81, "2026-03-05T19:00:00Z", { question: "On the Cloture Motion", title: "Motion to Invoke Cloture: H.R. 103", result: "Cloture Motion Agreed to", bill: "119-hr-103", totals: { yea: 61, nay: 38, present: 0, not_voting: 1 } });
     await vote("h-119-2-51", "house", 51, "2026-03-05T15:00:00Z", { question: "On Passage", result: "Passed", bill: "119-hr-999", status: "quarantined", totals: { yea: 1, nay: 0, present: 0, not_voting: 0 } });
     await vote("h-119-2-1", "house", 1, "2026-01-03T17:00:00Z", {
       question: "Election of the Speaker", result: "Johnson (LA)", kind: "election",
@@ -328,9 +394,11 @@ describe("the view", () => {
   it("has a row for each published roll call, and none for a quarantined one", async () => {
     const rows = await feed();
     const passed = rows.get("vote:h-119-2-50")!;
-    expect(passed).toMatchObject({ kind: "vote", chamber: "house", bill_id: "119-hr-103", headline: "House passes H.R. 103, 220–211", result: "Passed", yea: 220, nay: 211, nomination: false });
+    expect(passed).toMatchObject({ kind: "vote", chamber: "house", bill_id: "119-hr-103", headline: "House passes Passed House Act, 220–211", bill_name: "Passed House Act", result: "Passed", yea: 220, nay: 211, nomination: false });
     expect(passed.occurred_on).toBe("2026-03-04"); // the Eastern day
-    expect(rows.get("vote:s-119-2-80")).toMatchObject({ headline: "Senate confirms a nomination, 52–47", nomination: true, title: "Jane Doe, of Ohio, to be a Judge" });
+    expect(rows.get("vote:s-119-2-80")).toMatchObject({ headline: "Senate confirms a nomination, 52–47", nomination: true, title: "Jane Doe, of Ohio, to be a Judge", bill_name: null });
+    expect(rows.get("vote:h-119-2-52")).toMatchObject({ headline: "House rejects a motion to recommit Old Name Act, 200–215", bill_name: "Old Name Act" });
+    expect(rows.get("vote:s-119-2-81")).toMatchObject({ headline: "Senate invokes cloture on Passed House Act, 61–38", bill_name: "Passed House Act" });
     expect(rows.get("vote:h-119-2-1")).toMatchObject({ headline: "House elects a Speaker", election: true, yea: null, nay: null });
     expect(rows.has("vote:h-119-2-51")).toBe(false);
   });
@@ -338,10 +406,10 @@ describe("the view", () => {
   it("has a row for a bill at a feed stage, on the day it got there, and none for referrals and cosponsors", async () => {
     const rows = await feed();
     expect(rows.has("stage:119-hr-101")).toBe(false);
-    expect(rows.get("stage:119-hr-102")).toMatchObject({ kind: "bill_stage", stage: "reported", chamber: "house", occurred_on: "2026-03-04", headline: "H.R. 102 reported by a House committee", title: "Reported Act" });
-    expect(rows.get("stage:119-hr-103")).toMatchObject({ stage: "passed_one_chamber", chamber: "house", vote_id: "h-119-2-50", headline: "H.R. 103 passed the House" });
-    expect(rows.get("stage:119-s-201")).toMatchObject({ stage: "reported", chamber: "senate", occurred_on: "2026-03-05", headline: "S. 201 reported by a Senate committee" });
-    expect(rows.get("stage:119-hres-50")).toMatchObject({ stage: "agreed_to", chamber: "house", headline: "H.Res. 50 agreed to in the House" });
+    expect(rows.get("stage:119-hr-102")).toMatchObject({ kind: "bill_stage", stage: "reported", chamber: "house", occurred_on: "2026-03-04", headline: "Reported Act reported by a House committee", title: "Reported Act", bill_name: "Reported Act" });
+    expect(rows.get("stage:119-hr-103")).toMatchObject({ stage: "passed_one_chamber", chamber: "house", vote_id: "h-119-2-50", headline: "Passed House Act passed the House" });
+    expect(rows.get("stage:119-s-201")).toMatchObject({ stage: "reported", chamber: "senate", occurred_on: "2026-03-05", headline: "Senate Reported Act reported by a Senate committee" });
+    expect(rows.get("stage:119-hres-50")).toMatchObject({ stage: "agreed_to", chamber: "house", headline: "H.Res. 50 agreed to in the House", bill_name: null });
   });
 
   it("counts new bills per chamber and day", async () => {
@@ -358,7 +426,7 @@ describe("the view", () => {
     await db.query("update bills set status_stage = 'passed_both', status_date = '2026-03-10', status_detail = 'PASSED:BILL', status_seq = 3 where id = '119-hr-103'");
     await refresh();
     const row = (await feed()).get("stage:119-hr-103")!;
-    expect(row).toMatchObject({ stage: "passed_both", occurred_on: "2026-03-10", chamber: null, vote_id: null, headline: "H.R. 103 passed both chambers" });
+    expect(row).toMatchObject({ stage: "passed_both", occurred_on: "2026-03-10", chamber: null, vote_id: null, headline: "Passed House Act passed both chambers" });
   });
 
   it("is readable by visitors, and only the sync can refresh it", async () => {
