@@ -289,9 +289,21 @@ export interface ParsedAction {
   committees: string[];
 }
 
-export function parseActionsPage(json: unknown): { actions: ParsedAction[]; count: number } {
+/**
+ * An action page. An action listed without text (seen in December 2026 on Senate bills introduced
+ * the same day, and on a few House resolutions) is left out and counted in withoutText, so one
+ * empty entry doesn't stop the whole bill; a page whose every action lacks text is still refused,
+ * since that looks like a changed shape rather than a gap in one entry.
+ */
+export function parseActionsPage(json: unknown): { actions: ParsedAction[]; count: number; withoutText: number } {
   if (!isObject(json) || !("actions" in json)) throw new BillParseError("Congress.gov actions response has no actions");
-  const actions = asArray(json.actions).map((a): ParsedAction => {
+  const listed = asArray(json.actions);
+  const withText = listed.filter((a) => str(a.text) !== null);
+  if (listed.length > 0 && withText.length === 0) {
+    const date = dayOf(listed[0]!.actionDate);
+    throw new BillParseError(`Congress.gov response is missing the text of an action on ${date ?? "an unknown day"} (no action on the page has text)`);
+  }
+  const actions = withText.map((a): ParsedAction => {
     const date = need(dayOf(a.actionDate), "an action's actionDate");
     const text = need(str(a.text), `the text of an action on ${date}`);
     const time = str(a.actionTime);
@@ -324,7 +336,7 @@ export function parseActionsPage(json: unknown): { actions: ParsedAction[]; coun
       committees: [...new Set(asArray(a.committees).map((c) => str(c.systemCode)?.toLowerCase()).filter((c): c is string => !!c))].sort(),
     };
   });
-  return { actions, count: pageCount(json, actions.length) };
+  return { actions, count: pageCount(json, listed.length), withoutText: listed.length - withText.length };
 }
 
 /** One stored bill_actions row (bill_id added by the store). */
@@ -444,15 +456,28 @@ export function committeeActivity(name: string): string {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
-/** Committee and subcommittee activities, flattened to bill_committees rows (unique by key). */
-export function parseCommitteesPage(json: unknown): { committees: BillCommitteeRow[]; count: number } {
+/**
+ * Committee and subcommittee activities, flattened to bill_committees rows (unique by key). An
+ * activity listed without a date (seen in December 2026, e.g. on H.R. 8800) is left out and
+ * counted in withoutDate; a page where every activity lacks a date is still refused.
+ */
+export function parseCommitteesPage(json: unknown): { committees: BillCommitteeRow[]; count: number; withoutDate: number } {
   if (!isObject(json) || !("committees" in json)) throw new BillParseError("Congress.gov committees response has no committees");
   const rows = new Map<string, BillCommitteeRow>();
+  let activities = 0;
+  let withoutDate = 0;
+  let firstUndated: string | null = null;
   const add = (unit: Json) => {
     const code = need(str(unit.systemCode), "a committee's systemCode").toLowerCase();
     for (const a of asArray(unit.activities)) {
       const activity = committeeActivity(need(str(a.name), `an activity name for ${code}`));
-      const date = need(dayOf(a.date), `an activity date for ${code}`);
+      activities += 1;
+      const date = dayOf(a.date);
+      if (date === null) {
+        withoutDate += 1;
+        firstUndated ??= code;
+        continue;
+      }
       rows.set(`${code}|${activity}|${date}`, { committee_code: code, activity, activity_date: date });
     }
   };
@@ -461,7 +486,10 @@ export function parseCommitteesPage(json: unknown): { committees: BillCommitteeR
     add(c);
     for (const sub of asArray(c.subcommittees)) add(sub);
   }
-  return { committees: [...rows.values()], count: pageCount(json, top.length) };
+  if (activities > 0 && withoutDate === activities) {
+    throw new BillParseError(`Congress.gov response is missing an activity date for ${firstUndated} (no activity on the page has a date)`);
+  }
+  return { committees: [...rows.values()], count: pageCount(json, top.length), withoutDate };
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
  * Loads members, terms and party periods from congress-legislators, and builds the in-memory
  * index the vote builder uses to map voters and their caucus on a given day.
  */
-import type { Sql } from "./db.js";
+import { retryOnDeadlock, type Sql } from "./db.js";
 import { fetchWithRetry, userAgent } from "./http.js";
 import { log } from "./log.js";
 import { buildMemberData, congressLegislatorsFiles, type Legislator, type MemberData } from "./sources/congress-legislators.js";
@@ -28,6 +28,15 @@ const CHUNK = 500;
 
 /** Upserts members and replaces their terms and party periods, in one transaction. */
 export async function storeMemberData(sql: Sql, data: MemberData): Promise<void> {
+  // In bioguide order, so two loads lock member rows in the same order; retried if Postgres picks
+  // it as a deadlock victim against a bill write (bills/store.ts) running at the same time.
+  const members = [...data.members].sort((x, y) => (x.bioguide_id < y.bioguide_id ? -1 : x.bioguide_id > y.bioguide_id ? 1 : 0));
+  await retryOnDeadlock(() => storeMembersOnce(sql, { ...data, members }), {
+    onRetry: (attempt, error) => log("warn", "member load hit a deadlock; trying again", { attempt, error: error instanceof Error ? error.message : String(error) }),
+  });
+}
+
+async function storeMembersOnce(sql: Sql, data: MemberData): Promise<void> {
   await sql.begin(async (tx) => {
     for (let i = 0; i < data.members.length; i += CHUNK) {
       const chunk = data.members.slice(i, i + CHUNK);
