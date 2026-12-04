@@ -11,7 +11,7 @@
  *   see derive.ts) is computed from the actions just written, in the same transaction, so a bill's
  *   stage never disagrees with its actions.
  */
-import type { Queryable, Sql } from "../db.js";
+import { retryOnDeadlock, type Queryable, type Sql } from "../db.js";
 import { rollCallResults, statusFromRows, storedUnmapped, type StatusBill, type StatusRow, type StoredStatus } from "./derive.js";
 import type { BillActionRow, BillCommitteeRow, MemberRef, ParsedBill, ParsedCosponsor } from "./parse.js";
 
@@ -71,6 +71,11 @@ export interface StoreBillOptions {
 }
 
 export async function storeBill(sql: Sql, fetched: FetchedBill, fetchedAt: Date, options: StoreBillOptions = {}): Promise<StoreBillOutcome> {
+  // Retried as a whole if Postgres picks it as a deadlock victim against the nightly member load.
+  return retryOnDeadlock(() => storeBillOnce(sql, fetched, fetchedAt, options));
+}
+
+async function storeBillOnce(sql: Sql, fetched: FetchedBill, fetchedAt: Date, options: StoreBillOptions): Promise<StoreBillOutcome> {
   const b = fetched.bill;
   return sql.begin(async (tx) => {
     const stubs = stubRows(fetched);
