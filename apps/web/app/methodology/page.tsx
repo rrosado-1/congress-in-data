@@ -341,8 +341,10 @@ export default async function MethodologyPage() {
           <dt>Headlines</dt>
           <dd>
             Each headline is put together by the site from the record: the chamber, whether the question passed (from the
-            result the chamber published), the kind of question and the measure&apos;s number, and the official yea and nay
-            totals. When the result doesn&apos;t say whether the question passed, the headline says the chamber voted on it.
+            result the chamber published), the kind of question, the measure, and the official yea and nay totals. The
+            measure goes by its short title when it has one (Laken Riley Act), with its number on the line below; a measure
+            whose only title is a description (&ldquo;To amend title 38&hellip;&rdquo;) goes by its number, with the
+            description below. A House roll call uses the name the House gave the measure that day. When the result doesn&apos;t say whether the question passed, the headline says the chamber voted on it.
             Party tallies count independents with the party they caucus with, marked *.
           </dd>
           <dt>Days and chambers</dt>

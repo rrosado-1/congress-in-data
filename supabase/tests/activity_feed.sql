@@ -26,8 +26,9 @@ begin
     foreach f in array array[
       'refresh_activity_feed()', 'activity_feed_bill_label(text)', 'activity_feed_vote_passed(text)',
       'activity_feed_counts_stage(text)', 'activity_feed_stage_chamber(text, text, text, smallint, text[])',
-      'activity_feed_stage_headline(text, text, text, chamber)', 'activity_feed_count_headline(chamber, int)',
-      'activity_feed_vote_headline(chamber, text, text, text, text, boolean, int, int, int, boolean)'
+      'activity_feed_stage_headline(text, text, text, chamber, text)', 'activity_feed_count_headline(chamber, int)',
+      'activity_feed_vote_headline(chamber, text, text, text, text, boolean, int, int, int, boolean, text)',
+      'activity_feed_bill_name(text)'
     ] loop
       if has_function_privilege(r, f, 'execute') then raise exception '% can execute %', r, f; end if;
     end loop;
@@ -91,16 +92,16 @@ begin
   -- Roll calls: published only, on their Eastern day, headline with the official totals.
   if exists (select 1 from activity_feed where id = 'vote:h-999-1-11') then raise exception 'a quarantined vote is in the feed'; end if;
   select headline || ' @ ' || occurred_on into got from activity_feed where id = 'vote:h-999-1-10';
-  if got is distinct from 'House passes H.R. 1, 220–211 @ 2031-03-04' then raise exception 'h-999-1-10: %', got; end if;
+  if got is distinct from 'House passes Test Act, 220–211 @ 2031-03-04' then raise exception 'h-999-1-10: %', got; end if;
   select headline into got from activity_feed where id = 'vote:s-999-1-20';
-  if got is distinct from 'Senate rejects cloture on H.R. 1, 47–51' then raise exception 's-999-1-20: %', got; end if;
+  if got is distinct from 'Senate rejects cloture on Test Act, 47–51' then raise exception 's-999-1-20: %', got; end if;
   if not (select nomination from activity_feed where id = 'vote:s-999-1-21') then raise exception 'nomination not flagged'; end if;
 
   -- Bill stages: reported and later only; the roll call that set it.
   select headline || ' @ ' || occurred_on || ' / ' || chamber || ' / ' || vote_id into got from activity_feed where id = 'stage:999-hr-1';
-  if got is distinct from 'H.R. 1 passed the House @ 2031-03-04 / house / h-999-1-10' then raise exception 'stage:999-hr-1: %', got; end if;
+  if got is distinct from 'Test Act passed the House @ 2031-03-04 / house / h-999-1-10' then raise exception 'stage:999-hr-1: %', got; end if;
   select headline || ' / ' || chamber into got from activity_feed where id = 'stage:999-s-3';
-  if got is distinct from 'S. 3 reported by a Senate committee / senate' then raise exception 'stage:999-s-3: %', got; end if;
+  if got is distinct from 'Reported Act reported by a Senate committee / senate' then raise exception 'stage:999-s-3: %', got; end if;
   if exists (select 1 from activity_feed where id in ('stage:999-hr-2', 'stage:999-hres-4')) then
     raise exception 'introduced and referred bills are in the feed';
   end if;

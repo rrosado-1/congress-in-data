@@ -7,7 +7,6 @@ import { currentCongress } from "@/lib/congress";
 import { billLoad, listFeed } from "@/lib/feed";
 import {
   countRows,
-  cutTitle,
   dayHeading,
   feedHref,
   feedWindow,
@@ -15,13 +14,14 @@ import {
   newerUntil,
   rangeText,
   rowHref,
+  subline,
   tallyLine,
   timeOfDay,
   type FeedChamber,
   type FeedRow,
   type FeedWindow,
 } from "@/lib/feed-view";
-import { chamberName, ordinal, voteTitle } from "@/lib/format";
+import { chamberName, ordinal } from "@/lib/format";
 import { passMark, type PartyTally, type PassMark } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
 import { pageMetadata, siteUrl } from "@/lib/site";
@@ -156,7 +156,7 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
         <div className="ttl">{row.headline}</div>
         {row.kind === "vote" ? (
           <>
-            <div className="q">{cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }))}</div>
+            <div className="q">{subline(row)}</div>
             {groups.length > 0 ? (
               <TallyBar groups={groups} mark={markFor(rules.get(row.vote_id ?? ""), row.chamber, groups)} />
             ) : null}
@@ -167,7 +167,7 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
             </div>
           </>
         ) : row.title ? (
-          <div className="q">{cutTitle(row.title)}</div>
+          <div className="q">{subline(row)}</div>
         ) : null}
       </div>
       <div className="res">

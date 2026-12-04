@@ -13,7 +13,7 @@ export const FEED_TAG = "feed";
 export const FEED_PAGE_LIMIT = 1000;
 
 const COLUMNS =
-  "id, kind, occurred_on, occurred_at, congress, chamber, vote_id, bill_id, stage, headline, title, question, result, roll_number, yea, nay, nomination, election, bill_count";
+  "id, kind, occurred_on, occurred_at, congress, chamber, vote_id, bill_id, stage, headline, title, bill_name, question, result, roll_number, yea, nay, nomination, election, bill_count";
 
 /**
  * Errors meaning the feed isn't there yet rather than broken: the view doesn't exist (the
