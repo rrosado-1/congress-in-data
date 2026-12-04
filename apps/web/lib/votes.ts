@@ -265,6 +265,9 @@ export interface MemberVote {
   vote: Pick<VoteRow, "id" | "chamber" | "roll_number" | "voted_at" | "question" | "title" | "result" | "nomination_ref" | "bill_id">;
 }
 
+/** How many of a member's newest roll call votes their page loads. */
+export const MEMBER_VOTES_SHOWN = 50;
+
 export async function getMember(bioguide: string): Promise<{ member: MemberSummary; votes: MemberVote[] } | null | undefined> {
   const db = getSupabase(["members", "votes"]);
   if (!db) return undefined;
@@ -281,7 +284,7 @@ export async function getMember(bioguide: string): Promise<{ member: MemberSumma
     .eq("member_votes.bioguide_id", bioguide)
     .order("voted_at", { ascending: false })
     .order("roll_number", { ascending: false })
-    .limit(50);
+    .limit(MEMBER_VOTES_SHOWN);
   if (vError) throw new Error(`member ${bioguide} votes: ${vError.message}`);
   type Row = MemberVote["vote"] & { member_votes: Omit<MemberVote, "vote">[] };
   const votes = ((data ?? []) as unknown as Row[]).flatMap(({ member_votes, ...vote }) =>

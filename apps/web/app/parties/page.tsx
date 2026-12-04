@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JumpLinks } from "@/components/JumpLinks";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar, TallyKey } from "@/components/TallyBar";
 import { congressChoices, currentCongress } from "@/lib/congress";
@@ -83,7 +84,9 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
       ) : data.state === "not_ready" ? (
         <p className="note">Party statistics aren&apos;t available yet. They appear once they&apos;ve been worked out from the stored votes.</p>
       ) : (
-        CHAMBERS.map((chamber) => (
+        <>
+          <JumpLinks links={CHAMBERS.map((c) => ({ href: `#${c}`, label: chamberName(c) }))} />
+          {CHAMBERS.map((chamber) => (
           <ChamberSection
             key={chamber}
             chamber={chamber}
@@ -97,7 +100,8 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
             earlier={p.congress === latest && congressChoices(now).includes(p.congress - 1) ? href({ congress: p.congress - 1 }) : null}
             countNominations={href({ nominations: true })}
           />
-        ))
+          ))}
+        </>
       )}
     </>
   );

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JumpLinks } from "@/components/JumpLinks";
 import { LeaderLine } from "@/components/CommitteeBits";
 import { PartySplit } from "@/components/PartySplit";
 import { Stamp } from "@/components/Stamp";
@@ -118,8 +119,10 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
       {!counts ? <p className="note">Bill counts appear once the site&apos;s database update is applied.</p> : null}
       {list.capped ? <p className="note">Only part of the list could be read; some committees or members may be missing.</p> : null}
 
+      <JumpLinks links={COMMITTEE_CHAMBERS.filter((ch) => tree[ch].length > 0).map((ch) => ({ href: `#${ch}`, label: CHAMBER_HEADINGS[ch] }))} />
+
       {COMMITTEE_CHAMBERS.filter((ch) => tree[ch].length > 0).map((ch) => (
-        <section key={ch} className="sec" aria-labelledby={`h-${ch}`}>
+        <section key={ch} id={ch} className="sec" aria-labelledby={`h-${ch}`}>
           <h2 id={`h-${ch}`}>{CHAMBER_HEADINGS[ch]}</h2>
           <ul className="clist">
             {tree[ch].map((node) => (

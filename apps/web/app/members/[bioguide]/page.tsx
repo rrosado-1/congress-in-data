@@ -23,8 +23,10 @@ import {
 } from "@/lib/member-stats";
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
 import { groupName, POSITION_LABEL } from "@/lib/vote-math";
-import { billNames, getMember, lastSynced } from "@/lib/votes";
+import { billNames, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
 import { RecordIds } from "@/components/RecordIds";
+import { JumpLinks } from "@/components/JumpLinks";
+import { ShowMoreList, SHOWN_FIRST } from "@/components/ShowMore";
 import { VoteName } from "@/components/VoteName";
 import { JsonLd } from "@/components/JsonLd";
 import { breadcrumbLd, memberDescription, personLd } from "@/lib/page-meta";
@@ -76,6 +78,16 @@ export default async function MemberPage({ params, searchParams }: { params: Par
   const hasNominations = stats?.state === "ok" && stats.unity.some((r) => r.nomination);
 
   const site = siteUrl();
+  const statsShown = !!stats && (stats.state === "not_ready" || memberStatBlocks(stats.unity, stats.missed, includeNominations, member).length > 0);
+  const allVotes = query.votes === "all";
+  // Same rule as ShowMoreList: a list only a couple longer than the first ten is shown whole.
+  const votesShown = allVotes || votes.length <= SHOWN_FIRST + 2 ? votes : votes.slice(0, SHOWN_FIRST);
+  const jump = [
+    ...(statsShown ? [{ href: "#unity", label: "Party unity" }] : []),
+    ...(committees ? [{ href: "#committees", label: "Committees" }] : []),
+    ...(bills ? [{ href: "#bills", label: "Bills" }] : []),
+    { href: "#recent-votes", label: "Recent votes" },
+  ];
   return (
     <>
       <JsonLd
@@ -99,6 +111,8 @@ export default async function MemberPage({ params, searchParams }: { params: Par
       </p>
       <RecordIds items={[{ label: "Bioguide ID", value: member.bioguide_id }]} />
 
+      <JumpLinks links={jump} />
+
       <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} congress={shownCongress} names={names} />
 
       <CommitteesSection
@@ -112,13 +126,13 @@ export default async function MemberPage({ params, searchParams }: { params: Par
 
       <BillsSection bills={bills} />
 
-      <section className="sec">
+      <section className="sec" id="recent-votes">
         <h2>Recent votes</h2>
         {votes.length === 0 ? (
           <p className="note">No roll call votes on record yet.</p>
         ) : (
           <>
-            {marked.size > 0 ? (
+            {votesShown.some((mv) => marked.has(mv.vote.id)) ? (
               <p className="note" style={{ marginBottom: 8 }}>
                 <span className="pos n">Against party</span>: a yea or nay against most of their own party on a{" "}
                 <Link href="/methodology#against-party">party unity vote</Link>
@@ -136,7 +150,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                   </tr>
                 </thead>
                 <tbody>
-                  {votes.map((mv) => (
+                  {votesShown.map((mv) => (
                     <tr key={mv.vote.id}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
                         <span>
@@ -170,11 +184,28 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                 </tbody>
               </table>
             </div>
+            {votes.length > votesShown.length ? (
+              <p className="note">
+                <Link href={`${withParam(memberHref(bioguide, includeNominations, shownCongress), "votes", "all")}#recent-votes`}>
+                  Show all {votes.length} recent votes
+                </Link>
+              </p>
+            ) : allVotes && votes.length > SHOWN_FIRST + 2 ? (
+              <p className="note">
+                {votes.length >= MEMBER_VOTES_SHOWN ? `The ${votes.length} newest are shown.` : `All ${votes.length} are shown.`}{" "}
+                <Link href={`${memberHref(bioguide, includeNominations, shownCongress)}#recent-votes`}>Show fewer</Link>
+              </p>
+            ) : null}
           </>
         )}
       </section>
     </>
   );
+}
+
+/** `href` with one more query parameter. */
+function withParam(href: string, key: string, value: string): string {
+  return `${href}${href.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(value)}`;
 }
 
 function Statistics({
@@ -196,7 +227,7 @@ function Statistics({
   if (!stats) return null;
   if (stats.state === "not_ready") {
     return (
-      <section className="sec">
+      <section className="sec" id="unity">
         <h2>Party unity and missed votes</h2>
         <p className="note" role="status">
           These figures appear once the site&apos;s database update is applied and the next sync has run.
@@ -209,7 +240,7 @@ function Statistics({
   const switchShown = blocks.some((b) => b.hasNominations);
   const today = easternToday();
   return (
-    <section className="sec">
+    <section className="sec" id="unity">
       <h2>Party unity and missed votes</h2>
       {switchShown ? (
         <>
@@ -356,14 +387,14 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
   if (!bills) return null;
   if (bills.state === "not_ready") {
     return (
-      <section className="sec">
+      <section className="sec" id="bills">
         <h2>Bills</h2>
         <p className="note">Bills appear once they&apos;ve loaded from Congress.gov.</p>
       </section>
     );
   }
   return (
-    <section className="sec">
+    <section className="sec" id="bills">
       <h2>Bills</h2>
       <p className="note">
         Sponsor of {count(bills.sponsoredTotal, "bill or resolution", "bills and resolutions")} · cosponsor of{" "}
@@ -371,8 +402,10 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
       </p>
       {bills.sponsored.length > 0 ? (
         <>
-          <ul className="clist">
-            {bills.sponsored.map((b) => {
+          <ShowMoreList
+            className="clist"
+            capped={bills.sponsoredTotal > bills.sponsored.length}
+            items={bills.sponsored.map((b) => {
               const path = billPath(b.id);
               const label = parseBillId(b.id) ? billLabel(b.id) : b.id;
               return (
@@ -393,7 +426,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
                 </li>
               );
             })}
-          </ul>
+          />
           {bills.sponsoredTotal > bills.sponsored.length ? (
             <p className="note">The {SPONSORED_SHOWN} newest are shown.</p>
           ) : null}
