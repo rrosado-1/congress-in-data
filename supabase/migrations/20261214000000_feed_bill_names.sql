@@ -42,6 +42,8 @@ as $$
     when t = '' or length(t) > 150 or t ~ ';' then null
     -- A measure's number in any spelling: H R 30 (the Clerk's), H.R. 30, HR 30, S. 5, H.J.Res. 4, S. Con. Res. 9.
     when t ~* '^[hs][. ]*((r|res|j[. ]*res|con[. ]*res)[. ]*)?\d+\M' then null
+    -- A description that happens to end in a law's name: To repeal the Jones Act, A bill to amend the Clean Air Act.
+    when t ~* '^(to|a bill|an act|a (joint |concurrent )?resolution|motion|senate amendment|house amendment|conference report|in the matter|of inquiry|relative to)\M' then null
     when t ~ '\m(Act|Law)((,| of) \d{4})?( [IVX]+)?\.?$' or t ~ '\mAct for Fiscal Years? \d{4}\.?$' then regexp_replace(t, '\.$', '')
     when t ~ '\.$' then null
     when t ~* '^(to|a|an|the|on|of|relative|resolution|joint resolution|concurrent resolution|motion|amendment|confirmation|cloture|in the matter|senate amendment|house amendment|conference report)\M' then null
