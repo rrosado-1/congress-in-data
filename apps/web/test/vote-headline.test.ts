@@ -68,3 +68,24 @@ describe("glossary", () => {
     expect(glossaryTerm("independents")?.term).toContain("I*");
   });
 });
+
+describe("review fixes", () => {
+  it("takes the motion named first, and only rule and veto wording from a title", async () => {
+    const { termIn, termInTitle } = await import("../lib/glossary");
+    expect(termIn("On Motion to Table the Motion to Recommit")?.key).toBe("table");
+    expect(termInTitle("Seat at the Table Act")).toBeUndefined();
+    expect(termInTitle("To waive the application of certain requirements")).toBeUndefined();
+    expect(termInTitle("Providing for consideration of the bill (H.R. 1)")?.key).toBe("rule");
+  });
+
+  it("says 'the Senate changes' only for a rule on one measure", () => {
+    const t = "Providing for consideration of the Senate amendment to the bill (H.R. 1) to do a; and providing for consideration of the bill (H.R. 2) to do b";
+    expect(voteHeadline(vote(t)).headline).toBe("Rule for debating H.R. 1 and H.R. 2");
+  });
+
+  it("keeps the last word when the cut falls on a space", () => {
+    const t = `${"a".repeat(HEADLINE_MAX - 5)} word and more text after it`;
+    expect(t[HEADLINE_MAX]).toBe(" ");
+    expect(voteHeadline(vote(t)).headline).toBe(`${t.slice(0, HEADLINE_MAX)}…`);
+  });
+});

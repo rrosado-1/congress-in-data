@@ -12,6 +12,12 @@ export interface GlossaryTerm {
   def: string;
   /** Finds the term in a vote question or action text. */
   match?: RegExp;
+  /**
+   * Finds the term in a vote's title, for the few procedures a title names when the question
+   * doesn't ("Providing for consideration…" is a rule). Kept narrow: a bill's title can say
+   * "table" or "veto" without any such vote happening.
+   */
+  titleMatch?: RegExp;
 }
 
 export const GLOSSARY: GlossaryTerm[] = [
@@ -43,6 +49,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "Rule",
     def: "A House resolution that sets how a bill will be debated: for how long and which amendments are allowed. Adopting the rule comes before debating the bill itself.",
     match: /\bproviding for (?:further )?consideration\b|^rule for debating\b/i,
+    titleMatch: /^providing for (?:further )?consideration\b/i,
   },
   {
     key: "recommit",
@@ -85,6 +92,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "Veto override",
     def: "A vote to make a bill law despite the President's veto. It needs two-thirds of those voting in each chamber.",
     match: /\bveto\b|\bobjections of the president\b/i,
+    titleMatch: /\bobjections of the president\b/i,
   },
   {
     key: "waive",
@@ -123,8 +131,22 @@ export function glossaryTerm(key: string): GlossaryTerm | undefined {
   return BY_KEY.get(key);
 }
 
-/** The first glossary term found in a vote question or action text, in GLOSSARY's order. */
+/**
+ * The glossary term a vote question or action text names first, so "On Motion to Table the Motion
+ * to Recommit" gives the motion to table.
+ */
 export function termIn(text: string | null | undefined): GlossaryTerm | undefined {
   if (!text) return undefined;
-  return GLOSSARY.find((t) => t.match?.test(text));
+  let best: { term: GlossaryTerm; at: number } | undefined;
+  for (const t of GLOSSARY) {
+    const at = t.match ? text.search(t.match) : -1;
+    if (at >= 0 && (!best || at < best.at)) best = { term: t, at };
+  }
+  return best?.term;
+}
+
+/** A term a vote's title names (a rule, a veto override), for when its question names none. */
+export function termInTitle(title: string | null | undefined): GlossaryTerm | undefined {
+  if (!title) return undefined;
+  return GLOSSARY.find((t) => t.titleMatch?.test(title));
 }

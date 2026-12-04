@@ -261,7 +261,9 @@ export default async function BillPage({ params }: { params: Params }) {
                       <b>{g.name}</b>
                     </Link>
                   ) : (
-                    <b>{g.parent ? "Subcommittee" : "Committee"}</b>
+                    <b>
+                      {g.parent ? "Subcommittee" : "Committee"} {g.code.toUpperCase()}
+                    </b>
                   )}
                   <div className="note">{g.activities.map((a) => `${activityWord(a.activity)} ${dayDate(a.date)}`).join(" · ")}</div>
                 </li>
@@ -271,7 +273,7 @@ export default async function BillPage({ params }: { params: Params }) {
           {groups.some((g) => !g.name) ? (
             <p className="note">Some committees aren&apos;t on record yet; the actions above name each committee in full.</p>
           ) : null}
-          <RecordIds items={groups.map((g) => ({ label: g.name ?? (g.parent ? "Subcommittee" : "Committee"), value: g.code.toUpperCase() }))} />
+          <RecordIds items={groups.filter((g) => g.name).map((g) => ({ label: g.name!, value: g.code.toUpperCase() }))} />
         </section>
       </div>
 

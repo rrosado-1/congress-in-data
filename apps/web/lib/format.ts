@@ -119,7 +119,8 @@ export function voteHeadline(
   const base = voteTitle(v);
   const rule = /^providing for (?:further )?consideration of\b/i.test(raw) ? numbersIn(raw) : [];
   if (rule.length > 0) {
-    const senateChanges = /^providing for (?:further )?consideration of the (senate|house) amendments? to\b/i.exec(raw);
+    // "The Senate changes to" only when the rule is for one measure: with several, the changes may be to just one.
+    const senateChanges = rule.length === 1 ? /^providing for (?:further )?consideration of the (senate|house) amendments? to\b/i.exec(raw) : null;
     const shown = rule.length > 3 ? [...rule.slice(0, 2), `${rule.length - 2} more`] : rule;
     const what = senateChanges ? `the ${senateChanges[1]!.charAt(0).toUpperCase()}${senateChanges[1]!.slice(1).toLowerCase()} changes to ${listWords(shown)}` : listWords(shown);
     return { headline: `Rule for debating ${what}`, official: raw };
@@ -128,8 +129,9 @@ export function voteHeadline(
   const name = numberOnly ? measureName(billTitle) : null;
   if (name) return { headline: name, official: null };
   if (base.length > HEADLINE_MAX) {
+    // Keep the last word when the cut falls just after it.
     const cut = base.slice(0, HEADLINE_MAX);
-    const space = cut.lastIndexOf(" ");
+    const space = base[HEADLINE_MAX] === " " ? HEADLINE_MAX : cut.lastIndexOf(" ");
     return { headline: `${(space > HEADLINE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.(-]+$/, "")}…`, official: base };
   }
   return { headline: base, official: null };

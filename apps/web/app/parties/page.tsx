@@ -226,7 +226,7 @@ function ChamberSection(props: {
           {parties.length > 0 ? (
             <p className="note">
               {parties.some((u) => u.independents) ? "* Counts independents who caucus with the party. " : ""}
-              {chamber === "senate" ? "Senators" : "Members"} counts everyone who voted with the party on a party unity vote this Congress, including
+              {chamber === "senate" ? "Senators" : "Members"} counts everyone recorded on a party unity vote this Congress, including
               members who left or joined mid-term, so the total can be more than the number of seats.
             </p>
           ) : null}

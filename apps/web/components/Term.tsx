@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { glossaryTerm, termIn, type GlossaryTerm } from "@/lib/glossary";
+import { glossaryTerm, termIn, termInTitle, type GlossaryTerm } from "@/lib/glossary";
 
 /**
  * A small "?" after a term that opens its plain-English definition in place, with a link to Key
@@ -9,6 +9,7 @@ import { glossaryTerm, termIn, type GlossaryTerm } from "@/lib/glossary";
  */
 export function TermHint({ term, align }: { term: GlossaryTerm; align?: "right" }) {
   return (
+    // A <details> can't sit inside a <p>: use these in a div, li or td.
     <details className="term">
       <summary aria-label={`What is ${term.term.toLowerCase().startsWith("i*") ? "I*" : term.term.toLowerCase()}?`}>?</summary>
       <span className={align === "right" ? "gpop r" : "gpop"} role="note">
@@ -31,7 +32,7 @@ export function Term({ k, children, align }: { k: string; children: ReactNode; a
 
 /** A vote question or action text, with a hint when it names a glossary term ("On the Cloture Motion"). */
 export function Explained({ text, also }: { text: string; also?: string | null }) {
-  const term = termIn(text) ?? termIn(also);
+  const term = termIn(text) ?? termInTitle(also);
   return (
     <span className="termw">
       {text}

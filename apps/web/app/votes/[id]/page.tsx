@@ -25,7 +25,7 @@ import {
 } from "@/lib/vote-math";
 import { billPath, shortTitle, stageText } from "@/lib/bill-view";
 import { getVoteBillLink, type VoteBillLink } from "@/lib/bills";
-import { getVote, isElection, lastSynced, voteTags, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
+import { billNames, getVote, isElection, lastSynced, voteTags, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
 import { closeReason, tagsOf, type VoteTagDef } from "@/lib/vote-tags";
 import { currentCongress } from "@/lib/congress";
 import { JsonLd } from "@/components/JsonLd";
@@ -42,8 +42,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const detail = await getVote(id);
   if (!detail) return { title: "Vote" };
   const v = detail.vote;
+  const name = v.bill_id ? (await billNames([v.bill_id])).get(v.bill_id) : undefined;
   return pageMetadata({
-    title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteHeadline(v).headline}`,
+    title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteHeadline(v, name).headline}`,
     description: voteDescription(v),
     path: `/votes/${id}`,
   });
@@ -115,7 +116,8 @@ export default async function VotePage({ params }: { params: Params }) {
   // Tags from the vote_tags view; until it exists, the bipartisan label from the page's own count.
   const tags = tagRow ? tagsOf(tagRow) : [];
   const why = closeReason(tagRow);
-  const heading = voteHeadline(v, link?.bill && billId === link.bill.id ? measureName(link.bill.title) : null);
+  // The same name the lists use: the vote's own bill only.
+  const heading = voteHeadline(v, link?.bill && v.bill_id === link.bill.id ? measureName(link.bill.title) : null);
   const tagHref = (t: VoteTagDef) => `/votes?${v.congress !== currentCongress(new Date()) ? `congress=${v.congress}&` : ""}tag=${t.slug}`;
 
   return (
@@ -144,7 +146,7 @@ export default async function VotePage({ params }: { params: Params }) {
       <h1 className={heading.headline.length > 60 ? "long" : undefined} style={heading.headline.length > 60 ? undefined : { maxWidth: "30ch" }}>
         {heading.headline}
       </h1>
-      <p className="lede">
+      <div className="lede">
         {v.question ? <Explained text={v.question} also={v.title} /> : null}
         {v.amendment_ref ? ` · Amendment ${v.amendment_ref}` : null}
         {billId ? (
@@ -155,7 +157,7 @@ export default async function VotePage({ params }: { params: Params }) {
         ) : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length <= 3 ? ` · ${v.nomination_ref}` : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length > 3 ? ` · ${v.nomination_ref.split(", ").length} nominations en bloc` : null}
-      </p>
+      </div>
       {heading.official ? <p className="note offt">Official title: {heading.official}</p> : null}
       <BillLinkNote link={link} chamber={v.chamber} skipTitle={sameTitle(link?.bill?.title, heading.official ?? v.title)} />
 

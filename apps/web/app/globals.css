@@ -237,7 +237,9 @@ details.term summary:hover,details.term[open] summary{border-color:var(--teal);c
 details.term summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .gpop{position:absolute;z-index:6;top:calc(100% + 6px);left:-8px;width:min(320px,80vw);background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;font:400 14px/1.45 var(--font-sans),system-ui,sans-serif;text-align:left;white-space:normal;box-shadow:0 6px 24px rgb(0 0 0/.12)}
 .gpop a{color:var(--teal);font-weight:600}
-@media(max-width:600px){details.term{position:static}details.term[open]{display:inline}.gpop{position:static;display:block;width:auto;margin:6px 0 2px;box-shadow:none}}
+/* On narrower screens, and inside scrolling tables (which would clip it), the definition opens in the flow. */
+@media(max-width:900px){details.term{position:static}details.term[open]{display:inline}.gpop{position:static;display:block;width:auto;margin:6px 0 2px;box-shadow:none}}
+.scroll details.term{position:static}.scroll details.term[open]{display:inline}.scroll .gpop{position:static;display:block;width:auto;max-width:320px;margin:6px 0 2px;box-shadow:none}
 .gpop.r{left:auto;right:-8px}
 details.recids{margin-top:10px;font-size:13px;color:var(--mut)}
 details.recids summary{cursor:pointer;width:max-content}
