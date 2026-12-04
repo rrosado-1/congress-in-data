@@ -23,7 +23,7 @@ import {
 } from "@/lib/member-stats";
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
 import { groupName, POSITION_LABEL } from "@/lib/vote-math";
-import { billNames, getMember, lastSynced } from "@/lib/votes";
+import { billNames, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
 import { RecordIds } from "@/components/RecordIds";
 import { JumpLinks } from "@/components/JumpLinks";
 import { ShowMoreList, SHOWN_FIRST } from "@/components/ShowMore";
@@ -80,7 +80,8 @@ export default async function MemberPage({ params, searchParams }: { params: Par
   const site = siteUrl();
   const statsShown = !!stats && (stats.state === "not_ready" || memberStatBlocks(stats.unity, stats.missed, includeNominations, member).length > 0);
   const allVotes = query.votes === "all";
-  const votesShown = allVotes ? votes : votes.slice(0, SHOWN_FIRST);
+  // Same rule as ShowMoreList: a list only a couple longer than the first ten is shown whole.
+  const votesShown = allVotes || votes.length <= SHOWN_FIRST + 2 ? votes : votes.slice(0, SHOWN_FIRST);
   const jump = [
     ...(statsShown ? [{ href: "#unity", label: "Party unity" }] : []),
     ...(committees ? [{ href: "#committees", label: "Committees" }] : []),
@@ -131,7 +132,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
           <p className="note">No roll call votes on record yet.</p>
         ) : (
           <>
-            {marked.size > 0 ? (
+            {votesShown.some((mv) => marked.has(mv.vote.id)) ? (
               <p className="note" style={{ marginBottom: 8 }}>
                 <span className="pos n">Against party</span>: a yea or nay against most of their own party on a{" "}
                 <Link href="/methodology#against-party">party unity vote</Link>
@@ -189,9 +190,9 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                   Show all {votes.length} recent votes
                 </Link>
               </p>
-            ) : allVotes && votes.length > SHOWN_FIRST ? (
+            ) : allVotes && votes.length > SHOWN_FIRST + 2 ? (
               <p className="note">
-                The {votes.length} newest are shown.{" "}
+                {votes.length >= MEMBER_VOTES_SHOWN ? `The ${votes.length} newest are shown.` : `All ${votes.length} are shown.`}{" "}
                 <Link href={`${memberHref(bioguide, includeNominations, shownCongress)}#recent-votes`}>Show fewer</Link>
               </p>
             ) : null}
@@ -403,6 +404,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
         <>
           <ShowMoreList
             className="clist"
+            capped={bills.sponsoredTotal > bills.sponsored.length}
             items={bills.sponsored.map((b) => {
               const path = billPath(b.id);
               const label = parseBillId(b.id) ? billLabel(b.id) : b.id;
