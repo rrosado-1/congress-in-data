@@ -223,3 +223,26 @@ tr.close td{background:color-mix(in srgb,var(--teal) 8%,var(--bg))}
 /* Phones: the unlabeled cell (a row's title, with its notes, tally bar and tags) takes the row's
    full width, left-aligned, instead of being one more label-value pair; long values wrap. */
 @media(max-width:600px){.stack td[data-l=""]{display:block;text-align:left;padding:4px 0 6px}.stack td[data-l=""]::before{content:none}.stack td{white-space:normal!important}.stack .note{font-size:12px}.stack tr.close{background:color-mix(in srgb,var(--teal) 8%,var(--bg));padding-inline:8px}.stack tr.close td{background:none}}
+/* Vote bar key (UX review, Dec 4): one line above the first bar on each list. */
+.tkey{margin:12px 0 0;font-size:13px}
+.tkey span{gap:4px}
+.tkline{display:inline-block;width:3px;height:14px;border-radius:1px;background:var(--pass);margin-right:2px}
+.tally-wrap .tally{margin-top:0}
+/* Glossary hints (UX review): a small "?" that opens a term's definition in place. */
+.termw{display:inline}
+details.term{display:inline-block;position:relative;margin-left:4px;vertical-align:baseline}
+details.term summary{list-style:none;display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1px solid var(--nv);color:var(--mut);font:600 11px/1 var(--font-sans),system-ui,sans-serif;cursor:pointer;user-select:none}
+details.term summary::-webkit-details-marker{display:none}
+details.term summary:hover,details.term[open] summary{border-color:var(--teal);color:var(--teal)}
+details.term summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.gpop{position:absolute;z-index:6;top:calc(100% + 6px);left:-8px;width:min(320px,80vw);background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;font:400 14px/1.45 var(--font-sans),system-ui,sans-serif;text-align:left;white-space:normal;box-shadow:0 6px 24px rgb(0 0 0/.12)}
+.gpop a{color:var(--teal);font-weight:600}
+/* On narrower screens, and inside scrolling tables (which would clip it), the definition opens in the flow. */
+@media(max-width:900px){details.term{position:static}details.term[open]{display:inline}.gpop{position:static;display:block;width:auto;margin:6px 0 2px;box-shadow:none}}
+.scroll details.term{position:static}.scroll details.term[open]{display:inline}.scroll .gpop{position:static;display:block;width:auto;max-width:320px;margin:6px 0 2px;box-shadow:none}
+.gpop.r{left:auto;right:-8px}
+details.recids{margin-top:10px;font-size:13px;color:var(--mut)}
+details.recids summary{cursor:pointer;width:max-content}
+details.recids dl{display:flex;flex-wrap:wrap;gap:2px 18px;margin:6px 0 0}
+details.recids dl div{display:flex;gap:6px}
+details.recids dd{margin:0;font-variant-numeric:tabular-nums;color:var(--ink)}

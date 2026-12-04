@@ -254,6 +254,13 @@ describe("the members of a Congress", () => {
     expect(get("D000001").changedCaucus).toBe(false);
   });
 
+  it("marks a member who left a chamber or joined it mid-term, and no one else", () => {
+    expect(get("M000001")).toMatchObject({ left: "2025-06-01", joined: null });
+    expect(get("M000001", "senate")).toMatchObject({ joined: "2025-06-02", left: null });
+    expect(get("D000001")).toMatchObject({ joined: null, left: null });
+    expect(get("DEL0001")).toMatchObject({ joined: null, left: null });
+  });
+
   it("keeps each chamber's figures apart and the seat from that chamber's term", () => {
     expect(get("M000001")).toMatchObject({ district: 7 });
     expect(get("M000001", "senate")).toMatchObject({ district: null });

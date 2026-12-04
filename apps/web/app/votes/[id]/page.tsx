@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Roster, type RosterMember } from "@/components/Roster";
 import { Stamp } from "@/components/Stamp";
+import { Explained, Term } from "@/components/Term";
 import { TallyBar } from "@/components/TallyBar";
-import { billLabel, billUrl, chamberName, dayDate, longDateTime, ordinal, voteTitle } from "@/lib/format";
+import { billLabel, billUrl, chamberName, dayDate, longDateTime, measureName, ordinal, voteHeadline, voteTitle } from "@/lib/format";
 import {
   alignment,
   breakdownText,
@@ -24,7 +25,7 @@ import {
 } from "@/lib/vote-math";
 import { billPath, shortTitle, stageText } from "@/lib/bill-view";
 import { getVoteBillLink, type VoteBillLink } from "@/lib/bills";
-import { getVote, isElection, lastSynced, voteTags, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
+import { billNames, getVote, isElection, lastSynced, voteTags, type CandidateChoice, type MemberPosition, type VoteRow } from "@/lib/votes";
 import { closeReason, tagsOf, type VoteTagDef } from "@/lib/vote-tags";
 import { currentCongress } from "@/lib/congress";
 import { JsonLd } from "@/components/JsonLd";
@@ -41,8 +42,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const detail = await getVote(id);
   if (!detail) return { title: "Vote" };
   const v = detail.vote;
+  const name = v.bill_id ? (await billNames([v.bill_id])).get(v.bill_id) : undefined;
   return pageMetadata({
-    title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteTitle(v)}`,
+    title: `${chamberName(v.chamber)} roll call ${v.roll_number}: ${voteHeadline(v, name).headline}`,
     description: voteDescription(v),
     path: `/votes/${id}`,
   });
@@ -114,6 +116,8 @@ export default async function VotePage({ params }: { params: Params }) {
   // Tags from the vote_tags view; until it exists, the bipartisan label from the page's own count.
   const tags = tagRow ? tagsOf(tagRow) : [];
   const why = closeReason(tagRow);
+  // The same name the lists use: the vote's own bill only.
+  const heading = voteHeadline(v, link?.bill && v.bill_id === link.bill.id ? measureName(link.bill.title) : null);
   const tagHref = (t: VoteTagDef) => `/votes?${v.congress !== currentCongress(new Date()) ? `congress=${v.congress}&` : ""}tag=${t.slug}`;
 
   return (
@@ -121,7 +125,7 @@ export default async function VotePage({ params }: { params: Params }) {
       <VoteCrumbs v={v} />
       <div className="crumbs">
         <span>
-          {chamberName(v.chamber)} · Roll call {v.roll_number}
+          {chamberName(v.chamber)} · <Term k="roll-call">Roll call {v.roll_number}</Term>
         </span>
         <span>
           {ordinal(v.congress)} Congress, {ordinal(v.session)} session
@@ -139,9 +143,11 @@ export default async function VotePage({ params }: { params: Params }) {
           </span>
         ))}
       </div>
-      <h1 style={{ maxWidth: "30ch" }}>{voteTitle(v)}</h1>
-      <p className="lede">
-        {v.question}
+      <h1 className={heading.headline.length > 60 ? "long" : undefined} style={heading.headline.length > 60 ? undefined : { maxWidth: "30ch" }}>
+        {heading.headline}
+      </h1>
+      <div className="lede">
+        {v.question ? <Explained text={v.question} also={v.title} /> : null}
         {v.amendment_ref ? ` · Amendment ${v.amendment_ref}` : null}
         {billId ? (
           <>
@@ -151,8 +157,9 @@ export default async function VotePage({ params }: { params: Params }) {
         ) : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length <= 3 ? ` · ${v.nomination_ref}` : null}
         {v.nomination_ref && v.nomination_ref.split(", ").length > 3 ? ` · ${v.nomination_ref.split(", ").length} nominations en bloc` : null}
-      </p>
-      <BillLinkNote link={link} chamber={v.chamber} />
+      </div>
+      {heading.official ? <p className="note offt">Official title: {heading.official}</p> : null}
+      <BillLinkNote link={link} chamber={v.chamber} skipTitle={sameTitle(link?.bill?.title, heading.official ?? v.title)} />
 
       <div className="vgrid">
         <div>
@@ -310,7 +317,13 @@ export default async function VotePage({ params }: { params: Params }) {
  * Congress.gov's bill actions name different measures (votes.bill_link = 'disagree', such as a
  * vote on a rule the bill's actions also cite), both. The roll call's own record wins.
  */
-function BillLinkNote({ link, chamber }: { link: VoteBillLink | null; chamber: "house" | "senate" }) {
+/** The same title, give or take spacing, case, curly quotes and a final full stop. */
+function sameTitle(a: string | null | undefined, b: string | null | undefined): boolean {
+  const norm = (t: string | null | undefined) => (t ?? "").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").replace(/\.$/, "").trim().toLowerCase();
+  return !!a && norm(a) === norm(b);
+}
+
+function BillLinkNote({ link, chamber, skipTitle }: { link: VoteBillLink | null; chamber: "house" | "senate"; skipTitle: boolean }) {
   if (!link?.linked_bill_id) return null;
   const record = chamber === "senate" ? "Senate's roll call record" : "House Clerk's roll call record";
   const ref = (id: string) => {
@@ -323,7 +336,7 @@ function BillLinkNote({ link, chamber }: { link: VoteBillLink | null; chamber: "
       {link.bill ? (
         <p className="note">
           {ref(link.bill.id)}
-          {link.bill.title ? `, ${shortTitle(link.bill.title, 120)}` : ""}: {stageText(link.bill.status_stage)}
+          {link.bill.title && !skipTitle ? `, ${shortTitle(link.bill.title, 120)}` : ""}: {stageText(link.bill.status_stage)}
           {link.bill.status_date ? ` (${dayDate(link.bill.status_date)})` : ""}.
         </p>
       ) : null}

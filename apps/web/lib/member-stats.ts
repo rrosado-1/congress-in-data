@@ -285,6 +285,10 @@ export interface MemberListRow {
   missed: Missed;
   /** Counted with more than one caucus during this Congress. */
   changedCaucus: boolean;
+  /** The day the member took this seat, when that was after the Congress began (a special election, an appointment). */
+  joined: string | null;
+  /** The day the member's service in this chamber ended, when that was before today and before the Congress ended. */
+  left: string | null;
 }
 
 /** A name without accents or case, for search. */
@@ -357,6 +361,10 @@ export function buildMemberRows(input: {
     const term = inChamber.find((t) => termInCongress(t, congress)) ?? inChamber[0];
     const affiliation = member ? affiliationOn(member, asOf) : null;
     const u = unity.get(k) ?? [];
+    const span = congressSpan(congress);
+    const here = inChamber.filter((t) => termInCongress(t, congress));
+    const firstStart = here.length > 0 ? here[here.length - 1]?.start_date ?? null : null;
+    const lastEnd = here.length > 0 ? here[0]?.end_date ?? null : null;
     const first = member?.first_name ?? "";
     const last = member?.last_name ?? id;
     const name = member?.full_name || `${first} ${last}`.trim();
@@ -373,6 +381,9 @@ export function buildMemberRows(input: {
       unity: combineUnity(u, input.includeNominations),
       missed: missedVotes(missed.get(k)),
       changedCaucus: new Set(u.map((r) => r.caucus)).size > 1,
+      // A week's grace: the House is sworn in on January 3 but some members a few days later.
+      joined: firstStart && firstStart > addDay(span.start, 7) ? firstStart : null,
+      left: lastEnd && lastEnd < input.today && lastEnd < span.end ? lastEnd : null,
     });
   }
   return rows;

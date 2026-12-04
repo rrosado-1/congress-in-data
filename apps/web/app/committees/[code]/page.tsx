@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RecordIds } from "@/components/RecordIds";
 import { notFound, permanentRedirect } from "next/navigation";
 import { BillItem } from "@/components/BillItem";
 import { LeaderLine, MemberName } from "@/components/CommitteeBits";
@@ -570,8 +571,9 @@ function BillList({
         </>
       )}
       <p className="note" style={{ marginTop: 10 }}>
-        Lists activity recorded under this committee&apos;s own code ({code.toUpperCase()}).
+        Lists activity recorded under this committee itself, not under any subcommittee of it.
       </p>
+      <RecordIds items={[{ label: "Committee code", value: code.toUpperCase() }]} />
     </div>
   );
 }
