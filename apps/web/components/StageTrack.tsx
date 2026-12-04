@@ -1,4 +1,4 @@
-import type { TrackStep } from "@/lib/bill-view";
+import { BILL_STAGES, type TrackStep } from "@/lib/bill-view";
 
 /**
  * The bill page's stage tracker: each step of the usual path, the current one marked. Steps of a
@@ -21,20 +21,42 @@ export function StageTrack({ steps }: { steps: TrackStep[] }) {
   );
 }
 
-/** The list's small tracker (the mockup's dots and lines); the stage is also given in words beside it. */
-export function MiniTrack({ steps }: { steps: TrackStep[] }) {
-  return (
-    <div className="track" aria-hidden="true">
-      {steps.map((s, i) => (
-        <span key={s.stage} style={{ display: "contents" }}>
-          {i > 0 ? <b className={on(s) ? "on" : undefined} /> : null}
-          <i className={on(s) ? "on" : undefined} />
-        </span>
-      ))}
-    </div>
-  );
+/** Shorter step names for lists, where the tracker sits beside the stage in words. */
+const SHORT: Partial<Record<TrackStep["stage"], string>> = {
+  referred: "In committee",
+  reported: "Reported",
+  passed_one_chamber: "Passed one chamber",
+  passed_both: "Passed both",
+  presented: "To the President",
+  became_law: "Law",
+  veto_overridden: "Overridden",
+  failed: "Failed",
+  sent_to_states: "To the states",
+};
+
+function shortLabel(s: TrackStep): string {
+  // failedTrack names the chamber a failed bill passed ("Passed the House"); keep that.
+  if (s.label !== BILL_STAGES[s.stage]) return s.label.replace(/^Passed the /, "Passed ");
+  return SHORT[s.stage] ?? s.label;
 }
 
-function on(s: TrackStep): boolean {
-  return s.state === "done" || s.state === "current";
+/**
+ * The lists' tracker: the same steps as the bill page, smaller, with short names. On a phone only
+ * the current step keeps its name. Screen readers get "Step 2 of 6: In committee".
+ */
+export function MiniTrack({ steps }: { steps: TrackStep[] }) {
+  const at = steps.findIndex((s) => s.state === "current");
+  return (
+    <>
+      {at >= 0 ? <span className="sr">{`Step ${at + 1} of ${steps.length}: ${steps[at]!.label}.`}</span> : null}
+      <ol className="stages mini" aria-hidden="true">
+        {steps.map((s) => (
+          <li key={s.stage} data-state={s.state}>
+            <i />
+            <span>{shortLabel(s)}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
 }
