@@ -315,7 +315,7 @@ export default async function MethodologyPage() {
             and the page says how many there are, until the site&apos;s status upkeep fills their stages in. A full committee&apos;s counts
             are for its own code only, so a bill isn&apos;t counted again for activity in its subcommittees; that activity is on each
             subcommittee&apos;s page. The full committee&apos;s page adds the subcommittees&apos; counts up in one line, where a bill active
-            in more than one subcommittee is counted once for each. While the bill load of a new Congress is still running, the counts
+            in more than one subcommittee is counted once for each. Until the bill load of a new Congress has finished, the counts
             grow as bills are stored.
           </dd>
         </dl>
@@ -356,7 +356,7 @@ export default async function MethodologyPage() {
           <dt>Updates</dt>
           <dd>
             The feed is rebuilt after each sync that stores new or changed votes or bills, which is set to run every 30 minutes, and once a
-            night. While the bill load of a new Congress is still running, bill steps and counts of new bills can be incomplete.
+            night. Until the bill load of a new Congress has finished, bill steps and counts of new bills can be incomplete.
           </dd>
         </dl>
       </section>

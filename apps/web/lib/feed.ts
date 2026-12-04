@@ -71,21 +71,25 @@ export async function listFeed(w: Pick<FeedWindow, "from" | "until" | "chamber">
 export interface BillLoad {
   /** Bills stored for the Congress. */
   stored: number;
-  /** The latest backfill run is still going, or stopped part way and is waiting to resume. */
-  running: boolean;
+  /** A pass of the bill load has started for the Congress and none has read every bill type yet. */
+  unfinished: boolean;
 }
 
 /**
- * Whether the bill load is done, for the feed's empty state: until the backfill has stored a
- * Congress's bills, bill steps and daily counts are missing or partial.
+ * Whether the bill load is done, for the notes on the feed and committee pages: until the backfill
+ * has read every bill type once, bill steps, daily counts and committee counts are partial.
+ *
+ * bill_load_finished() reads the run cursor, which visitors can't: unfinished while a pass of the
+ * Congress has started and none has finished. The latest run's status isn't enough: a pass that ends
+ * with a few bills it couldn't read ends 'partial' and nothing resumes it. If the call fails (say, a
+ * deploy ahead of its migration) the note shows, the safe side.
  */
 export async function billLoad(congress: number): Promise<BillLoad | null> {
   const db = getSupabase(["bills", SYNC_STATUS_TAG]);
   if (!db) return null;
-  const [bills, runs] = await Promise.all([
+  const [bills, finished] = await Promise.all([
     db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress),
-    db.from("sync_runs").select("status").eq("job", "backfill").order("started_at", { ascending: false }).limit(1),
+    db.rpc("bill_load_finished", { p_congress: congress }, { get: true }),
   ]);
-  const latest = (runs.data?.[0] as { status: string } | undefined)?.status;
-  return { stored: bills.error ? 0 : (bills.count ?? 0), running: latest === "running" || latest === "partial" };
+  return { stored: bills.error ? 0 : (bills.count ?? 0), unfinished: finished.error ? true : finished.data !== true };
 }
