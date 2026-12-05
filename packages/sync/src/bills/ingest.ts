@@ -67,13 +67,15 @@ export interface BillStats {
   duplicateActions: number;
   /** Bills whose actions list came back shorter than the item's count. */
   shortActions: string[];
+  /** Actions listed without text and committee activities listed without a date: left out, the bill still stored. */
+  incompleteEntries: number;
   /** Written bills with actions the status patterns couldn't place (bills.status_unmapped), and those actions. */
   unmappedBills: number;
   unmappedActions: number;
 }
 
 export function emptyBillStats(): BillStats {
-  return { listed: 0, skipped: 0, unchanged: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [], unmappedBills: 0, unmappedActions: 0 };
+  return { listed: 0, skipped: 0, unchanged: 0, fetched: 0, written: 0, stale: 0, requests: 0, failed: [], duplicateActions: 0, shortActions: [], incompleteEntries: 0, unmappedBills: 0, unmappedActions: 0 };
 }
 
 export function briefBillStats(s: BillStats): Record<string, unknown> {
@@ -90,6 +92,7 @@ export function briefBillStats(s: BillStats): Record<string, unknown> {
     failedIds: s.failed.slice(0, 20),
     duplicateActions: s.duplicateActions,
     shortActions: s.shortActions.slice(0, 20),
+    incompleteEntries: s.incompleteEntries,
     unmappedBills: s.unmappedBills,
     unmappedActions: s.unmappedActions,
   };
@@ -146,6 +149,8 @@ export interface FetchBillResult extends FetchedBill {
   duplicateActions: number;
   /** The actions list held fewer than the item's count. */
   shortActions: boolean;
+  /** Actions without text and committee activities without a date, left out (see parse.ts). */
+  incompleteEntries: number;
 }
 
 export interface UnchangedBill {
@@ -166,6 +171,8 @@ export async function fetchBill(
 ): Promise<FetchBillResult | UnchangedBill> {
   const base = `/bill/${ref.congress}/${ref.billType}/${ref.number}`;
   const counter = { requests: 1 };
+  let withoutText = 0;
+  let withoutDate = 0;
   const bill = parseBillItem(await api.get(base));
   if (bill.congress !== ref.congress || bill.billType !== ref.billType || bill.number !== ref.number) {
     throw new Error(`Congress.gov answered ${base} with ${bill.id}`);
@@ -174,6 +181,7 @@ export async function fetchBill(
   // Every bill has at least one action; an item that reports none is read anyway.
   const actions = await readAll<ParsedAction>(api, `${base}/actions`, (j) => {
     const p = parseActionsPage(j);
+    withoutText += p.withoutText;
     return { items: p.actions, count: p.count };
   }, counter);
   const ordered = orderActions(actions.items);
@@ -189,6 +197,7 @@ export async function fetchBill(
   if (bill.counts.committees > 0) {
     const read = await readAll<BillCommitteeRow>(api, `${base}/committees`, (j) => {
       const p = parseCommitteesPage(j);
+      withoutDate += p.withoutDate;
       return { items: p.committees, count: p.count };
     }, counter);
     committees = read.items;
@@ -200,7 +209,8 @@ export async function fetchBill(
     committees,
     requests: counter.requests,
     duplicateActions: ordered.duplicates,
-    shortActions: actions.items.length < bill.counts.actions,
+    shortActions: actions.items.length + withoutText < bill.counts.actions,
+    incompleteEntries: withoutText + withoutDate,
   };
 }
 
@@ -292,6 +302,10 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
       stats.requests += result.requests;
       stats.duplicateActions += result.duplicateActions;
       if (result.shortActions) stats.shortActions.push(ref.id);
+      if (result.incompleteEntries > 0) {
+        stats.incompleteEntries += result.incompleteEntries;
+        log("warn", "bill read with entries left out (an action without text or a committee activity without a date)", { bill: ref.id, left: result.incompleteEntries });
+      }
       let unmapped = 0;
       const outcome = await storeBill(ctx.sql, result, fetchedAt, { onStatus: (status) => void (unmapped = status.unmapped.length) });
       updated.set(ref.id, result.bill.apiUpdateDate);
