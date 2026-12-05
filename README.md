@@ -89,9 +89,9 @@ npx supabase@3.5.0 db push --remote="$SUPABASE_DB_URL"
 2. When it passes, add a repository **variable** (Settings > Secrets and variables > Actions > Variables tab): `SYNC_ENABLED` = `true`. The incremental sync (every 30 minutes) and nightly reconcile only run while it's set.
 3. GitHub's own schedules start runs late or skip them, sometimes for hours, so a timer in the database also starts the 30-minute sync and the nightly reconcile at the same minutes (migration `20261216000000_sync_timer.sql`, using Supabase's `pg_cron` and `pg_net`). It needs a GitHub token allowed to start this repository's workflows:
    - On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token. Repository access: **Only select repositories**, this repository. Repository permissions: **Actions: Read and write**. Nothing else.
-   - In the Supabase SQL editor: `select vault.create_secret('<token>', 'github_dispatch_token');`
+   - In Supabase: Integrations > Vault > Add new secret, named `github_dispatch_token`, with the token as its value. (`select vault.create_secret('<token>', 'github_dispatch_token');` in the SQL editor also works, but leaves the token in the editor's query history.)
 
-   Until the secret exists, the timer does nothing and only GitHub's schedules run. GitHub's reply to each request stays in `net._http_response` for six hours; 204 means the run started. When the token expires, replace the `github_dispatch_token` secret in Vault (Integrations > Vault in the dashboard, or `vault.update_secret` with its id).
+   Until the secret exists, the timer does nothing and only GitHub's schedules run. GitHub's reply to each request stays in `net._http_response` for six hours; 204 means the run started. When the token expires, replace the `github_dispatch_token` secret in Vault. To stop the timer, delete that secret, or run `select cron.unschedule('sync-incremental'); select cron.unschedule('sync-nightly');`. While `SYNC_ENABLED` is unset, the runs it starts are skipped but still listed in Actions. The migration names this repository in the request URL, so a fork needs its own name there.
 
 ### 6. Deploy the site to Vercel
 

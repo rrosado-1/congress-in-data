@@ -2,12 +2,13 @@
 --
 -- GitHub's own schedules barely fire for this repository: between Dec 2 and Dec 5, 2026 the
 -- 30-minute sync started itself a handful of times a day instead of 48, and the nightly ran up to
--- nine hours late. So every nightly health check failed on "Incremental sync is recent".
+-- nine hours late. So the Dec 4 and Dec 5 nightly health checks failed on "Incremental sync is recent".
 --
 -- pg_cron (a timer) and pg_net (web requests) come with Supabase's free plan. At the same minutes
 -- as the GitHub schedules, the timer asks GitHub to start the workflow (a workflow_dispatch). The
--- GitHub schedules stay as a backup; a second start in the same slot queues behind the first in
--- the "sync" concurrency group and finds nothing new.
+-- GitHub schedules stay as a backup; a second start in the same slot waits behind the first in
+-- the "sync" concurrency group and finds nothing new. That group holds one running and one waiting
+-- run, so a third start cancels the waiting one; a cancelled nightly shows as cancelled in Actions.
 --
 -- The request needs a GitHub token that may start this repository's workflows (a fine-grained
 -- token limited to this repository, with Actions: read and write). The owner stores it himself in
@@ -30,7 +31,7 @@ begin
     return;
   end if;
 
-  create extension if not exists pg_net;
+  create extension if not exists pg_net with schema extensions;
   create extension if not exists pg_cron;
 
   -- Not in public, so the site's API never exposes it.
