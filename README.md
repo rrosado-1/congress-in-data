@@ -87,6 +87,11 @@ npx supabase@3.5.0 db push --remote="$SUPABASE_DB_URL"
 
 1. Go to Actions > **Sync check** > **Run workflow**. It confirms the API key works, the tables exist, and senate.gov, clerk.house.gov and congress-legislators are reachable. It spends one API request and writes nothing. It also confirms the senate.gov and House Clerk URL patterns against live files, which the build plan still lists as unverified.
 2. When it passes, add a repository **variable** (Settings > Secrets and variables > Actions > Variables tab): `SYNC_ENABLED` = `true`. The incremental sync (every 30 minutes) and nightly reconcile only run while it's set.
+3. GitHub's own schedules start runs late or skip them, sometimes for hours, so a timer in the database also starts the 30-minute sync and the nightly reconcile at the same minutes (migration `20261216000000_sync_timer.sql`, using Supabase's `pg_cron` and `pg_net`). It needs a GitHub token allowed to start this repository's workflows:
+   - On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token. Repository access: **Only select repositories**, this repository. Repository permissions: **Actions: Read and write**. Nothing else.
+   - In the Supabase SQL editor: `select vault.create_secret('<token>', 'github_dispatch_token');`
+
+   Until the secret exists, the timer does nothing and only GitHub's schedules run. GitHub's reply to each request stays in `net._http_response` for six hours; 204 means the run started. When the token expires, update the secret with `vault.update_secret`.
 
 ### 6. Deploy the site to Vercel
 
