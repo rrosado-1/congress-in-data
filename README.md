@@ -91,7 +91,7 @@ npx supabase@3.5.0 db push --remote="$SUPABASE_DB_URL"
    - On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token. Repository access: **Only select repositories**, this repository. Repository permissions: **Actions: Read and write**. Nothing else.
    - In the Supabase SQL editor: `select vault.create_secret('<token>', 'github_dispatch_token');`
 
-   Until the secret exists, the timer does nothing and only GitHub's schedules run. GitHub's reply to each request stays in `net._http_response` for six hours; 204 means the run started. When the token expires, update the secret with `vault.update_secret`.
+   Until the secret exists, the timer does nothing and only GitHub's schedules run. GitHub's reply to each request stays in `net._http_response` for six hours; 204 means the run started. When the token expires, replace the `github_dispatch_token` secret in Vault (Integrations > Vault in the dashboard, or `vault.update_secret` with its id).
 
 ### 6. Deploy the site to Vercel
 
