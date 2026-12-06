@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Roster, type RosterMember } from "@/components/Roster";
 import { Stamp } from "@/components/Stamp";
 import { Explained, Term } from "@/components/Term";
+import { ResultMark } from "@/components/ResultMark";
 import { TallyBar } from "@/components/TallyBar";
 import { billLabel, billUrl, chamberName, dayDate, longDateTime, measureName, ordinal, voteHeadline, voteTitle } from "@/lib/format";
 import {
@@ -21,6 +22,7 @@ import {
   requiredText,
   sortGroups,
   tallyOf,
+  voteOutcome,
   type PartyTally,
 } from "@/lib/vote-math";
 import { billPath, shortTitle, stageText } from "@/lib/bill-view";
@@ -164,7 +166,10 @@ export default async function VotePage({ params }: { params: Params }) {
       <div className="vgrid">
         <div>
           <div className="result">
-            <div className="word">{v.result}</div>
+            <div className="word">
+              <ResultMark outcome={voteOutcome(v.result)} />
+              {v.result}
+            </div>
             <div className="big">
               {official.yea}–{official.nay}
             </div>
@@ -384,7 +389,10 @@ function ElectionPage({ vote: v, choices, synced }: { vote: VoteRow; choices: Ca
         <Link href="/methodology">Definitions</Link>
       </p>
       <div className="result">
-        {v.result ? <div className="word">{v.result}</div> : null}
+        <div className="word">
+          <ResultMark outcome={voteOutcome(v.result, { won: winner !== null })} election />
+          {v.result ?? (winner ? "Elected" : "No Speaker elected")}
+        </div>
         <div className="big">{winner ? `${winner.candidate} ${winner.total}` : "No winner"}</div>
         <p className="note">
           {winner

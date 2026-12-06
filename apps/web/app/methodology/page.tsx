@@ -218,6 +218,15 @@ export default async function MethodologyPage() {
               needing a simple majority, the House&apos;s usual rule, and the line&apos;s label says it&apos;s assumed. On the rare
               vote where the published result disagrees with its stated rule, no line is drawn.
             </p>
+            <p className="note">
+              The check or X beside a vote&apos;s result says whether the question passed or failed, read from the result the
+              chamber published: &ldquo;Agreed to&rdquo;, &ldquo;Confirmed&rdquo;, &ldquo;Passed&rdquo; or &ldquo;Sustained&rdquo;
+              gets a check, and &ldquo;Rejected&rdquo;, &ldquo;Failed&rdquo; or &ldquo;Defeated&rdquo; an X. It describes the question
+              voted on, so a check on a motion to table means the tabling succeeded, and &ldquo;Veto Sustained&rdquo; gets an X
+              because the vote to override failed. On a member&apos;s page it is the vote&apos;s outcome, not how that member voted.
+              On the Votes list and a Speaker election&apos;s own page, the election gets a check when someone won a majority. A
+              result that says neither gets no mark.
+            </p>
             <dl className="defs">
               <dt>Simple majority</dt>
               <dd>

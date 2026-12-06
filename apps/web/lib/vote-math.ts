@@ -135,6 +135,19 @@ export function resultPassed(result: string | null | undefined): boolean | null 
   return null;
 }
 
+export type Outcome = "pass" | "fail";
+
+/**
+ * Whether a vote's question carried, for the check or X beside it: from its published result, or
+ * for a Speaker election whether anyone won. Null when the result doesn't say (no mark is shown).
+ * This is the vote's outcome, never a member's own position.
+ */
+export function voteOutcome(result: string | null | undefined, election?: { won: boolean } | null): Outcome | null {
+  if (election) return election.won ? "pass" : "fail";
+  const passed = resultPassed(result);
+  return passed === null ? null : passed ? "pass" : "fail";
+}
+
 /** What else passMark needs to know about the vote: its published result and whether the Vice President broke a tie. */
 export interface PassContext {
   result?: string | null;

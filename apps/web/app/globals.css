@@ -1,6 +1,6 @@
 /* Design tokens and components from the Congress in Data mockup (Dec 1, 2026).
    Blue and vermilion are only for party data; teal is the site's own chrome. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#a87e00,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#a87e00,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--yes:light-dark(#1d7a44,#5fd08f);--no:light-dark(#b42318,#ff8a7a);--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -72,7 +72,7 @@ h3{font-size:16px;margin:0 0 8px}
 .tags span{border:1px solid var(--rule);border-radius:999px;padding:1px 9px;white-space:nowrap}
 .tags .nomt{border-color:var(--teal);color:var(--teal)}
 .tags .pt{border:0;padding:0;color:var(--mut)}
-@media(max-width:600px){.item{grid-template-columns:minmax(0,1fr) auto}.when{grid-column:1/-1;flex-direction:row;gap:10px}.rrow{grid-template-columns:minmax(0,1fr);gap:6px}.rlab{padding-top:0}}
+@media(max-width:600px){.item{grid-template-columns:minmax(0,1fr) fit-content(45%)}.when{grid-column:1/-1;flex-direction:row;gap:10px}.rrow{grid-template-columns:minmax(0,1fr);gap:6px}.rlab{padding-top:0}}
 .side{display:grid;gap:22px;align-content:start}
 .panel{border:1px solid var(--rule);border-radius:10px;padding:18px}
 .kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;font-size:15px;margin:10px 0 0}
@@ -159,7 +159,7 @@ details.report{margin-top:14px;max-width:520px}
 details.report summary{cursor:pointer;color:var(--ink);font-weight:500}
 textarea{width:100%;min-height:80px;font:16px var(--font-sans),system-ui,sans-serif;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);margin-top:10px}
 .btn{font:600 15px var(--font-sans),system-ui,sans-serif;background:var(--teal);color:#fff;border:0;border-radius:8px;padding:10px 16px;margin-top:8px;cursor:pointer;min-height:42px}
-@media(max-width:700px){.bar{gap:0;padding-top:8px}nav.main{flex-basis:100%;margin-inline:-12px;padding-bottom:4px}}
+@media(max-width:700px){.bar{gap:0}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}.seats{gap:16px}}
 
 .chip{text-decoration:none;display:inline-flex;align-items:center}
@@ -278,3 +278,22 @@ details.more[open]>summary .c{display:inline}
   .toc nav ol{display:flex;flex-wrap:wrap;gap:4px 14px}
   .kbox{display:none}
 }
+/* Passed / failed mark beside a vote's result: a check on green or an X on red, so shape carries it as well as colour. */
+.rmark{display:inline-flex;align-items:center;justify-content:center;width:1.15em;height:1.15em;border-radius:50%;margin-right:.35em;vertical-align:-.2em;flex:none;font-style:normal}
+.rmark svg{width:100%;height:100%;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.rmark[data-o=pass]{background:color-mix(in srgb,var(--yes) 16%,transparent)}
+.rmark[data-o=pass] svg{stroke:var(--yes)}
+.rmark[data-o=fail]{background:color-mix(in srgb,var(--no) 14%,transparent)}
+.rmark[data-o=fail] svg{stroke:var(--no)}
+@media(max-width:600px){.res b{white-space:normal}}
+.result .word .rmark{width:1.25em;height:1.25em;vertical-align:-.25em}
+/* Light / dark / match-device switch in the header. Which one is lit follows <html data-theme>, set before paint. */
+.theme{display:flex;gap:2px;padding:2px;border:1px solid var(--rule);border-radius:999px;flex:none}
+.theme button{display:grid;place-items:center;width:30px;height:28px;border:0;border-radius:999px;background:none;color:var(--mut);cursor:pointer;padding:0}
+.theme button:hover{color:var(--ink)}
+.theme button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.theme svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:root:not([data-theme]) .theme [data-v=system],:root[data-theme=light] .theme [data-v=light],:root[data-theme=dark] .theme [data-v=dark]{background:var(--tealbg);color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+/* Below 900px the switch shares the brand row and the nav takes a row of its own, so the six links keep their room. */
+@media(max-width:900px){.bar{row-gap:0;padding-top:8px}.theme{order:1;margin-left:auto}nav.main{order:2;flex-basis:100%;margin-inline:-12px;padding-bottom:4px}}
+@media(max-width:360px){.theme button{width:26px}.brand{font-size:18px}}

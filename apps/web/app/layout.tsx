@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { ReportForm } from "@/components/ReportForm";
 import { StaleBanner } from "@/components/StaleBanner";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { staleAfterHours } from "@/lib/sync-status";
 import { lastSynced } from "@/lib/votes";
 import { indexable, OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
@@ -50,7 +52,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The same time as the pages' "updated" stamps, cached under the sync-status tag.
   const synced = await lastSynced();
   return (
-    <html lang="en" className={`${inter.variable} ${caslon.variable}`}>
+    // suppressHydrationWarning: the boot script may set data-theme on <html> before React hydrates.
+    <html lang="en" className={`${inter.variable} ${caslon.variable}`} suppressHydrationWarning>
+      <head>
+        {/* A saved light or dark choice, applied before the first paint. See lib/theme.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body>
         <header className="top">
           <div className="wrap bar">
@@ -59,6 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               congress-in-data
             </Link>
             <Nav />
+            <ThemeToggle />
           </div>
         </header>
         {synced && <StaleBanner at={synced} hours={staleAfterHours()} />}
