@@ -12,7 +12,7 @@ export function ResultMark({ outcome, election = false }: { outcome: Outcome | n
   if (!outcome) return null;
   const title = (election ? ELECTION_WORDS : WORDS)[outcome];
   return (
-    <i className={`rmark ${outcome}`} title={title} aria-hidden="true">
+    <i className="rmark" data-o={outcome} title={title} aria-hidden="true">
       <svg viewBox="0 0 16 16">
         {outcome === "pass" ? <path d="M4.2 8.4l2.5 2.5 5.1-5.6" /> : <path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" />}
       </svg>

@@ -60,7 +60,7 @@ export function ThemeToggle() {
           key={c.value}
           type="button"
           data-v={c.value}
-          aria-pressed={choice === c.value}
+          aria-pressed={choice === null ? undefined : choice === c.value}
           aria-label={c.label}
           title={c.label === "Match device" ? "Match your device's setting" : `${c.label} theme`}
           onClick={() => pick(c.value)}

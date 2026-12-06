@@ -380,6 +380,12 @@ function LatestAgainst({ latest, nominationsLeftOut, names }: { latest: Defectio
               {mediumDate(d.voted_at)}, {chamberName(d.chamber)}: voted {POSITION_LABEL[d.position].toLowerCase()}; most {caucusLabel(d.caucus, d.party_at_vote !== d.caucus)} voted{" "}
               {POSITION_LABEL[d.party_side].toLowerCase()}.
             </div>
+            {d.vote?.result ? (
+              <div className="note">
+                <ResultMark outcome={voteOutcome(d.vote.result)} />
+                {d.vote.result}
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
