@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, resultPassed, sortGroups, type PartyTally } from "../lib/vote-math";
+import { alignment, breakdownText, brokeWithGroup, candidateRows, electionWinner, groupLabel, memberLabel, passMark, resultPassed, sortGroups, voteOutcome, type PartyTally } from "../lib/vote-math";
 
 const t = (caucus: string, yea: number, nay: number, independents = 0): PartyTally => ({ caucus, yea, nay, present: 0, not_voting: 0, independents });
 
@@ -142,5 +142,56 @@ describe("pass line", () => {
   it("has no line for a vote with no yeas or nays", () => {
     expect(passMark(null, "house", [g("D", 0, 0, 200), g("R", 0, 0, 210)])).toBeNull();
     expect(passMark("1/2", null, [g("D", 1, 0)])).toBeNull();
+  });
+});
+
+describe("vote outcome mark", () => {
+  // Every result wording in the database on Dec 6, 2026, with the mark it should get.
+  const cases: [string, "pass" | "fail"][] = [
+    ["Passed", "pass"],
+    ["Failed", "fail"],
+    ["Agreed to", "pass"],
+    ["Cloture Motion Agreed to", "pass"],
+    ["Nomination Confirmed", "pass"],
+    ["Amendment Rejected", "fail"],
+    ["Motion Rejected", "fail"],
+    ["Motion to Proceed Agreed to", "pass"],
+    ["Cloture on the Motion to Proceed Rejected", "fail"],
+    ["Joint Resolution Passed", "pass"],
+    ["Motion to Proceed Rejected", "fail"],
+    ["Motion to Discharge Rejected", "fail"],
+    ["Amendment Agreed to", "pass"],
+    ["Bill Passed", "pass"],
+    ["Motion to Table Agreed to", "pass"],
+    ["Cloture on the Motion to Proceed Agreed to", "pass"],
+    ["Cloture Motion Rejected", "fail"],
+    ["Motion to Recommit Rejected", "fail"],
+    ["Resolution Agreed to", "pass"],
+    ["Motion Agreed to", "pass"],
+    ["Joint Resolution Defeated", "fail"],
+    ["Motion to Table Failed", "fail"],
+    ["Concurrent Resolution Agreed to", "pass"],
+    ["Bill Defeated", "fail"],
+    ["Motion to Discharge Agreed to", "pass"],
+    ["Decision of Chair Not Sustained", "fail"],
+    ["Decision of Chair Sustained", "pass"],
+    ["Point of Order Well Taken", "pass"],
+    ["Motion to Reconsider Agreed to", "pass"],
+    ["Point of Order Sustained", "pass"],
+    ["Concurrent Resolution Rejected", "fail"],
+    ["Motion to Adjourn Rejected", "fail"],
+    ["Veto Sustained", "fail"],
+    ["Veto Overridden", "pass"],
+  ];
+  it.each(cases)("%s -> %s", (result, outcome) => {
+    expect(voteOutcome(result)).toBe(outcome);
+  });
+  it("shows no mark when the result doesn't say", () => {
+    expect(voteOutcome(null)).toBeNull();
+    expect(voteOutcome("Johnson (LA)")).toBeNull();
+  });
+  it("marks a Speaker election by whether anyone won, whatever its result text", () => {
+    expect(voteOutcome("Johnson (LA)", { won: true })).toBe("pass");
+    expect(voteOutcome(null, { won: false })).toBe("fail");
   });
 });

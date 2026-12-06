@@ -22,7 +22,8 @@ import {
   type StatBlock,
 } from "@/lib/member-stats";
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
-import { groupName, POSITION_LABEL } from "@/lib/vote-math";
+import { ResultMark } from "@/components/ResultMark";
+import { groupName, POSITION_LABEL, voteOutcome } from "@/lib/vote-math";
 import { billNames, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
 import { RecordIds } from "@/components/RecordIds";
 import { JumpLinks } from "@/components/JumpLinks";
@@ -146,7 +147,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                     <th>Date</th>
                     <th className="l">Vote</th>
                     <th>{member.last_name}</th>
-                    <th>Result</th>
+                    <th>Vote result</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -176,8 +177,11 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                           ) : null}
                         </div>
                       </td>
-                      <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
-                        {mv.vote.result}
+                      <td data-l="Vote result" style={{ whiteSpace: "nowrap" }}>
+                        <span>
+                          <ResultMark outcome={voteOutcome(mv.vote.result)} />
+                          {mv.vote.result}
+                        </span>
                       </td>
                     </tr>
                   ))}

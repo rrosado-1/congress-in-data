@@ -1,6 +1,6 @@
 /* Design tokens and components from the Congress in Data mockup (Dec 1, 2026).
    Blue and vermilion are only for party data; teal is the site's own chrome. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#a87e00,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1417);--ink:light-dark(#14161a,#e7ecee);--mut:light-dark(#596067,#9ba6ac);--rule:light-dark(#dde2e5,#283237);--soft:light-dark(#f2f5f6,#172127);--teal:light-dark(#0b5d63,#5ec2c8);--pass:light-dark(#a87e00,#f2c94c);--tealbg:light-dark(#e2efef,#123030);--d:light-dark(#2c61c0,#79a2f2);--r:light-dark(#c9531f,#f28c5f);--nv:light-dark(#aab0b5,#56616a);--ok:#2e9d5b;--yes:light-dark(#1d7a44,#5fd08f);--no:light-dark(#b42318,#ff8a7a);--warn:light-dark(#7a4b00,#f2c46d);--warnbg:light-dark(#fdf3dc,#2e2410)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -278,3 +278,19 @@ details.more[open]>summary .c{display:inline}
   .toc nav ol{display:flex;flex-wrap:wrap;gap:4px 14px}
   .kbox{display:none}
 }
+/* Passed / failed mark beside a vote's result: a check on green or an X on red, so shape carries it as well as colour. */
+.rmark{display:inline-flex;align-items:center;justify-content:center;width:1.15em;height:1.15em;border-radius:50%;margin-right:.35em;vertical-align:-.2em;flex:none;font-style:normal}
+.rmark svg{width:100%;height:100%;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.rmark.pass{background:color-mix(in srgb,var(--yes) 16%,var(--bg))}
+.rmark.pass svg{stroke:var(--yes)}
+.rmark.fail{background:color-mix(in srgb,var(--no) 14%,var(--bg))}
+.rmark.fail svg{stroke:var(--no)}
+.result .word .rmark{width:1.25em;height:1.25em;vertical-align:-.25em}
+/* Light / dark / match-device switch in the header. Which one is lit follows <html data-theme>, set before paint. */
+.theme{display:flex;gap:2px;padding:2px;border:1px solid var(--rule);border-radius:999px;flex:none}
+.theme button{display:grid;place-items:center;width:30px;height:28px;border:0;border-radius:999px;background:none;color:var(--mut);cursor:pointer;padding:0}
+.theme button:hover{color:var(--ink)}
+.theme button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.theme svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:root:not([data-theme]) .theme [data-v=system],:root[data-theme=light] .theme [data-v=light],:root[data-theme=dark] .theme [data-v=dark]{background:var(--soft);color:var(--ink)}
+@media(max-width:700px){.theme{order:1;margin-left:auto}nav.main{order:2}}

@@ -28,7 +28,8 @@ import {
   type SummaryRow,
   type UnityRow,
 } from "@/lib/party-view";
-import { groupColor, POSITION_LABEL } from "@/lib/vote-math";
+import { ResultMark } from "@/components/ResultMark";
+import { groupColor, POSITION_LABEL, voteOutcome } from "@/lib/vote-math";
 import { billNames, lastSynced } from "@/lib/votes";
 import { VoteName } from "@/components/VoteName";
 
@@ -390,7 +391,12 @@ function RecentVotes(props: {
                   {mediumDate(s.voted_at)} · Roll call {s.roll_number}
                 </span>
                 {s.nomination ? <span>Nomination</span> : null}
-                {v?.result ? <span>{v.result}</span> : null}
+                {v?.result ? (
+                  <span>
+                    <ResultMark outcome={voteOutcome(v.result)} />
+                    {v.result}
+                  </span>
+                ) : null}
               </div>
               <VoteName className="ttl" v={v ?? { id: s.vote_id, title: null, question: null, bill_id: null, roll_number: s.roll_number }} names={props.names} />
               <TallyBar groups={sidesTallies(s)} />

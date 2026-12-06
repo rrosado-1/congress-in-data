@@ -8,7 +8,8 @@ import { pageMetadata } from "@/lib/site";
 import { chamberName, ordinal, shortDate } from "@/lib/format";
 import { Term } from "@/components/Term";
 import { VoteName } from "@/components/VoteName";
-import { candidateRows, electionWinner, groupName, passMark } from "@/lib/vote-math";
+import { ResultMark } from "@/components/ResultMark";
+import { candidateRows, electionWinner, groupName, passMark, voteOutcome } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 import { closeReason, tagBySlug, tagsOf, VOTE_TAGS } from "@/lib/vote-tags";
 
@@ -162,7 +163,10 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                         ) : null}
                       </td>
                       <td data-l="Result" style={{ whiteSpace: "nowrap" }}>
-                        {election ? (winner ? `${winner.candidate} ${winner.total}` : "No winner") : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
+                        <span>
+                          <ResultMark outcome={voteOutcome(v.result, election ? { won: winner !== null } : null)} election={election} />
+                          {election ? (winner ? `${winner.candidate} ${winner.total}` : "No winner") : `${v.result ?? ""} ${totals ? `${totals.yea}–${totals.nay}` : ""}`}
+                        </span>
                       </td>
                       <td data-l="Dem.* yea–nay" style={{ whiteSpace: "nowrap" }}>
                         {yn("D")}

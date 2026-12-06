@@ -22,7 +22,8 @@ import {
   type FeedWindow,
 } from "@/lib/feed-view";
 import { chamberName, ordinal } from "@/lib/format";
-import { passMark, type PartyTally, type PassMark } from "@/lib/vote-math";
+import { ResultMark } from "@/components/ResultMark";
+import { passMark, voteOutcome, type PartyTally, type PassMark } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
 import { pageMetadata, siteUrl } from "@/lib/site";
 import { lastSynced, partyTallies, voteRules, type VoteRule } from "@/lib/votes";
@@ -174,7 +175,10 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
       <div className="res">
         {row.kind === "vote" && !row.election ? (
           <>
-            <b>{row.result ?? ""}</b>
+            <b>
+              <ResultMark outcome={voteOutcome(row.result)} />
+              {row.result ?? ""}
+            </b>
             {row.yea !== null && row.nay !== null ? (
               <span>
                 {row.yea}–{row.nay}
