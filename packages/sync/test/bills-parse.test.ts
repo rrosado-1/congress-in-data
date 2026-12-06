@@ -198,11 +198,27 @@ describe("actions (real)", () => {
     expect(real8552[0]!.committee_codes).toBeNull();
   });
 
-  it("refuses an action without a date or text, and an incomplete recorded vote", () => {
+  it("refuses an action without a date, a page with no action text, and an incomplete recorded vote", () => {
     expect(() => parseActionsPage({ actions: [{ text: "x" }] })).toThrow(/actionDate/);
     expect(() => parseActionsPage({ actions: [{ actionDate: "2025-01-01" }] })).toThrow(/text/);
+    expect(() => parseActionsPage({ actions: [{ actionDate: "2025-01-01", text: "  " }, { actionDate: "2025-01-02" }] })).toThrow(/no action on the page has text/);
     expect(() => parseActionsPage({ actions: [{ actionDate: "2025-01-01", text: "x", recordedVotes: [{ chamber: "House", congress: 119 }] }] })).toThrow(/recordedVote/);
     expect(() => parseActionsPage({})).toThrow(BillParseError);
+  });
+
+  it("leaves out an action without text when others on the page have it, and counts it", () => {
+    const page = parseActionsPage({
+      actions: [
+        { actionDate: "2025-12-04", text: "" },
+        { actionDate: "2025-12-04", text: "Read twice and referred to the Committee on Finance." },
+        { actionDate: "2025-12-04", text: "Introduced in Senate" },
+      ],
+      pagination: { count: 3 },
+    });
+    expect(page.actions.map((a) => a.text)).toEqual(["Read twice and referred to the Committee on Finance.", "Introduced in Senate"]);
+    expect(page.withoutText).toBe(1);
+    expect(page.count).toBe(3);
+    expect(parseActionsPage({ actions: [] })).toEqual({ actions: [], count: 0, withoutText: 0 });
   });
 
   it("reads the synthetic vetoed bill", () => {
@@ -283,7 +299,7 @@ describe("committees (real)", () => {
   });
 
   it("reads an empty list and another bill's", () => {
-    expect(parseCommitteesPage(real("bill-119-s-5-committees"))).toEqual({ committees: [], count: 0 });
+    expect(parseCommitteesPage(real("bill-119-s-5-committees"))).toEqual({ committees: [], count: 0, withoutDate: 0 });
     expect(parseCommitteesPage(real("bill-119-hjres-1-committees")).committees.map((c) => [c.activity, c.activity_date])).toEqual([
       ["Reported by", "2026-07-06"],
       ["Markup by", "2026-06-03"],
@@ -298,11 +314,25 @@ describe("committees (real)", () => {
     expect(parseCommitteesPage({ committees: [unit] }).committees).toEqual([{ committee_code: "hsju00", activity: "Referred to", activity_date: "2025-01-03" }]);
   });
 
-  it("drops an activity listed twice, and refuses a committee without a code or an activity without a date", () => {
+  it("drops an activity listed twice, and refuses a committee without a code or a page with no dated activity", () => {
     const unit = { systemCode: "SSSY00", activities: [{ name: "Referred to", date: "2025-03-03T20:11:00Z" }, { name: "Referred to", date: "2025-03-03T21:00:00Z" }] };
     expect(parseCommitteesPage({ committees: [unit] }).committees).toEqual([{ committee_code: "sssy00", activity: "Referred to", activity_date: "2025-03-03" }]);
     expect(() => parseCommitteesPage({ committees: [{ activities: [] }] })).toThrow(/systemCode/);
     expect(() => parseCommitteesPage({ committees: [{ systemCode: "x", activities: [{ name: "Referred to" }] }] })).toThrow(/date/);
+  });
+
+  it("leaves out an activity without a date when others on the page have one, and counts it", () => {
+    const page = parseCommitteesPage({
+      committees: [
+        { systemCode: "HSGO00", activities: [{ name: "Referred to", date: "2026-05-01T14:00:00Z" }, { name: "Markup by" }] },
+        { systemCode: "HSJU00", activities: [{ name: "Referred to", date: "2026-05-01T14:00:00Z" }] },
+      ],
+    });
+    expect(page.committees).toEqual([
+      { committee_code: "hsgo00", activity: "Referred to", activity_date: "2026-05-01" },
+      { committee_code: "hsju00", activity: "Referred to", activity_date: "2026-05-01" },
+    ]);
+    expect(page.withoutDate).toBe(1);
   });
 });
 
