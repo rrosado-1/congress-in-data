@@ -34,6 +34,8 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
   const page = Math.max(1, Math.min(1000, Number.parseInt(String(params.page ?? "1"), 10) || 1));
   const tagDef = tagBySlug(params.tag);
   const tag = tagDef?.slug ?? "any";
+  // Close votes are highlighted to stand out from the rest, which means nothing when only close votes are listed.
+  const highlightClose = tagDef?.key !== "close";
 
   const [list, synced] = await Promise.all([listVotes(congress, chamber, nominations, page, tagDef), lastSynced()]);
   const href = (change: Record<string, string | number>) => {
@@ -103,7 +105,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
         <>
           {list.talliesAvailable ? <TallyKey /> : null}
           <div className="scroll">
-            <table className="stack">
+            <table className={highlightClose ? "stack hlrows" : "stack"}>
               <thead>
                 <tr>
                   <th>Date</th>
@@ -130,9 +132,10 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                   const election = isElection(v);
                   const winner = election ? electionWinner(candidateRows([], totals?.candidates)) : null;
                   const tagRow = list.tags.get(v.id);
-                  const tags = tagsOf(tagRow);
+                  // Every row on a tag's own filter carries that tag, so its chip says nothing there.
+                  const tags = tagsOf(tagRow).filter((t) => !tagDef || t.key !== tagDef.key);
                   return (
-                    <tr key={v.id} className={tagRow?.close ? "close" : undefined}>
+                    <tr key={v.id} className={highlightClose && tagRow?.close ? "close" : undefined}>
                       <td data-l="Date" style={{ whiteSpace: "nowrap" }}>
                         <span>
                           {shortDate(v.voted_at)}
