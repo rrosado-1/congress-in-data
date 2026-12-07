@@ -11,7 +11,12 @@
  */
 import { log } from "./log.js";
 
-export type StopReason = "request_budget" | "hourly_quota" | "time_limit" | "size_limit";
+/**
+ * source_unreachable: Congress.gov didn't answer a request (timeouts or network errors on every
+ * retry). Only the backfill stops this way, so the hourly schedule resumes it from the saved cursor
+ * instead of the run ending as failed and the chain stopping until someone runs it again.
+ */
+export type StopReason = "request_budget" | "hourly_quota" | "time_limit" | "size_limit" | "source_unreachable";
 
 /** A run stopped early but cleanly: it ends as 'partial' with this reason in sync_runs. */
 export class RunStoppedError extends Error {

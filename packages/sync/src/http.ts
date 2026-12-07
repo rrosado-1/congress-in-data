@@ -18,6 +18,16 @@ export function isRetryableStatus(status: number): boolean {
   return status === 429 || (status >= 500 && status <= 599);
 }
 
+/**
+ * True for a request that got no answer: an attempt cut by its timeout (TimeoutError) or a network
+ * failure (undici's TypeError "fetch failed"). Not an HTTP error status, and not a clean stop.
+ */
+export function isNoAnswerError(error: unknown): boolean {
+  if (error instanceof RunStoppedError || !(error instanceof Error)) return false;
+  if (error.name === "TimeoutError") return true;
+  return error instanceof TypeError && /fetch failed/i.test(error.message);
+}
+
 export function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: number, retryAfter?: string | null): number {
   const seconds = retryAfter ? Number(retryAfter) : Number.NaN;
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, maxDelayMs);

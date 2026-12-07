@@ -23,7 +23,8 @@ export interface RunFacts {
 export function runOutcome({ thrown, budgetRemaining, fetchFailures }: RunFacts): RunOutcome {
   if (thrown !== undefined) {
     const error = thrown instanceof Error ? thrown.message : String(thrown);
-    // A clean early stop (budget, hourly quota, time or size) is resumable; anything else failed.
+    // A clean early stop (budget, hourly quota, time, size, or a backfill Congress.gov stopped
+    // answering) is resumable; anything else failed.
     if (thrown instanceof RunStoppedError) return { status: "partial", stopReason: thrown.reason, error };
     return { status: "failed", error };
   }

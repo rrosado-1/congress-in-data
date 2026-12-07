@@ -14,8 +14,12 @@
  * shared ledger, waiting for the next hour when it's spent. A run that stops this way ends as
  * 'partial' with the reason in sync_runs.stop_reason, and the hourly "resume backfill" schedule
  * starts the next one (see backfill_pending()). The cursor is saved after every page of bills, so
- * a run that's killed resumes too.
+ * a run that's killed resumes too. When Congress.gov stops answering (every retry of a request
+ * timed out or hit a network error), the run also stops cleanly, as 'source_unreachable', and the
+ * hourly schedule resumes it later.
  */
+import { RunStoppedError } from "../budget.js";
+import { isNoAnswerError } from "../http.js";
 import { backfillBills, backfillPacing, resumeBillCursor, type BillBackfillCursor } from "../bills/backfill.js";
 import { linkVotesToBills } from "../bills/link.js";
 import { JOB_QUOTAS } from "../ledger.js";
@@ -67,6 +71,8 @@ export async function runBackfill(ctx: JobContext): Promise<{ cursor?: unknown }
       apiOptions: { minIntervalMs: backfillPacing(JOB_QUOTAS.backfill.hourlyCap) },
     });
     return { cursor: cursorFor(cursor) };
+  } catch (error) {
+    throw sourceUnreachableStop(error);
   } finally {
     // Link whatever is loaded, even when the run stopped part way.
     try {
@@ -75,4 +81,14 @@ export async function runBackfill(ctx: JobContext): Promise<{ cursor?: unknown }
       log("error", "linking votes to bills failed; the nightly run tries again", { error: error instanceof Error ? error.message : String(error) });
     }
   }
+}
+
+/**
+ * A request Congress.gov never answered becomes a clean stop the hourly schedule resumes; anything
+ * else is passed on unchanged. The cursor was saved after the last full page, so nothing is lost.
+ */
+export function sourceUnreachableStop(error: unknown): unknown {
+  if (!isNoAnswerError(error)) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  return new RunStoppedError("source_unreachable", `Congress.gov didn't answer (${message}); the next hourly run picks up where this one stopped`);
 }
