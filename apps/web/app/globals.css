@@ -327,3 +327,21 @@ details.more[open]>summary .c{display:inline}
 .item:has(.stretch:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
 .item .ftw,.item .fth{position:relative;z-index:2}
 .item .ftw{cursor:pointer}
+
+/* Filters on a phone: the chip groups fold behind one "Filters" row (FilterDrawer); wide screens keep them inline (.fwide). */
+.fdrawer{display:none;margin:16px 0}
+@media(max-width:600px){.fwide{display:none!important}.fdrawer{display:block}}
+.fdrawer>summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;border:1px solid var(--rule);border-radius:12px;background:var(--bg);color:var(--ink);font:600 15px var(--font-sans),system-ui,sans-serif;cursor:pointer;user-select:none}
+.fdrawer>summary::-webkit-details-marker{display:none}
+.fdrawer>summary:hover{border-color:var(--mut)}
+.fdrawer>summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.fdrawer .fs{flex:1;min-width:0;text-align:right;color:var(--mut);font-weight:400;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fdrawer[data-active] .fs{color:var(--teal);font-weight:600}
+.fdrawer .fchev{flex:none;width:8px;height:8px;margin:0 2px 4px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);transition:transform .15s}
+.fdrawer[open] .fchev{transform:translateY(4px) rotate(-135deg)}
+.fdrawer[open]>summary{border-radius:12px 12px 0 0;background:var(--soft)}
+.fpanel{border:1px solid var(--rule);border-top:0;border-radius:0 0 12px 12px;padding:2px 14px 14px;background:var(--soft)}
+.fgroup{margin-top:12px}
+.flabel{font:600 12px var(--font-sans),system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
+.fclear{display:inline-flex;align-items:center;min-height:38px;margin-top:10px;font-weight:600;font-size:14px;color:var(--teal)}
+@media(prefers-reduced-motion:reduce){.fdrawer .fchev{transition:none}}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar, TallyKey } from "@/components/TallyBar";
@@ -12,6 +13,8 @@ import { ResultMark } from "@/components/ResultMark";
 import { candidateRows, electionWinner, groupName, passMark, voteOutcome } from "@/lib/vote-math";
 import { isElection, lastSynced, listVotes, PAGE_SIZE, type ChamberFilter, type NominationFilter } from "@/lib/votes";
 import { closeReason, tagBySlug, tagsOf, VOTE_TAGS } from "@/lib/vote-tags";
+import { activeVoteFilters, hasClearableFilters } from "@/lib/vote-filters";
+import { FilterDrawer } from "@/components/FilterDrawer";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -55,32 +58,55 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
     </Link>
   );
 
+  // The same chip groups show inline on wide screens and inside the Filters row on a phone.
+  const filterGroups: { label: string; chips: ReactNode[] }[] = [
+    ...(congressChoices(now).length > 1
+      ? [{ label: "Congress", chips: congressChoices(now).map((c) => chip(`${ordinal(c)} Congress`, { congress: c }, c === congress)) }]
+      : []),
+    {
+      label: "Chamber",
+      chips: [chip("Both", { chamber: "all" }, chamber === "all"), chip("House", { chamber: "house" }, chamber === "house"), chip("Senate", { chamber: "senate" }, chamber === "senate")],
+    },
+    {
+      label: "Nominations",
+      chips: [
+        chip("All votes", { nominations: "all" }, nominations === "all"),
+        chip("Nominations only", { nominations: "only" }, nominations === "only"),
+        chip("Hide nominations", { nominations: "hide" }, nominations === "hide"),
+      ],
+    },
+    { label: "Tags", chips: [chip("Any vote", { tag: "any" }, tag === "any"), ...VOTE_TAGS.map((t) => chip(t.label, { tag: t.slug }, tag === t.slug))] },
+  ];
+  const filterState = { congress, latest, chamber, nominations, tag };
+  const activeFilters = activeVoteFilters(filterState);
+
   return (
     <>
       <Stamp what="Votes" at={synced} />
       <h1>Votes</h1>
       <p className="lede">Every roll call in the {ordinal(congress)} Congress, newest first. Each vote links to its official record.</p>
-      <div className="controls" style={{ margin: "18px 0" }}>
-        {congressChoices(now).length > 1 ? (
-          <div className="chips" role="group" aria-label="Congress">
-            {congressChoices(now).map((c) => chip(`${ordinal(c)} Congress`, { congress: c }, c === congress))}
+      <div className="controls fwide" style={{ margin: "18px 0" }}>
+        {filterGroups.map((g) => (
+          <div key={g.label} className="chips" role="group" aria-label={g.label}>
+            {g.chips}
           </div>
-        ) : null}
-        <div className="chips" role="group" aria-label="Chamber">
-          {chip("Both", { chamber: "all" }, chamber === "all")}
-          {chip("House", { chamber: "house" }, chamber === "house")}
-          {chip("Senate", { chamber: "senate" }, chamber === "senate")}
-        </div>
-        <div className="chips" role="group" aria-label="Nominations">
-          {chip("All votes", { nominations: "all" }, nominations === "all")}
-          {chip("Nominations only", { nominations: "only" }, nominations === "only")}
-          {chip("Hide nominations", { nominations: "hide" }, nominations === "hide")}
-        </div>
-        <div className="chips" role="group" aria-label="Tags">
-          {chip("Any vote", { tag: "any" }, tag === "any")}
-          {VOTE_TAGS.map((t) => chip(t.label, { tag: t.slug }, tag === t.slug))}
-        </div>
+        ))}
       </div>
+      <FilterDrawer summary={activeFilters.length > 0 ? activeFilters : ["All votes"]} active={activeFilters.length > 0} stateKey={href({ page })}>
+        {filterGroups.map((g) => (
+          <div key={g.label} className="fgroup" role="group" aria-label={g.label}>
+            <div className="flabel" aria-hidden="true">
+              {g.label}
+            </div>
+            <div className="chips">{g.chips}</div>
+          </div>
+        ))}
+        {hasClearableFilters(filterState) ? (
+          <Link className="fclear" href={href({ chamber: "all", nominations: "all", tag: "any" })}>
+            Clear filters
+          </Link>
+        ) : null}
+      </FilterDrawer>
       {tagDef ? (
         <p className="note">
           Showing {tagDef.label.toLowerCase()} votes. <Link href={`/methodology#${tagDef.anchor}`}>What counts</Link>.
