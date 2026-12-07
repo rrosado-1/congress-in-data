@@ -13,7 +13,16 @@
 --    hour the timer asks backfill_pending() itself and, only when a backfill is pending, starts the
 --    "Sync (backfill)" workflow. It must ask first: a started (workflow_dispatch) backfill always
 --    runs. Minute 53 is off GitHub's own :23, so the two don't start runs in the same minute; a run
---    in progress means nothing is pending. The size limit is the workflow's default, 430 MB.
+--    in progress means nothing is pending. The timer starts it with resume=true, so the workflow
+--    asks backfill_pending() again with its own size limit (SYNC_SIZE_LIMIT_MB), skips the run
+--    while SYNC_ENABLED is unset, and skips it while another backfill run is queued or running.
+--    The timer's own check uses the default size limit, 430 MB: with SYNC_SIZE_LIMIT_MB set higher,
+--    a size stop resumes from GitHub's schedule only; set lower, the workflow's check turns the
+--    timer's start away.
+--
+-- A run that fails before it saves a cursor (a database error at its start) has none, so the chain
+-- ends there, as any failure did before; starting a backfill by hand picks up the saved cursor.
+-- Failures resume hourly, so the cap of three ends the chain after an outage of two or three hours.
 --
 -- Postgres without pg_cron, pg_net or Vault (CI) gets only part 1.
 
@@ -38,7 +47,6 @@ as $$
     select status, abandoned from runs order by started_at desc limit 3
   )
   select case
-    when (select count(*) from latest where abandoned) >= 3 then false
     when (select count(*) from latest where abandoned or status = 'failed') >= 3 then false
     else coalesce((
       select r.status = 'partial' and (
@@ -94,7 +102,9 @@ begin
       end if;
       return net.http_post(
         url := 'https://api.github.com/repos/rrosado-1/congress-in-data/actions/workflows/' || workflow || '/dispatches',
-        body := jsonb_build_object('ref', 'main'),
+        body := case when workflow = 'sync-backfill.yml'
+          then jsonb_build_object('ref', 'main', 'inputs', jsonb_build_object('resume', 'true'))
+          else jsonb_build_object('ref', 'main') end,
         headers := jsonb_build_object(
           'Authorization', 'Bearer ' || btrim(token),
           'Accept', 'application/vnd.github+json',
