@@ -214,6 +214,8 @@ export function nightlySectionErrors(summary: Record<string, unknown> | null): s
     const s = section(key);
     if (s?.refreshed === false) errors.push(`${key}: ${shortError(typeof s.error === "string" ? s.error : null)}`);
   }
+  const photos = section("member_photos");
+  if (typeof photos?.error === "string") errors.push(`member_photos: ${shortError(photos.error)}`);
   const law = section("law_check");
   if (typeof law?.error === "string") errors.push(`law_check: ${shortError(law.error)}`);
   else if (typeof law?.notBecameLaw === "number" && law.notBecameLaw > 0) {

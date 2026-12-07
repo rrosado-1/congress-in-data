@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { MemberPhoto } from "@/components/MemberPhoto";
 import { Stamp } from "@/components/Stamp";
+import { memberPhotoUrl, photoCreditLine } from "@/lib/member-photo";
 import { committeeHref, memberSeats, noSeatsReason, seatText, type Seat } from "@/lib/committee-view";
 import { getMemberCommittees, type MemberCommittees } from "@/lib/committees";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
@@ -102,13 +104,19 @@ export default async function MemberPage({ params, searchParams }: { params: Par
         ]}
       />
       <Stamp what="Votes" at={synced} />
-      <h1>{member.full_name}</h1>
-      <p className="lede">
-        {[party, place].filter(Boolean).join(" · ")}
-        {headline?.endedOn ? ` · Term ended ${shortDate(headline.endedOn + "T12:00:00Z")}, ${headline.endedOn.slice(0, 4)}` : null}
-      </p>
+      <div className="mhead">
+        <MemberPhoto url={member.depiction_url} first={member.first_name} last={member.last_name} size="lg" eager />
+        <div>
+          <h1>{member.full_name}</h1>
+          <p className="lede">
+            {[party, place].filter(Boolean).join(" · ")}
+            {headline?.endedOn ? ` · Term ended ${shortDate(headline.endedOn + "T12:00:00Z")}, ${headline.endedOn.slice(0, 4)}` : null}
+          </p>
+        </div>
+      </div>
       <p className="note">
         <a href={`https://bioguide.congress.gov/search/bio/${member.bioguide_id}`}>Biographical Directory</a>
+        {memberPhotoUrl(member.depiction_url) ? <span className="credit"> · {photoCreditLine(member.depiction_credit)}</span> : null}
       </p>
       <RecordIds items={[{ label: "Bioguide ID", value: member.bioguide_id }]} />
 

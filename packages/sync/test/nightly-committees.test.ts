@@ -19,6 +19,7 @@ vi.mock("../src/members.js", () => ({
   indexFromData: vi.fn(() => ({ periods: new Map(), byLis: new Map() })),
 }));
 vi.mock("../src/committees/run.js", () => ({ runCommittees: vi.fn() }));
+vi.mock("../src/member-photos.js", () => ({ runMemberPhotos: vi.fn(async () => void calls.push("photos")) }));
 vi.mock("../src/jobs/votes.js", () => ({ reconcileVotes: vi.fn(async () => void calls.push("votes")) }));
 vi.mock("../src/bills/link.js", () => ({ linkVotesToBills: vi.fn(async () => void calls.push("links")) }));
 vi.mock("../src/bills/status-run.js", () => ({
@@ -46,7 +47,7 @@ describe("the nightly job's committees step", () => {
       return null;
     });
     await runNightly(ctx());
-    expect(calls).toEqual(["members", "committees", "votes", "links", "status", "heal", "laws"]);
+    expect(calls).toEqual(["members", "committees", "photos", "votes", "links", "status", "heal", "laws"]);
   });
 
   it("lets the night carry on when the step failed (it records the failure itself)", async () => {
@@ -79,7 +80,7 @@ describe("the nightly job's stage self-heal", () => {
     const c = ctx();
     await expect(runNightly(c)).resolves.toEqual({});
     expect(c.summary.stage_heal).toEqual({ error: "deadlock detected" });
-    expect(calls).toEqual(["members", "votes", "links", "status", "laws"]);
+    expect(calls).toEqual(["members", "photos", "votes", "links", "status", "laws"]);
   });
 
   it("ends the run on a clean stop, like every other step", async () => {

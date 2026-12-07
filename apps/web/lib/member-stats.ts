@@ -7,6 +7,7 @@
  * member_unity (one row per member, chamber, Congress, caucus and nomination flag) and
  * member_missed_votes (one row per member, chamber and Congress, with `coverage`).
  */
+import { memberInitials, memberPhotoUrl } from "./member-photo";
 import { affiliationOn, type Affiliation, type MemberRecord, type PeriodRow } from "./bill-view";
 import { COUNT_NOMINATIONS_BY_DEFAULT, groupName } from "./vote-math";
 import { STATE_NAMES } from "./states";
@@ -275,6 +276,9 @@ export interface MemberListRow {
   searchText: string;
   /** For sorting: last name, then first. */
   sortName: string;
+  /** Congress.gov's photo link, or null; initials stand in without one. */
+  photo: string | null;
+  initials: string;
   state: string;
   district: number | null;
   /** Party and caucus as of the member's last day in this Congress so far; null if not on record. */
@@ -374,6 +378,8 @@ export function buildMemberRows(input: {
       name,
       searchText: foldName(`${name} ${first} ${last}`),
       sortName: foldName(`${last} ${first}`),
+      photo: memberPhotoUrl(member?.depiction_url),
+      initials: memberInitials(first, member ? member.last_name : ""),
       state: term?.state ?? affiliation?.state ?? "",
       district: term?.district ?? null,
       affiliation,

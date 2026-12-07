@@ -67,6 +67,14 @@ export default function DataPage() {
               <a href="https://www.loc.gov/legal/">legal notices</a>.
             </p>
           </dd>
+          <dt>Member photos: Congress.gov</dt>
+          <dd>
+            Each member&apos;s photo is the one on their Congress.gov profile, shown from Congress.gov&apos;s own address (the link
+            comes from the Congress.gov API&apos;s member list). Congress.gov gives a credit with each photo, such as &ldquo;Image
+            courtesy of the Member&rdquo; or &ldquo;Official U.S. Senate Photo&rdquo;, and the member&apos;s page shows it under
+            the photo. Without a photo, the member&apos;s initials stand in.
+            <p className="note">Links and credits are read by the nightly sync. We found no stated reuse terms for these photos on Congress.gov beyond the credit it gives with each one.</p>
+          </dd>
           <dt>Members, party history and committee rosters: congress-legislators</dt>
           <dd>
             Members and their terms, their Bioguide IDs and the Senate&apos;s member codes, dated party changes, which party each

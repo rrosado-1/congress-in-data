@@ -250,6 +250,9 @@ export interface MemberSummary {
   last_name: string;
   /** A bill sync's placeholder for a member congress-legislators doesn't list yet. */
   is_stub?: boolean | null;
+  /** Congress.gov's photo link and its credit line (lib/member-photo.ts). */
+  depiction_url?: string | null;
+  depiction_credit?: string | null;
   terms: { chamber: string; state: string; district: number | null; party: string; caucus: string | null; start_date: string; end_date: string | null }[];
   /**
    * Dated party periods from congress-legislators: one per term, or the term's own dated
@@ -273,7 +276,7 @@ export async function getMember(bioguide: string): Promise<{ member: MemberSumma
   if (!db) return undefined;
   const { data: member, error } = await db
     .from("members")
-    .select("bioguide_id, full_name, first_name, last_name, is_stub, terms(chamber, state, district, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus)")
+    .select("bioguide_id, full_name, first_name, last_name, is_stub, depiction_url, depiction_credit, terms(chamber, state, district, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus)")
     .eq("bioguide_id", bioguide)
     .maybeSingle();
   if (error) throw new Error(`member ${bioguide}: ${error.message}`);
