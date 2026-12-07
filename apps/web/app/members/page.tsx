@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MemberPhoto } from "@/components/MemberPhoto";
 import { Stamp } from "@/components/Stamp";
 import { affiliationLabel } from "@/lib/bill-view";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
@@ -211,12 +212,17 @@ function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; sh
   return (
     <tr>
       <td data-l="" className="l">
-        <Link href={memberHref(r.bioguide_id, nominations)}>{r.name}</Link> <span className="note">{affiliationLabel(r.affiliation)}</span>
-        <div className="note">
-          {seatText(r.chamber, r.state, r.district)}
-          {r.changedCaucus ? " · changed caucus§" : ""}
-          {r.joined ? ` · joined ${dayDate(r.joined)}` : ""}
-          {r.left ? ` · left ${dayDate(r.left)}` : ""}
+        <div className="mcell">
+          <MemberPhoto url={r.photo} first={r.initials[0]} last={r.initials[1]} size="sm" />
+          <div>
+            <Link href={memberHref(r.bioguide_id, nominations)}>{r.name}</Link> <span className="note">{affiliationLabel(r.affiliation)}</span>
+            <div className="note">
+              {seatText(r.chamber, r.state, r.district)}
+              {r.changedCaucus ? " · changed caucus§" : ""}
+              {r.joined ? ` · joined ${dayDate(r.joined)}` : ""}
+              {r.left ? ` · left ${dayDate(r.left)}` : ""}
+            </div>
+          </div>
         </div>
       </td>
       {showChamber ? <td data-l="Chamber">{chamberName(r.chamber)}</td> : null}
@@ -273,6 +279,7 @@ function Legend({ marks }: { marks: { speaker: boolean; partial: boolean; indepe
         Democrats and most Republicans voted on opposite sides. Independents with no caucus aren&apos;t part of either side, so they have no score.
         Missed votes count every roll call while the member served.
       </p>
+      <p className="note">Photos are Congress.gov&apos;s, with each one&apos;s credit on the member&apos;s page.</p>
     </div>
   );
 }

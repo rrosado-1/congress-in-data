@@ -23,6 +23,9 @@
  * Phase 5: after the bill status recompute, bills with stored actions but no stage get one, oldest id first,
  * at most SELF_HEAL_STAGE_LIMIT (default 5,000) a night, with no Congress.gov requests
  * (bills/status-run.ts, healUnstagedForRun; summary.stage_heal).
+ * Member photos (Dec 7, 2026): right after committees, every member's Congress.gov photo link and
+ * credit from /member/congress/{congress} (member-photos.ts; about 3 requests, summary.member_photos).
+ * A failure there is recorded and the run carries on, like committees.
  * Later phases: /member?fromDateTime.
  */
 import { databaseSizeBytes, formatMb } from "../guard.js";
@@ -35,6 +38,7 @@ import { failStaleRuns } from "../sync-runs.js";
 import { log } from "../log.js";
 import { indexFromData, loadMembers } from "../members.js";
 import { runCommittees } from "../committees/run.js";
+import { runMemberPhotos } from "../member-photos.js";
 import type { JobContext } from "./context.js";
 import { reconcileVotes } from "./votes.js";
 
@@ -48,6 +52,8 @@ export async function runNightly(ctx: JobContext): Promise<{ cursor?: unknown }>
   const index = indexFromData(await loadMembers(ctx));
   // Rosters are checked against the members and terms just loaded. Never throws but a clean stop.
   await runCommittees(ctx);
+  // Photos for the members just loaded. Never throws but a clean stop.
+  await runMemberPhotos(ctx);
   try {
     await reconcileVotes(ctx, index);
   } catch (error) {

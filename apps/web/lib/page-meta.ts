@@ -2,6 +2,7 @@
  * Per-page descriptions and structured data (JSON-LD), from the same rows the pages show. Pure, so
  * they're tested; every phrase states what the page holds or what the record says, nothing more.
  */
+import { memberPhotoUrl } from "./member-photo";
 import { stageText } from "./bill-view";
 import type { BillListRow } from "./bills";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "./format";
@@ -121,7 +122,8 @@ export function breadcrumbLd(site: string, trail: { name: string; path: string }
  * A member as a Person: the name, this page, and the Biographical Directory entry the page already
  * links to. No job title or party: a past member's would be out of date, and the page says both.
  */
-export function personLd(site: string, member: Pick<MemberSummary, "bioguide_id" | "full_name">): JsonLd {
+export function personLd(site: string, member: Pick<MemberSummary, "bioguide_id" | "full_name" | "depiction_url">): JsonLd {
+  const image = memberPhotoUrl(member.depiction_url);
   return {
     "@context": "https://schema.org",
     "@type": "Person",
@@ -129,5 +131,6 @@ export function personLd(site: string, member: Pick<MemberSummary, "bioguide_id"
     url: absolute(site, `/members/${member.bioguide_id}`),
     identifier: member.bioguide_id,
     sameAs: [`https://bioguide.congress.gov/search/bio/${member.bioguide_id}`],
+    ...(image ? { image } : {}),
   };
 }

@@ -58,7 +58,7 @@ const UNITY_COLUMNS = "congress, chamber, bioguide_id, caucus, nomination, unity
 const MISSED_COLUMNS =
   "congress, chamber, bioguide_id, roll_calls, yea, nay, present, not_voting, nomination_roll_calls, nomination_not_voting, first_voted_at, last_voted_at, independent, span_roll_calls, unlisted_roll_calls, coverage";
 const TERM_COLUMNS = "chamber, state, district, party, caucus, start_date, end_date";
-const MEMBER_COLUMNS = `bioguide_id, first_name, last_name, full_name, is_stub, terms(${TERM_COLUMNS}), party_periods(start_date, end_date, party, caucus)`;
+const MEMBER_COLUMNS = `bioguide_id, first_name, last_name, full_name, is_stub, depiction_url, terms(${TERM_COLUMNS}), party_periods(start_date, end_date, party, caucus)`;
 
 export type Stats<T> = { state: "ok"; rows: T[] } | { state: "not_ready" };
 

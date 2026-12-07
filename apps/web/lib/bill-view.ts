@@ -408,6 +408,8 @@ export interface MemberRecord {
   first_name: string;
   last_name: string;
   is_stub?: boolean | null;
+  /** Congress.gov's photo link (lib/member-photo.ts); absent where a read doesn't ask for it. */
+  depiction_url?: string | null;
   terms?: TermRow[] | null;
   party_periods?: PeriodRow[] | null;
 }
