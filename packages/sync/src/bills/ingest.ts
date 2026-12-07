@@ -10,6 +10,7 @@
  * the one already stored, the stored lists are that version and only the item is read.
  */
 import { RunStoppedError } from "../budget.js";
+import { isNoAnswerError } from "../http.js";
 import { MAX_PAGE_SIZE } from "../congress-gov/client.js";
 import { log } from "../log.js";
 import type { JobContext } from "../jobs/context.js";
@@ -41,6 +42,21 @@ export const BILL_WORKERS = 4;
  * spending its budget on more failures.
  */
 export const MAX_FAILURES_PER_RUN = 50;
+
+/**
+ * Thrown when a run reaches MAX_FAILURES_PER_RUN. noAnswer is true when every one of those bills
+ * failed because Congress.gov didn't answer (see isNoAnswerError), so the backfill can stop cleanly
+ * and resume later instead of failing.
+ */
+export class TooManyBillFailuresError extends Error {
+  constructor(
+    message: string,
+    readonly noAnswer: boolean,
+  ) {
+    super(message);
+    this.name = "TooManyBillFailuresError";
+  }
+}
 /** Individual bill:{id} cache tags per run; past this only "bills" is sent. */
 export const MAX_BILL_TAGS = 1_000;
 /**
@@ -72,6 +88,8 @@ export interface BillStats {
   /** Written bills with actions the status patterns couldn't place (bills.status_unmapped), and those actions. */
   unmappedBills: number;
   unmappedActions: number;
+  /** Of `failed`, the bills Congress.gov never answered for (timeouts, network errors). */
+  noAnswerFailed?: number;
 }
 
 export function emptyBillStats(): BillStats {
@@ -324,8 +342,10 @@ export async function processBills(ctx: JobContext, api: BillApi, listed: readon
       stats.failed.push(ref.id);
       options.onResult?.(ref.id, false);
       log("warn", "bill failed; going on with the others", { bill: ref.id, error: error instanceof Error ? error.message : String(error) });
+      if (isNoAnswerError(error)) stats.noAnswerFailed = (stats.noAnswerFailed ?? 0) + 1;
       if (stats.failed.length >= MAX_FAILURES_PER_RUN) {
-        throw new Error(`${stats.failed.length} bills failed in this run (latest ${ref.id}); stopping. See the warnings above.`);
+        const noAnswer = (stats.noAnswerFailed ?? 0) >= stats.failed.length;
+        throw new TooManyBillFailuresError(`${stats.failed.length} bills failed in this run (latest ${ref.id}); stopping. See the warnings above.`, noAnswer);
       }
     }
   });

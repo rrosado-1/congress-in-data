@@ -87,6 +87,31 @@ describe("gatherHealth", () => {
     expect(facts.databaseSizeBytes).toBeGreaterThan(0);
     expect(facts.unstagedBills).toBe(2);
     expect(facts.newReports).toBe(2);
+    // The backfill's runs failed for another reason, succeeded or are running: none is a no-answer stop.
+    expect(facts.backfillNoAnswer).toBe(0);
+  });
+
+  it("counts the latest backfill runs that stopped because Congress.gov didn't answer", async () => {
+    const sql = pgliteSql(db);
+    const added: number[] = [];
+    try {
+      for (const [status, stop, error, startedH] of [
+        ["partial", "source_unreachable", null, 0.5],
+        ["failed", null, "The operation was aborted due to timeout", 0.4],
+        ["failed", null, "abandoned: still marked running 7 hours after it started", 0.3],
+        ["failed", null, "fetch failed", 0.2],
+      ] as const) {
+        const { rows } = await db.query<{ id: number }>(
+          `insert into sync_runs (job, status, stop_reason, error, started_at, finished_at) values ('backfill', $1, $2, $3, $4, $4) returning id`,
+          [status, stop, error, at(startedH)],
+        );
+        added.push(rows[0]!.id);
+      }
+      // Three no-answer runs; the abandoned one isn't counted.
+      expect((await gatherHealth(sql, NOW)).backfillNoAnswer).toBe(3);
+    } finally {
+      await db.query(`delete from sync_runs where id = any($1)`, [added]);
+    }
   });
 });
 

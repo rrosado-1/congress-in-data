@@ -10,8 +10,12 @@
 -- packages/sync/src/jobs/backfill.ts), and backfill_pending() resumes it like a budget or time
 -- stop. A backfill that already ended as failed with no answer (the timeout or network error
 -- text) is resumed too, which covers run 42 and any other step that hits the same thing. The cursor
--- is saved after every page, so a resumed run picks up where the failed one stopped. Everything
--- else is as in 20261206000000: three abandoned runs in a row still stop the chain.
+-- is saved after every page, so a resumed run picks up where the failed one stopped.
+--
+-- Twelve such runs in a row (about half a day of hourly resumes) stop the chain, as three
+-- abandoned runs in a row already do: Congress.gov never answering this backfill is something for
+-- a person to look at, and the nightly health check reports it. Starting a backfill by hand always
+-- runs, and a run that ends any other way restarts the count.
 
 alter table sync_runs drop constraint if exists sync_runs_stop_reason_check;
 alter table sync_runs add constraint sync_runs_stop_reason_check
@@ -29,27 +33,31 @@ as $$
       r.stop_reason,
       r.started_at,
       r.cursor,
-      r.error,
       (r.status = 'running' and r.started_at < now() - interval '7 hours')
-        or (r.status = 'failed' and coalesce(r.error, '') like 'abandoned:%') as abandoned
+        or (r.status = 'failed' and coalesce(r.error, '') like 'abandoned:%') as abandoned,
+      -- Congress.gov didn't answer: a clean stop, or a failure with Node's timeout or network error text.
+      (r.status = 'partial' and r.stop_reason = 'source_unreachable')
+        or (r.status = 'failed' and (
+          coalesce(r.error, '') like '%aborted due to timeout%'
+          or coalesce(r.error, '') like '%fetch failed%'
+        )) as no_answer
     from sync_runs r
     where r.job = 'backfill'
   ),
   latest as (
     select abandoned from runs order by started_at desc limit 3
+  ),
+  recent as (
+    select no_answer from runs where not abandoned order by started_at desc limit 12
   )
   select case
     when (select count(*) from latest where abandoned) >= 3 then false
+    when (select count(*) from recent where no_answer) >= 12 then false
     else coalesce((
-      select (r.status = 'partial' and (
-          r.stop_reason in ('request_budget', 'hourly_quota', 'time_limit', 'source_unreachable')
-          or (r.stop_reason = 'size_limit' and pg_database_size(current_database()) < p_size_limit)
-        ))
-        -- Failed because Congress.gov didn't answer (Node's timeout and network error messages).
-        or (r.status = 'failed' and (
-          coalesce(r.error, '') like '%aborted due to timeout%'
-          or coalesce(r.error, '') like '%fetch failed%'
-        ))
+      select r.no_answer or (r.status = 'partial' and (
+        r.stop_reason in ('request_budget', 'hourly_quota', 'time_limit')
+        or (r.stop_reason = 'size_limit' and pg_database_size(current_database()) < p_size_limit)
+      ))
       from runs r
       where not r.abandoned
       order by r.started_at desc

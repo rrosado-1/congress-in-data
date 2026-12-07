@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKFILL_NO_ANSWER_LIMIT,
   cell,
   DEFAULT_STUCK_AFTER_MINUTES,
   evaluateHealth,
@@ -104,6 +105,18 @@ describe("evaluateHealth", () => {
     const r = byCheck(evaluateHealth(f, OPTIONS))["Latest run of each job"]!;
     expect(r.status).toBe("problem");
     expect(r.detail).toBe("backfill #8 failed at Dec 2, 2026, 09:30 UTC: HTTP 500 for clerk 2025/roll314.xml");
+  });
+
+  it("fails when the last backfill runs all stopped because Congress.gov didn't answer", () => {
+    const f = healthy();
+    f.backfillNoAnswer = BACKFILL_NO_ANSWER_LIMIT - 1;
+    expect(byCheck(evaluateHealth(f, OPTIONS))["Latest run of each job"]!.status).toBe("ok");
+    f.backfillNoAnswer = BACKFILL_NO_ANSWER_LIMIT;
+    const r = byCheck(evaluateHealth(f, OPTIONS))["Latest run of each job"]!;
+    expect(r.status).toBe("problem");
+    expect(r.detail).toBe(
+      "the last 12 backfill runs stopped because Congress.gov didn't answer; the hourly resume has stopped until a backfill is started by hand",
+    );
   });
 
   it("lists, without failing on, earlier failures a later run recovered from", () => {

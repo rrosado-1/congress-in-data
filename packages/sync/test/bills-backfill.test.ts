@@ -306,4 +306,37 @@ describe("the backfill job", () => {
     expect(db.queries.some((q) => q.includes("reconcile_vote_bills"))).toBe(true);
     expect((run.ctx.saved as BackfillCursor[]).at(-1)).toMatchObject({ stage: "bills", bills: { type: "hres", passStartedAt: NOW.toISOString() } });
   });
+
+  // A hung connection, as Node's fetch reports it once AbortSignal.timeout fires.
+  const timeout = () => {
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  };
+
+  it("ends a run Congress.gov doesn't answer as a clean source_unreachable stop, with the cursor kept", async () => {
+    const db = new FakeBillsDb();
+    db.cursors.backfill = { congress: 119, stage: "votes-done", offset: 0 } satisfies BackfillCursor;
+    const run = setup({ ...fixtureCongress().routes, "/bill/119/hr": timeout }, {}, db);
+    const error = await runBackfill(run.ctx).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RunStoppedError);
+    expect(error).toMatchObject({ reason: "source_unreachable" });
+    expect(db.queries.some((q) => q.includes("reconcile_vote_bills"))).toBe(true);
+    expect((run.ctx.saved as BackfillCursor[]).at(-1)).toMatchObject({ stage: "bills", bills: { type: "hr", offset: 0 } });
+  });
+
+  it("stops the same way when bill after bill gets no answer, and still fails on bills that answer wrongly", async () => {
+    const noAnswer = fixtureCongress(60);
+    for (let n = 1; n <= 60; n++) noAnswer.routes[`/bill/119/hr/${1_000 + n}`] = timeout;
+    const db = new FakeBillsDb();
+    db.cursors.backfill = { congress: 119, stage: "votes-done", offset: 0 } satisfies BackfillCursor;
+    const run = setup(noAnswer.routes, {}, db);
+    await expect(runBackfill(run.ctx)).rejects.toMatchObject({ name: "RunStoppedError", reason: "source_unreachable" });
+
+    const wrong = fixtureCongress(60);
+    for (let n = 1; n <= 60; n++) wrong.routes[`/bill/119/hr/${1_000 + n}`] = { bill: { congress: 119, type: "HR", number: String(1_000 + n) } };
+    const db2 = new FakeBillsDb();
+    db2.cursors.backfill = { congress: 119, stage: "votes-done", offset: 0 } satisfies BackfillCursor;
+    const error = await runBackfill(setup(wrong.routes, {}, db2).ctx).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(RunStoppedError);
+    expect(String(error)).toMatch(/50 bills failed/);
+  });
 });

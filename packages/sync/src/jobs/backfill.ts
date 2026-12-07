@@ -20,6 +20,7 @@
  */
 import { RunStoppedError } from "../budget.js";
 import { isNoAnswerError } from "../http.js";
+import { TooManyBillFailuresError } from "../bills/ingest.js";
 import { backfillBills, backfillPacing, resumeBillCursor, type BillBackfillCursor } from "../bills/backfill.js";
 import { linkVotesToBills } from "../bills/link.js";
 import { JOB_QUOTAS } from "../ledger.js";
@@ -88,7 +89,9 @@ export async function runBackfill(ctx: JobContext): Promise<{ cursor?: unknown }
  * else is passed on unchanged. The cursor was saved after the last full page, so nothing is lost.
  */
 export function sourceUnreachableStop(error: unknown): unknown {
-  if (!isNoAnswerError(error)) return error;
+  // Too many bills failed, every one of them for want of an answer: the same outage, bill by bill.
+  const billsUnanswered = error instanceof TooManyBillFailuresError && error.noAnswer;
+  if (!billsUnanswered && !isNoAnswerError(error)) return error;
   const message = error instanceof Error ? error.message : String(error);
   return new RunStoppedError("source_unreachable", `Congress.gov didn't answer (${message}); the next hourly run picks up where this one stopped`);
 }

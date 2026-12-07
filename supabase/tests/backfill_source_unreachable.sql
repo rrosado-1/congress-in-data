@@ -38,6 +38,29 @@ begin
   if backfill_pending(1e12::bigint) then raise exception 'other jobs'' failures must not count'; end if;
 end $$;
 
+-- Twelve no-answer runs in a row stop the chain (it would otherwise resume every hour for good);
+-- eleven still resume, and an abandoned run in between doesn't count either way.
+do $$
+begin
+  delete from sync_runs;
+  for i in 1..11 loop
+    insert into sync_runs (job, started_at, finished_at, status, stop_reason)
+      values ('backfill', now() - make_interval(hours => 30 - i), now() - make_interval(hours => 30 - i), 'partial', 'source_unreachable');
+  end loop;
+  insert into sync_runs (job, started_at, finished_at, status, error)
+    values ('backfill', now() - interval '18 hours 30 minutes', now() - interval '18 hours', 'failed', 'abandoned: still marked running 7 hours after it started');
+  if not backfill_pending(1e12::bigint) then raise exception 'eleven no-answer runs should still be pending'; end if;
+
+  insert into sync_runs (job, started_at, finished_at, status, error)
+    values ('backfill', now() - interval '1 hour', now(), 'failed', 'fetch failed');
+  if backfill_pending(1e12::bigint) then raise exception 'twelve no-answer runs in a row must stop the chain'; end if;
+
+  -- A run started by hand that gets through breaks the streak.
+  insert into sync_runs (job, started_at, finished_at, status, stop_reason)
+    values ('backfill', now() - interval '5 minutes', now(), 'partial', 'request_budget');
+  if not backfill_pending(1e12::bigint) then raise exception 'a budget stop after the streak should be pending'; end if;
+end $$;
+
 -- An unknown stop reason is still refused.
 do $$
 begin

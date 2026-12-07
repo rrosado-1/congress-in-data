@@ -65,7 +65,15 @@ export interface HealthFacts {
   unstagedBills: number;
   /** null when the table can't be read. */
   newReports: number | null;
+  /**
+   * Of the latest BACKFILL_NO_ANSWER_LIMIT backfill runs (not counting abandoned ones), how many
+   * ended because Congress.gov didn't answer. At the limit, backfill_pending() stops resuming.
+   */
+  backfillNoAnswer?: number;
 }
+
+/** Same count as backfill_pending()'s cap in supabase/migrations/20261217000000. */
+export const BACKFILL_NO_ANSWER_LIMIT = 12;
 
 export interface HealthOptions {
   incrementalMaxHours: number;
@@ -146,6 +154,18 @@ export async function gatherHealth(sql: Queryable, now: Date, stuckAfterMinutes:
     select count(*) as n from bills b
     where b.status_stage is null and exists (select 1 from bill_actions a where a.bill_id = b.id)`;
   const [reports] = await sql<{ n: string | number }[]>`select count(*) as n from data_reports where status = 'new'`;
+  // The same test as backfill_pending(): a source_unreachable stop, or a failure with Node's
+  // timeout or network error text, among the latest runs that weren't abandoned.
+  const [noAnswer] = await sql<{ n: string | number }[]>`
+    select count(*) filter (where no_answer) as n from (
+      select (status = 'partial' and stop_reason = 'source_unreachable')
+          or (status = 'failed' and (coalesce(error, '') like '%aborted due to timeout%' or coalesce(error, '') like '%fetch failed%')) as no_answer
+      from sync_runs
+      where job = 'backfill'
+        and not ((status = 'running' and started_at < ${hoursBefore(now, 7)}::timestamptz) or (status = 'failed' and coalesce(error, '') like 'abandoned:%'))
+      order by started_at desc
+      limit ${BACKFILL_NO_ANSWER_LIMIT}
+    ) recent`;
 
   return {
     checkedAt: now.toISOString(),
@@ -162,6 +182,7 @@ export async function gatherHealth(sql: Queryable, now: Date, stuckAfterMinutes:
     databaseSizeBytes: Number(size?.bytes ?? 0),
     unstagedBills: Number(unstaged?.n ?? 0),
     newReports: reports ? Number(reports.n) : null,
+    backfillNoAnswer: Number(noAnswer?.n ?? 0),
   };
 }
 
@@ -239,13 +260,18 @@ export function evaluateHealth(facts: HealthFacts, options: HealthOptions): Chec
   const failedLatest = facts.latest.filter((r) => r.status === "failed");
   const seen = facts.latest.map((r) => `${r.job} ${r.status}${r.finishedAt ? ` ${ago(r.finishedAt, now)}` : ` since ${utc(r.startedAt)}`}`);
   const never = JOBS.filter((j) => !facts.latest.some((r) => r.job === j));
+  // A backfill that keeps stopping because Congress.gov doesn't answer ends partial, not failed, so
+  // it would look fine here; at the limit the hourly resume gives up, so it's a problem.
+  const noAnswerStuck = (facts.backfillNoAnswer ?? 0) >= BACKFILL_NO_ANSWER_LIMIT;
+  const stuckNote = `the last ${BACKFILL_NO_ANSWER_LIMIT} backfill runs stopped because Congress.gov didn't answer; the hourly resume has stopped until a backfill is started by hand`;
+  const problems = [
+    ...failedLatest.map((r) => `${runLabel(r)} failed at ${utc(r.finishedAt ?? r.startedAt)}: ${shortError(r.error)}`),
+    ...(noAnswerStuck ? [stuckNote] : []),
+  ];
   results.push({
     check: "Latest run of each job",
-    status: failedLatest.length > 0 ? "problem" : "ok",
-    detail:
-      failedLatest.length > 0
-        ? failedLatest.map((r) => `${runLabel(r)} failed at ${utc(r.finishedAt ?? r.startedAt)}: ${shortError(r.error)}`).join("; ")
-        : [...seen, ...never.map((j) => `${j}: no runs yet`)].join("; ") || "no runs yet",
+    status: problems.length > 0 ? "problem" : "ok",
+    detail: problems.length > 0 ? problems.join("; ") : [...seen, ...never.map((j) => `${j}: no runs yet`)].join("; ") || "no runs yet",
   });
 
   // 2. The incremental sync keeps the site current.

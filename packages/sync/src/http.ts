@@ -19,13 +19,14 @@ export function isRetryableStatus(status: number): boolean {
 }
 
 /**
- * True for a request that got no answer: an attempt cut by its timeout (TimeoutError) or a network
- * failure (undici's TypeError "fetch failed"). Not an HTTP error status, and not a clean stop.
+ * True for a request that got no answer: an attempt cut by its timeout (TimeoutError), a network
+ * failure (undici's TypeError "fetch failed"), or a connection dropped mid-answer (undici's
+ * TypeError "terminated"). Not an HTTP error status, and not a clean stop.
  */
 export function isNoAnswerError(error: unknown): boolean {
   if (error instanceof RunStoppedError || !(error instanceof Error)) return false;
   if (error.name === "TimeoutError") return true;
-  return error instanceof TypeError && /fetch failed/i.test(error.message);
+  return error instanceof TypeError && /^(fetch failed|terminated)$/i.test(error.message);
 }
 
 export function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: number, retryAfter?: string | null): number {

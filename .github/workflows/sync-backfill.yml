@@ -20,8 +20,9 @@ permissions:
 
 jobs:
   # Cheap check before installing anything: a scheduled run only goes ahead when the latest
-  # backfill stopped part way on its budget, the hourly quota or its time limit (or on the size
-  # limit, once the database is back under it). See backfill_pending() in supabase/migrations.
+  # backfill stopped part way on its budget, the hourly quota, its time limit or because
+  # Congress.gov didn't answer (or on the size limit, once the database is back under it). See
+  # backfill_pending() in supabase/migrations.
   pending:
     # Scheduled resumes are off until SYNC_ENABLED is set, like the other schedules.
     if: github.event_name == 'workflow_dispatch' || vars.SYNC_ENABLED == 'true'
