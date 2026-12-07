@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { FullTitle } from "@/components/FullTitle";
 import { MiniTrack } from "@/components/StageTrack";
 import { affiliationLabel, affiliationOn, billPath, isBillType, shortTitle, stageTrack, stageText } from "@/lib/bill-view";
 import type { BillListRow } from "@/lib/bills";
-import { billLabel, dayDate } from "@/lib/format";
+import { billLabel, dayDate, fullTextBeyond } from "@/lib/format";
 
 /** One bill in a list (/bills, a committee's bills): number, title, sponsor, stage. `children` go under the stage. */
 export function BillItem({ b, children }: { b: BillListRow; children?: ReactNode }) {
@@ -23,7 +24,13 @@ export function BillItem({ b, children }: { b: BillListRow; children?: ReactNode
         )}
         {b.introduced_date ? <span className="note">Introduced {dayDate(b.introduced_date)}</span> : null}
       </div>
-      <div className="ttl">{shortTitle(b.title) || <span className="note">No title yet</span>}</div>
+      <div className="ttl">
+        {b.title ? (
+          <FullTitle full={fullTextBeyond([shortTitle(b.title)], [{ text: b.title }])}>{shortTitle(b.title)}</FullTitle>
+        ) : (
+          <span className="note">No title yet</span>
+        )}
+      </div>
       <div className="bmeta">
         <span>
           Sponsor:{" "}

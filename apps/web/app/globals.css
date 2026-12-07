@@ -300,3 +300,21 @@ details.more[open]>summary .c{display:inline}
 /* Below 900px the switch shares the brand row and the nav takes a row of its own, so the six links keep their room. */
 @media(max-width:900px){.bar{row-gap:0;padding-top:8px}.theme{order:1;margin-left:auto}nav.main{order:2;flex-basis:100%;margin-inline:-12px;padding-bottom:4px}}
 @media(max-width:360px){.theme button{width:26px}.brand{font-size:18px}}
+/* A short title's full text (FullTitle): a small "…" button after the title, and the box it opens over the page. */
+.ftw{display:inline}
+.ftb{display:inline-grid;place-items:center;vertical-align:baseline;margin-left:5px;min-width:22px;height:17px;padding:0 4px;border-radius:999px;border:1px solid var(--nv);background:var(--bg);color:var(--mut);font:600 12px/1 var(--font-sans),system-ui,sans-serif;cursor:pointer;position:relative}
+.ftb span{transform:translateY(-3px)}
+.ftb:hover,.ftb[aria-expanded=true]{border-color:var(--teal);color:var(--teal)}
+.ftb:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+/* A bigger target for a finger, without a bigger button. */
+@media(pointer:coarse){.ftb::after{content:"";position:absolute;inset:-12px -8px}}
+.ftp{position:fixed;inset:auto;margin:0;max-height:min(60vh,420px);overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;font:400 14px/1.45 var(--font-sans),system-ui,sans-serif;text-align:left;white-space:normal;box-shadow:0 6px 24px rgb(0 0 0/.16)}
+.ftp b{font-weight:600}
+/* A feed row is one link stretched over the row; the full-title button sits above it. */
+.item{position:relative}
+.item .stretch{color:inherit;text-decoration:none}
+.item .stretch::after{content:"";position:absolute;inset:0}
+.item .stretch:focus-visible{outline:none}
+.item:has(.stretch:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+.item .ftw{position:relative;z-index:1}
+.item .ftw{cursor:pointer}

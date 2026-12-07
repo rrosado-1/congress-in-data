@@ -30,7 +30,7 @@ import {
 } from "@/lib/party-view";
 import { ResultMark } from "@/components/ResultMark";
 import { groupColor, POSITION_LABEL, voteOutcome } from "@/lib/vote-math";
-import { billNames, lastSynced } from "@/lib/votes";
+import { billTitles, type BillTitles, lastSynced } from "@/lib/votes";
 import { VoteName } from "@/components/VoteName";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -45,7 +45,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
   const p = partiesParams(await searchParams, now);
   const latest = currentCongress(now);
   const [data, synced] = await Promise.all([loadParties(p.congress, p.nominations), lastSynced()]);
-  const names = data && data.state !== "not_ready" ? await billNames([...data.votes.values()].map((v) => v.bill_id)) : new Map<string, string>();
+  const bills: BillTitles = data && data.state !== "not_ready" ? await billTitles([...data.votes.values()].map((v) => v.bill_id)) : { names: new Map(), titles: new Map() };
   const href = (change: Partial<PartiesParams>) => partiesHref({ ...p, ...change }, now);
   const chip = (label: string, change: Partial<PartiesParams>, on: boolean) => (
     <Link key={label} className="chip" href={href(change)} data-on={on || undefined} aria-current={on ? "true" : undefined}>
@@ -96,7 +96,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
             unity={data.unity}
             stats={data.chambers[chamber]}
             votes={data.votes}
-            names={names}
+            bills={bills}
             members={data.members}
             earlier={p.congress === latest && congressChoices(now).includes(p.congress - 1) ? href({ congress: p.congress - 1 }) : null}
             countNominations={href({ nominations: true })}
@@ -115,7 +115,7 @@ function ChamberSection(props: {
   unity: UnityRow[];
   stats: ChamberStats;
   votes: Map<string, VoteInfo>;
-  names: Map<string, string>;
+  bills: BillTitles;
   members: Map<string, MemberInfo>;
   earlier: string | null;
   countNominations: string;
@@ -242,7 +242,7 @@ function ChamberSection(props: {
               term="/methodology#party-unity"
               rows={stats.recentUnity}
               votes={votes}
-              names={props.names}
+              bills={props.bills}
               starred={starred}
               empty="No party unity votes yet."
             />
@@ -251,7 +251,7 @@ function ChamberSection(props: {
               term="/methodology#bipartisan"
               rows={stats.recentBipartisan}
               votes={votes}
-              names={props.names}
+              bills={props.bills}
               starred={starred}
               empty="No bipartisan votes yet."
             />
@@ -326,7 +326,7 @@ function ChamberSection(props: {
                           {mediumDate(sides.voted_at)} · Roll call {sides.roll_number}
                         </span>
                       </div>
-                      <VoteName className="ttl" v={v ?? { id: sides.vote_id, title: null, question: null, bill_id: null, roll_number: sides.roll_number }} names={props.names} />
+                      <VoteName className="ttl" v={v ?? { id: sides.vote_id, title: null, question: null, bill_id: null, roll_number: sides.roll_number }} bills={props.bills} />
                       <p style={{ margin: "4px 0 0", fontSize: 15 }}>
                         {shown.map((r, i) => {
                           const m = members.get(r.bioguide_id);
@@ -365,7 +365,7 @@ function RecentVotes(props: {
   term: string;
   rows: SidesRow[];
   votes: Map<string, VoteInfo>;
-  names: Map<string, string>;
+  bills: BillTitles;
   starred: Map<string, boolean>;
   empty: string;
 }) {
@@ -398,7 +398,7 @@ function RecentVotes(props: {
                   </span>
                 ) : null}
               </div>
-              <VoteName className="ttl" v={v ?? { id: s.vote_id, title: null, question: null, bill_id: null, roll_number: s.roll_number }} names={props.names} />
+              <VoteName className="ttl" v={v ?? { id: s.vote_id, title: null, question: null, bill_id: null, roll_number: s.roll_number }} bills={props.bills} />
               <TallyBar groups={sidesTallies(s)} />
               <div className="note">
                 Dem.{star("D")} {s.d_yea}–{s.d_nay} · Rep.{star("R")} {s.r_yea}–{s.r_nay}

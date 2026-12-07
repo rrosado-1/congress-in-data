@@ -6,7 +6,8 @@ import { Stamp } from "@/components/Stamp";
 import { Explained, Term } from "@/components/Term";
 import { ResultMark } from "@/components/ResultMark";
 import { TallyBar } from "@/components/TallyBar";
-import { billLabel, billUrl, chamberName, dayDate, longDateTime, measureName, ordinal, voteHeadline, voteTitle } from "@/lib/format";
+import { billLabel, billUrl, chamberName, dayDate, fullTextBeyond, longDateTime, measureName, ordinal, voteHeadline, voteTitle } from "@/lib/format";
+import { FullTitle } from "@/components/FullTitle";
 import {
   alignment,
   breakdownText,
@@ -341,7 +342,14 @@ function BillLinkNote({ link, chamber, skipTitle }: { link: VoteBillLink | null;
       {link.bill ? (
         <p className="note">
           {ref(link.bill.id)}
-          {link.bill.title && !skipTitle ? `, ${shortTitle(link.bill.title, 120)}` : ""}: {stageText(link.bill.status_stage)}
+          {link.bill.title && !skipTitle ? (
+            <>
+              , <FullTitle full={fullTextBeyond([shortTitle(link.bill.title, 120)], [{ text: link.bill.title }])}>{shortTitle(link.bill.title, 120)}</FullTitle>
+            </>
+          ) : (
+            ""
+          )}
+          : {stageText(link.bill.status_stage)}
           {link.bill.status_date ? ` (${dayDate(link.bill.status_date)})` : ""}.
         </p>
       ) : null}

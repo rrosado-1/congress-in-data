@@ -50,8 +50,10 @@ export interface VoteList {
   tags: Map<string, VoteTagRow>;
   /** False until the vote_tags view exists (it arrives with the vote tags migration). */
   tagsAvailable: boolean;
-  /** Bill names for the votes' headings (billNames). */
+  /** Bill names for the votes' headings (billTitles). */
   names: Map<string, string>;
+  /** Bill titles, for the full text behind a heading that only gives a bill's number (billTitles). */
+  titles: Map<string, string>;
 }
 
 export async function listVotes(
@@ -84,7 +86,7 @@ export async function listVotes(
       // Not there yet (the migration isn't applied): say so. A page past the end (PGRST103) is
       // just empty. Anything else is a real failure.
       if (statsNotReady(error) || error.code === "PGRST103") {
-        return { votes: [], total: 0, tallies: new Map(), talliesAvailable: true, tags: new Map(), tagsAvailable: error.code === "PGRST103", names: new Map() };
+        return { votes: [], total: 0, tallies: new Map(), talliesAvailable: true, tags: new Map(), tagsAvailable: error.code === "PGRST103", names: new Map(), titles: new Map() };
       }
       throw new Error(`votes list (tag ${tag.slug}): ${error.message}`);
     }
@@ -113,8 +115,8 @@ export async function listVotes(
     total = count ?? votes.length;
   }
   const ids = votes.map((v) => v.id);
-  const [{ tallies, available }, tagged, names] = await Promise.all([partyTallies(ids), voteTags(ids), billNames(votes.map((v) => v.bill_id))]);
-  return { votes, total, tallies, talliesAvailable: available, tags: tagged.tags, tagsAvailable: tagged.available, names };
+  const [{ tallies, available }, tagged, { names, titles }] = await Promise.all([partyTallies(ids), voteTags(ids), billTitles(votes.map((v) => v.bill_id))]);
+  return { votes, total, tallies, talliesAvailable: available, tags: tagged.tags, tagsAvailable: tagged.available, names, titles };
 }
 
 /**
@@ -312,24 +314,40 @@ export async function lastSynced(): Promise<string | null> {
   return (data?.[0] as { finished_at: string } | undefined)?.finished_at ?? null;
 }
 
+/** Bills' titles as stored, and their names where a title reads as one, for vote headings. */
+export interface BillTitles {
+  /** Names ("Laken Riley Act"); bills whose title is a description are left out. */
+  names: Map<string, string>;
+  /** Every title, names and descriptions alike, for the full text behind a short heading. */
+  titles: Map<string, string>;
+}
+
 /**
- * Names of these bills ("Laken Riley Act"), for vote headings whose own title is only a number
- * ("H.R. 2347, as Amended"). Bills whose title is a description are left out. Cached with the bills.
+ * Titles of these bills: their names, for vote headings whose own title is only a number ("H.R.
+ * 2347, as Amended"), and the full titles, for showing behind a heading that only gives the number.
+ * Cached with the bills.
  */
-export async function billNames(ids: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+export async function billTitles(ids: readonly (string | null | undefined)[]): Promise<BillTitles> {
+  const out: BillTitles = { names: new Map(), titles: new Map() };
   const wanted = [...new Set(ids.filter((id): id is string => !!id))];
   if (wanted.length === 0) return out;
   const db = getSupabase(["bills"]);
   if (!db) return out;
   for (let i = 0; i < wanted.length; i += 100) {
     const { data, error } = await db.from("bills").select("id, title").in("id", wanted.slice(i, i + 100));
-    // The names only improve a heading; without them the vote's own title is shown.
+    // The titles only improve a heading; without them the vote's own title is shown.
     if (error) return out;
     for (const b of (data ?? []) as { id: string; title: string | null }[]) {
+      const title = (b.title ?? "").trim();
+      if (title) out.titles.set(b.id, title);
       const name = measureName(b.title);
-      if (name) out.set(b.id, name);
+      if (name) out.names.set(b.id, name);
     }
   }
   return out;
+}
+
+/** Names of these bills ("Laken Riley Act"), for vote headings whose own title is only a number. */
+export async function billNames(ids: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
+  return (await billTitles(ids)).names;
 }

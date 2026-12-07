@@ -6,6 +6,7 @@ import {
   cutTitle,
   dayHeading,
   easternToday,
+  feedFullText,
   feedHref,
   feedWindow,
   groupByDay,
@@ -164,5 +165,46 @@ describe("titles", () => {
     expect(subline(row({ ...vote, title: "H R 3495" }))).toBe("H.R. 3495");
     expect(subline(row({ id: "stage:119-hr-30", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-hr-30", title: "Laken Riley Act", bill_name: "Laken Riley Act" }))).toBe("H.R. 30");
     expect(subline(row({ id: "stage:119-hres-9", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-hres-9", title: "Expressing support." }))).toBe("Expressing support.");
+  });
+});
+
+describe("feedFullText", () => {
+  const vote = (over: Partial<FeedRow>) =>
+    row({ id: "v", kind: "vote", occurred_on: "2026-12-03", vote_id: "senate-119-2-600", roll_number: 600, ...over });
+  const longRule =
+    "Providing for consideration of the bill (H.R. 11142) Stop Insider Trading Act; providing for consideration of the bill (H.R. 3495) Direct Seller and Real Estate Agent Harmonization Act; and providing for consideration of the bill (H.R. 5267) to do something else";
+
+  it("offers the bill's title behind a roll call that names it only by number", () => {
+    const r = vote({ headline: "Senate passes H.J.Res. 210, 51–46", title: "H.J. Res. 210", bill_id: "119-hjres-210" });
+    expect(feedFullText(r, { billTitle: "Providing for congressional disapproval of the rule." })).toEqual({
+      text: "Providing for congressional disapproval of the rule.",
+      label: "H.J.Res. 210",
+    });
+    const motion = vote({ headline: "Senate agrees to a motion to proceed to S.J.Res. 210, 51–46", title: "Motion to Proceed to S.J. Res. 210", bill_id: "119-sjres-210" });
+    expect(feedFullText(motion, { billTitle: "A joint resolution providing for disapproval." })?.label).toBe("S.J.Res. 210");
+  });
+
+  it("offers a roll call's whole title when the line under the headline cut it", () => {
+    const r = vote({ headline: "House agrees to H.Res. 1679, 212–206", title: longRule.slice(0, 200), bill_id: "119-hres-1679" });
+    expect(subline(r).endsWith("…")).toBe(true);
+    expect(feedFullText(r, { voteTitle: longRule, billTitle: longRule })).toEqual({ text: longRule });
+    // Without the whole title, the feed's copy, marked as cut.
+    expect(feedFullText(r, {})?.text).toBe(`${longRule.slice(0, 200).trimEnd()}…`);
+  });
+
+  it("offers nothing when the row already shows it all", () => {
+    const named = vote({ headline: "House passes American Franchise Act, 231–187", title: "American Franchise Act", bill_id: "119-hr-5267", bill_name: "American Franchise Act" });
+    expect(feedFullText(named, { billTitle: "American Franchise Act" })).toBeNull();
+    const nomination = vote({ headline: "Senate confirms a nomination, 56–43", title: "Confirmation: Peter M. Mansfield, of Louisiana, to be U.S. District Judge" });
+    expect(feedFullText(nomination, {})).toBeNull();
+    const step = row({ id: "b", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-s-5848", headline: "S. 5848 passed the Senate", title: "A bill to make technical changes." });
+    expect(feedFullText(step, { billTitle: "A bill to make technical changes." })).toBeNull();
+    expect(feedFullText(row({ id: "n", kind: "bills_introduced", occurred_on: "2026-12-03", headline: "15 bills introduced" }), {})).toBeNull();
+  });
+
+  it("offers a bill step's whole title when the line under it is cut", () => {
+    const t = `A resolution commemorating ${"the many people who responded, ".repeat(8)}and expressing condolences.`;
+    const step = row({ id: "b", kind: "bill_stage", occurred_on: "2026-12-03", bill_id: "119-sres-984", headline: "S.Res. 984 agreed to in the Senate", title: t.slice(0, 200) });
+    expect(feedFullText(step, { billTitle: t })).toEqual({ text: t });
   });
 });
