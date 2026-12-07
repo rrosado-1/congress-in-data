@@ -4,7 +4,7 @@
  * after each refresh.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
-import type { FeedChamber, FeedRow, FeedWindow } from "./feed-view";
+import { FEED_TITLE_KEPT, type FeedChamber, type FeedRow, type FeedWindow } from "./feed-view";
 import { getSupabase, SYNC_STATUS_TAG } from "./supabase";
 
 export const FEED_TAG = "feed";
@@ -92,4 +92,37 @@ export async function billLoad(congress: number): Promise<BillLoad | null> {
     db.rpc("bill_load_finished", { p_congress: congress }, { get: true }),
   ]);
   return { stored: bills.error ? 0 : (bills.count ?? 0), unfinished: finished.error ? true : finished.data !== true };
+}
+
+/** Full titles behind the feed's rows (the feed keeps the first 200 characters of each). */
+export interface FeedTitles {
+  /** Roll calls' own titles, for rows whose title the feed cut. */
+  votes: Map<string, string>;
+  /** Bills' titles, for rows that name a bill only by number. */
+  bills: Map<string, string>;
+}
+
+/**
+ * The full titles for a page of feed rows: each bill a row points to without a name, and each roll
+ * call whose title the feed cut. Read for the "…" behind a short title; on an error the rows keep
+ * what the feed holds.
+ */
+export async function feedTitles(rows: readonly FeedRow[]): Promise<FeedTitles> {
+  const out: FeedTitles = { votes: new Map(), bills: new Map() };
+  const billIds = [...new Set(rows.filter((r) => r.bill_id && !r.bill_name && r.kind !== "bills_introduced").map((r) => r.bill_id!))];
+  const voteIds = [...new Set(rows.filter((r) => r.kind === "vote" && r.vote_id && (r.title?.length ?? 0) >= FEED_TITLE_KEPT).map((r) => r.vote_id!))];
+  const read = async (table: "bills" | "votes", ids: string[], into: Map<string, string>) => {
+    const db = getSupabase([table]);
+    if (!db) return;
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await db.from(table).select("id, title").in("id", ids.slice(i, i + 100));
+      if (error) return;
+      for (const r of (data ?? []) as { id: string; title: string | null }[]) {
+        const t = (r.title ?? "").trim();
+        if (t) into.set(r.id, t);
+      }
+    }
+  };
+  await Promise.all([read("bills", billIds, out.bills), read("votes", voteIds, out.votes)]);
+  return out;
 }

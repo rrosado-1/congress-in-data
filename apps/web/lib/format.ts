@@ -136,3 +136,42 @@ export function voteHeadline(
   }
   return { headline: base, official: null };
 }
+
+/** Text kept behind a short title: the full title, and the measure it belongs to when that isn't said ("H.J.Res. 210"). */
+export interface FullText {
+  text: string;
+  label?: string;
+}
+
+function plainText(s: string | null | undefined): string {
+  return (s ?? "").replace(/…$/, "").replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
+}
+
+/**
+ * The first of `candidates` that a reader can't already see in full in `shown` (the headline and the
+ * lines under it), for showing behind a short title; null when every one is already on the page.
+ */
+export function fullTextBeyond(shown: readonly (string | null | undefined)[], candidates: readonly (FullText | null | undefined)[]): FullText | null {
+  const seen = shown.map(plainText).filter((s) => s !== "");
+  for (const c of candidates) {
+    const t = plainText(c?.text);
+    if (!c || t === "") continue;
+    if (!seen.some((s) => s.includes(t))) return { text: c.text.replace(/\s+/g, " ").trim(), ...(c.label ? { label: c.label } : {}) };
+  }
+  return null;
+}
+
+/**
+ * The full text behind a vote's short heading in a list: the official title when the heading cut or
+ * renamed it ("Rule for debating H.R. 2347"), else the measure's title when the heading only points
+ * to it by number ("H.J. Res. 210", "Motion to Proceed to S.J. Res. 210"). Null when the heading
+ * and the lines under it already say it all.
+ */
+export function voteFullText(
+  v: { title: string | null; question: string | null; bill_id: string | null; roll_number: number },
+  shown: { headline: string; official: string | null; lines?: readonly (string | null | undefined)[] },
+  billTitle?: string | null,
+): FullText | null {
+  const bill = v.bill_id && billTitle && !measureName(shown.headline) ? { text: billTitle, label: billLabel(v.bill_id) } : null;
+  return fullTextBeyond([shown.headline, ...(shown.lines ?? [])], [shown.official ? { text: shown.official } : null, bill]);
+}

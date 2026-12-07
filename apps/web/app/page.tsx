@@ -4,10 +4,11 @@ import { JsonLd } from "@/components/JsonLd";
 import { Stamp } from "@/components/Stamp";
 import { TallyBar, TallyKey } from "@/components/TallyBar";
 import { currentCongress } from "@/lib/congress";
-import { billLoad, listFeed } from "@/lib/feed";
+import { billLoad, feedTitles, listFeed, type FeedTitles } from "@/lib/feed";
 import {
   countRows,
   dayHeading,
+  feedFullText,
   feedHref,
   feedWindow,
   groupByDay,
@@ -22,6 +23,7 @@ import {
   type FeedWindow,
 } from "@/lib/feed-view";
 import { chamberName, ordinal } from "@/lib/format";
+import { FullTitle, FullTitleHover, FullTitleScope } from "@/components/FullTitle";
 import { ResultMark } from "@/components/ResultMark";
 import { passMark, voteOutcome, type PartyTally, type PassMark } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
@@ -42,7 +44,11 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
   const [page, synced, load] = await Promise.all([listFeed(w), lastSynced(), billLoad(congress)]);
   const ok = page?.state === "ok" ? page : null;
   const voteIds = ok ? ok.rows.filter((r) => r.kind === "vote" && !r.election && r.vote_id).map((r) => r.vote_id!) : [];
-  const [{ tallies }, rules] = await Promise.all([partyTallies(voteIds), voteRules(voteIds)]);
+  const [{ tallies }, rules, titles] = await Promise.all([
+    partyTallies(voteIds),
+    voteRules(voteIds),
+    ok ? feedTitles(ok.rows) : Promise.resolve<FeedTitles>({ votes: new Map(), bills: new Map() }),
+  ]);
   const range = rangeText(w.from, w.until);
   const chip = (label: string, chamber: FeedChamber) => (
     <Link
@@ -93,7 +99,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
                     {dayHeading(d.day, w.today)}
                   </div>
                   {d.rows.map((r) => (
-                    <Item key={r.id} row={r} groups={tallies.get(r.vote_id ?? "") ?? []} rules={rules} congress={congress} />
+                    <Item key={r.id} row={r} groups={tallies.get(r.vote_id ?? "") ?? []} rules={rules} congress={congress} titles={titles} />
                   ))}
                 </div>
               ))
@@ -130,10 +136,23 @@ function markFor(rule: VoteRule | undefined, chamber: FeedRow["chamber"], groups
   return passMark(rule.majority_required, chamber, groups, rule);
 }
 
-function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTally[]; rules: Map<string, VoteRule>; congress: number }) {
+function Item({ row, groups, rules, congress, titles }: { row: FeedRow; groups: PartyTally[]; rules: Map<string, VoteRule>; congress: number; titles: FeedTitles }) {
   const href = rowHref(row, congress);
-  const body = (
-    <>
+  const full = feedFullText(row, {
+    voteTitle: row.vote_id ? titles.votes.get(row.vote_id) : null,
+    billTitle: row.bill_id ? titles.bills.get(row.bill_id) : null,
+  });
+  // The row is one link, stretched over it from the headline, so the "…" for the full title can be a
+  // button above it (a button can't sit inside a link).
+  const sub = (
+    <div className="q">
+      <FullTitle full={full} pressText>
+        {subline(row)}
+      </FullTitle>
+    </div>
+  );
+  return (
+    <div className="item">
       <div className="when">
         {row.kind === "vote" ? (
           <>
@@ -155,10 +174,19 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
         )}
       </div>
       <div>
-        <div className="ttl">{row.headline}</div>
+        <FullTitleScope enabled={full !== null && (row.kind === "vote" || !!row.title)}>
+        <div className="ttl">
+          {href ? (
+            <Link className="stretch" href={href}>
+              <FullTitleHover>{row.headline}</FullTitleHover>
+            </Link>
+          ) : (
+            <FullTitleHover>{row.headline}</FullTitleHover>
+          )}
+        </div>
         {row.kind === "vote" ? (
           <>
-            <div className="q">{subline(row)}</div>
+            {sub}
             {groups.length > 0 ? (
               <TallyBar groups={groups} mark={markFor(rules.get(row.vote_id ?? ""), row.chamber, groups)} />
             ) : null}
@@ -169,8 +197,9 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
             </div>
           </>
         ) : row.title ? (
-          <div className="q">{subline(row)}</div>
+          sub
         ) : null}
+        </FullTitleScope>
       </div>
       <div className="res">
         {row.kind === "vote" && !row.election ? (
@@ -189,14 +218,7 @@ function Item({ row, groups, rules, congress }: { row: FeedRow; groups: PartyTal
           <span>{row.bill_count}</span>
         ) : null}
       </div>
-    </>
-  );
-  return href ? (
-    <Link className="item" href={href}>
-      {body}
-    </Link>
-  ) : (
-    <div className="item">{body}</div>
+    </div>
   );
 }
 

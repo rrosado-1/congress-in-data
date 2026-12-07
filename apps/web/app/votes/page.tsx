@@ -146,7 +146,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
                         </span>
                       </td>
                       <td data-l="" className="l">
-                        <VoteName v={v} names={list.names} />
+                        <VoteName v={v} bills={list} />
                         {v.nomination_ref ? <div className="note">Nomination</div> : null}
                         {election ? <div className="note">Speaker election</div> : null}
                         {others.length > 0 ? (

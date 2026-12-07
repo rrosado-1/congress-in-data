@@ -4,7 +4,7 @@
  * activity_feed view (supabase/migrations/20261208000000_activity_feed.sql), which builds headlines.
  */
 import { billListState, billPath, billsHref } from "./bill-view";
-import { billLabel, voteTitle } from "./format";
+import { billLabel, fullTextBeyond, voteTitle, type FullText } from "./format";
 import { groupName, type PartyTally } from "./vote-math";
 
 export type FeedKind = "vote" | "bill_stage" | "bills_introduced";
@@ -36,6 +36,9 @@ export interface FeedRow {
   election: boolean;
   bill_count: number | null;
 }
+
+/** Characters of a title the activity_feed view keeps (left(title, 200)). */
+export const FEED_TITLE_KEPT = 200;
 
 /** Days on a page of the feed. */
 export const FEED_DAYS = 7;
@@ -200,6 +203,27 @@ export function subline(row: FeedRow): string {
   if (row.bill_name && row.bill_id) return billLabel(row.bill_id);
   if (row.kind === "vote") return cutTitle(voteTitle({ title: row.title, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }));
   return cutTitle(row.title);
+}
+
+/**
+ * The full text behind a feed row's short title, for its "…": the roll call's whole title when the
+ * line under the headline cut it, else the bill's title when the row names the bill only by number
+ * ("Senate passes H.J.Res. 210"). Null when the headline and the line under it already say it all.
+ * `voteTitle` and `billTitle` are the full titles (feedTitles); without them, the row's own.
+ */
+export function feedFullText(row: FeedRow, full: { voteTitle?: string | null; billTitle?: string | null }): FullText | null {
+  if (row.kind === "bills_introduced") return null;
+  const shown = [row.headline, subline(row)];
+  // Without the full title, the feed's copy, marked as cut when the feed cut it.
+  const kept = row.title && row.title.length >= FEED_TITLE_KEPT ? `${row.title.trimEnd()}…` : row.title;
+  // Read as the line under the headline does: a Clerk title that's only a number ("H R 4776") is the number.
+  const ownRaw = row.kind === "vote" ? (full.voteTitle ?? kept) : null;
+  const own = ownRaw ? voteTitle({ title: ownRaw, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }) : null;
+  const bill = row.bill_id && !row.bill_name ? (full.billTitle ?? (row.kind === "bill_stage" ? kept : null)) : null;
+  return fullTextBeyond(shown, [
+    own ? { text: own } : null,
+    bill ? { text: bill, ...(row.kind === "vote" ? { label: billLabel(row.bill_id!) } : {}) } : null,
+  ]);
 }
 
 /** A long title cut at a word, with an ellipsis. */

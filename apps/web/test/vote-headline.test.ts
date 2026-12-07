@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEADLINE_MAX, measureName, voteHeadline } from "../lib/format";
+import { fullTextBeyond, HEADLINE_MAX, measureName, voteFullText, voteHeadline } from "../lib/format";
 import { GLOSSARY, glossaryTerm, termIn } from "../lib/glossary";
 
 const vote = (title: string | null, bill_id: string | null = null) => ({ title, question: "On Passage", bill_id, roll_number: 339 });
@@ -87,5 +87,45 @@ describe("review fixes", () => {
     const t = `${"a".repeat(HEADLINE_MAX - 5)} word and more text after it`;
     expect(t[HEADLINE_MAX]).toBe(" ");
     expect(voteHeadline(vote(t)).headline).toBe(`${t.slice(0, HEADLINE_MAX)}…`);
+  });
+});
+
+describe("voteFullText", () => {
+  const full = (v: ReturnType<typeof vote>, billTitle?: string | null, name?: string | null) => {
+    const h = voteHeadline(v, name);
+    return voteFullText(v, { ...h, lines: [v.question] }, billTitle);
+  };
+
+  it("gives a rule's official title behind its short heading", () => {
+    const t = "Providing for consideration of the bill (H.R. 2347) to amend the Act; and for other purposes";
+    expect(full(vote(t, "119-hres-500"), t)).toEqual({ text: t });
+  });
+
+  it("gives the bill's title behind a heading that's only its number, or a motion on it", () => {
+    expect(full(vote("H.J. Res. 210", "119-hjres-210"), "Providing for congressional disapproval of the rule.")).toEqual({
+      text: "Providing for congressional disapproval of the rule.",
+      label: "H.J.Res. 210",
+    });
+    expect(full(vote("Motion to Proceed to S. 5", "119-s-5"), "Laken Riley Act")).toEqual({ text: "Laken Riley Act", label: "S. 5" });
+  });
+
+  it("gives a cut heading's whole title", () => {
+    const long = `Confirmation: ${"A Person of Somewhere, ".repeat(6)}to be a Judge`;
+    expect(full(vote(long))).toEqual({ text: long });
+  });
+
+  it("gives nothing when the heading already says it", () => {
+    expect(full(vote("Laken Riley Act", "119-s-5"), "Laken Riley Act")).toBeNull();
+    expect(full(vote("H.R. 30", "119-hr-30"), "Laken Riley Act", "Laken Riley Act")).toBeNull();
+    expect(full(vote("Confirmation: Jane Doe, of Ohio, to be a Judge"))).toBeNull();
+    expect(full(vote("H.R. 30", "119-hr-30"), null)).toBeNull();
+  });
+});
+
+describe("fullTextBeyond", () => {
+  it("skips text already shown, ignoring case, spacing, a full stop and a cut mark", () => {
+    expect(fullTextBeyond(["To amend  the Act."], [{ text: "to amend the act" }])).toBeNull();
+    expect(fullTextBeyond(["To amend the…"], [{ text: "To amend the Act" }])).toEqual({ text: "To amend the Act" });
+    expect(fullTextBeyond([], [null, { text: "  " }, { text: "A title", label: "H.R. 1" }])).toEqual({ text: "A title", label: "H.R. 1" });
   });
 });

@@ -9,7 +9,8 @@ import { getMemberCommittees, type MemberCommittees } from "@/lib/committees";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { affiliationOn, billPath, parseBillId, shortTitle, stageText } from "@/lib/bill-view";
 import { easternToday } from "@/lib/feed-view";
-import { billLabel, chamberName, dayDate, mediumDate, ordinal, shortDate } from "@/lib/format";
+import { billLabel, chamberName, dayDate, fullTextBeyond, mediumDate, ordinal, shortDate } from "@/lib/format";
+import { FullTitle } from "@/components/FullTitle";
 import {
   affiliationDay,
   caucusLabel,
@@ -26,7 +27,7 @@ import {
 import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
 import { ResultMark } from "@/components/ResultMark";
 import { groupName, POSITION_LABEL, voteOutcome } from "@/lib/vote-math";
-import { billNames, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
+import { billTitles, type BillTitles, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
 import { RecordIds } from "@/components/RecordIds";
 import { JumpLinks } from "@/components/JumpLinks";
 import { ShowMoreList, SHOWN_FIRST } from "@/components/ShowMore";
@@ -73,7 +74,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
     getMemberBills(bioguide),
     getMemberCommittees(bioguide, congress),
   ]);
-  const names = await billNames([...votes.map((v) => v.vote.bill_id), ...(stats?.state === "ok" ? stats.latest.map((d) => d.vote?.bill_id) : [])]);
+  const voteBills = await billTitles([...votes.map((v) => v.vote.bill_id), ...(stats?.state === "ok" ? stats.latest.map((d) => d.vote?.bill_id) : [])]);
   const headline = memberHeadline(member, now.toISOString().slice(0, 10));
   const place = headline ? `${headline.role} for ${headline.place}` : "";
   const party = headline ? (headline.party === "Independent" && headline.caucus ? `Independent, caucuses with the ${headline.caucus}s*` : headline.party) : "";
@@ -122,7 +123,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
 
       <JumpLinks links={jump} />
 
-      <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} congress={shownCongress} names={names} />
+      <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} congress={shownCongress} voteBills={voteBills} />
 
       <CommitteesSection
         data={committees}
@@ -171,7 +172,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
                         </span>
                       </td>
                       <td data-l="" className="l">
-                        <VoteName v={mv.vote} names={names} />
+                        <VoteName v={mv.vote} bills={voteBills} />
                         {mv.vote.nomination_ref ? <div className="note">Nomination</div> : null}
                       </td>
                       <td data-l={member.last_name}>
@@ -226,10 +227,10 @@ function Statistics({
   includeNominations,
   member,
   congress,
-  names,
+  voteBills,
 }: {
   stats: MemberStats | { state: "not_ready" } | null;
-  names: Map<string, string>;
+  voteBills: BillTitles;
   bioguide: string;
   includeNominations: boolean;
   member: NonNullable<Awaited<ReturnType<typeof getMember>>>["member"];
@@ -278,7 +279,7 @@ function Statistics({
           noCaucus={affiliationOn({ ...member, terms: member.terms.filter((t) => t.chamber === b.chamber) }, affiliationDay(b.congress, today))?.caucus === "I"}
         />
       ))}
-      <LatestAgainst latest={stats.latest.filter((d) => statsBelongTo(member, d.congress))} nominationsLeftOut={!includeNominations && switchShown} names={names} />
+      <LatestAgainst latest={stats.latest.filter((d) => statsBelongTo(member, d.congress))} nominationsLeftOut={!includeNominations && switchShown} voteBills={voteBills} />
     </section>
   );
 }
@@ -371,7 +372,7 @@ function Block({ b, titled, noCaucus }: { b: StatBlock; titled: boolean; noCaucu
   );
 }
 
-function LatestAgainst({ latest, nominationsLeftOut, names }: { latest: DefectionVote[]; nominationsLeftOut: boolean; names: Map<string, string> }) {
+function LatestAgainst({ latest, nominationsLeftOut, voteBills }: { latest: DefectionVote[]; nominationsLeftOut: boolean; voteBills: BillTitles }) {
   if (latest.length === 0) return null;
   return (
     <div style={{ marginTop: 28 }}>
@@ -382,7 +383,7 @@ function LatestAgainst({ latest, nominationsLeftOut, names }: { latest: Defectio
       <ul className="clist">
         {latest.map((d) => (
           <li key={d.vote_id}>
-            {d.vote ? <VoteName v={d.vote} names={names} /> : <Link href={`/votes/${d.vote_id}`}>{d.vote_id}</Link>}
+            {d.vote ? <VoteName v={d.vote} bills={voteBills} /> : <Link href={`/votes/${d.vote_id}`}>{d.vote_id}</Link>}
             {d.nomination ? <div className="note">Nomination</div> : null}
             <div className="note">
               {mediumDate(d.voted_at)}, {chamberName(d.chamber)}: voted {POSITION_LABEL[d.position].toLowerCase()}; most {caucusLabel(d.caucus, d.party_at_vote !== d.caucus)} voted{" "}
@@ -435,7 +436,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
                   ) : (
                     label
                   )}{" "}
-                  {b.title ? shortTitle(b.title, 140) : null}
+                  {b.title ? <FullTitle full={fullTextBeyond([shortTitle(b.title, 140)], [{ text: b.title }])}>{shortTitle(b.title, 140)}</FullTitle> : null}
                   <div className="note">
                     {stageText(b.status_stage, b.status_detail)}
                     {b.status_date ? ` (${dayDate(b.status_date)})` : ""}
