@@ -92,7 +92,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
           </div>
         ))}
       </div>
-      <FilterDrawer summary={activeFilters.length > 0 ? activeFilters.join(" · ") : "All votes"} active={activeFilters.length > 0} stateKey={href({ page })}>
+      <FilterDrawer summary={activeFilters.length > 0 ? activeFilters : ["All votes"]} active={activeFilters.length > 0} stateKey={href({ page })}>
         {filterGroups.map((g) => (
           <div key={g.label} className="fgroup" role="group" aria-label={g.label}>
             <div className="flabel" aria-hidden="true">
