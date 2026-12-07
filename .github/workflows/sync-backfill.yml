@@ -1,6 +1,7 @@
 name: Sync (backfill)
 
-# Run by hand, or resumed by the hourly schedule. Each run stops cleanly on its request budget,
+# Run by hand, or resumed by the hourly schedule and by the database timer (which starts it with
+# resume=true; see supabase/migrations/20261217000000_backfill_timer.sql). Each run stops cleanly on its request budget,
 # its 330-minute time limit or the database size limit, records why in sync_runs, and the next
 # run picks up from there. Congress.gov requests come from the backfill's 3,500-an-hour share of
 # the shared ledger, so a backfill never crowds out the 30-minute sync.
@@ -14,30 +15,56 @@ on:
         description: Most Congress.gov requests this run may spend (empty for the default, 21,000; the hourly share is 3,500 either way)
         required: false
         default: ""
+      resume:
+        description: Set by the database timer. Runs only if a backfill is pending, like the hourly schedule (leave empty to always run)
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  # Cheap check before installing anything: a scheduled run only goes ahead when the latest
-  # backfill stopped part way on its budget, the hourly quota or its time limit (or on the size
-  # limit, once the database is back under it). See backfill_pending() in supabase/migrations.
+  # Cheap check before installing anything: a resume (the hourly schedule, or the database timer's
+  # resume=true) only goes ahead when the latest backfill stopped part way on its budget, the hourly
+  # quota or its time limit, failed during the bill pass (or stopped on the size limit, once the
+  # database is back under it), and no other backfill run is queued or running. See
+  # backfill_pending() in supabase/migrations. A run started by hand always goes ahead.
   pending:
-    # Scheduled resumes are off until SYNC_ENABLED is set, like the other schedules.
-    if: github.event_name == 'workflow_dispatch' || vars.SYNC_ENABLED == 'true'
+    # Resumes are off until SYNC_ENABLED is set, like the other schedules.
+    if: (github.event_name == 'workflow_dispatch' && inputs.resume != 'true') || vars.SYNC_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
+          RESUME: ${{ inputs.resume }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SIZE_LIMIT_MB: ${{ vars.SYNC_SIZE_LIMIT_MB || '430' }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$RESUME" != "true" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A backfill run that is queued or still setting up hasn't written its 'running' row yet,
+          # so backfill_pending() can't see it. Don't queue a second run behind it: once the first
+          # finishes a pass, a second would start a new one.
+          if ! others=$(gh api "repos/$REPO/actions/workflows/sync-backfill.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.status != \"completed\" and .id != $RUN_ID)] | length"); then
+            echo "::warning::Couldn't list this workflow's runs; not resuming this hour."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$others" != "0" ]; then
+            echo "Another backfill run is queued or running; not resuming."
+            echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$SUPABASE_DB_URL" ]; then

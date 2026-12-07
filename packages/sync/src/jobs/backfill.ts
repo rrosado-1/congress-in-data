@@ -1,5 +1,5 @@
 /**
- * Backfill, run by hand (workflow_dispatch) and resumed by the hourly schedule.
+ * Backfill, run by hand (workflow_dispatch) and resumed by the hourly schedule and the database timer.
  *
  * Stage 1 (Phase 1), votes: members, then every House and Senate roll call of the 119th Congress,
  * then the House cross-check against Congress.gov. Done once: when the saved cursor says the votes
@@ -12,7 +12,7 @@
  * Before each batch the run checks its time limit and the database size (ctx.guard), and stops
  * cleanly at either; Congress.gov requests come from the backfill's 3,500-an-hour share of the
  * shared ledger, waiting for the next hour when it's spent. A run that stops this way ends as
- * 'partial' with the reason in sync_runs.stop_reason, and the hourly "resume backfill" schedule
+ * 'partial' with the reason in sync_runs.stop_reason, and the hourly "resume backfill" check
  * starts the next one (see backfill_pending()). The cursor is saved after every page of bills, so
  * a run that's killed resumes too.
  */
