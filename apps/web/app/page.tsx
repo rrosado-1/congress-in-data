@@ -23,7 +23,7 @@ import {
   type FeedWindow,
 } from "@/lib/feed-view";
 import { chamberName, ordinal } from "@/lib/format";
-import { FullTitle } from "@/components/FullTitle";
+import { FullTitle, FullTitleHover, FullTitleScope } from "@/components/FullTitle";
 import { ResultMark } from "@/components/ResultMark";
 import { passMark, voteOutcome, type PartyTally, type PassMark } from "@/lib/vote-math";
 import { HOME_DESCRIPTION, websiteLd } from "@/lib/page-meta";
@@ -172,13 +172,14 @@ function Item({ row, groups, rules, congress, titles }: { row: FeedRow; groups: 
         )}
       </div>
       <div>
+        <FullTitleScope enabled={full !== null}>
         <div className="ttl">
           {href ? (
             <Link className="stretch" href={href}>
-              {row.headline}
+              <FullTitleHover>{row.headline}</FullTitleHover>
             </Link>
           ) : (
-            row.headline
+            <FullTitleHover>{row.headline}</FullTitleHover>
           )}
         </div>
         {row.kind === "vote" ? (
@@ -196,6 +197,7 @@ function Item({ row, groups, rules, congress, titles }: { row: FeedRow; groups: 
         ) : row.title ? (
           sub
         ) : null}
+        </FullTitleScope>
       </div>
       <div className="res">
         {row.kind === "vote" && !row.election ? (

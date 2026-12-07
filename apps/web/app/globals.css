@@ -307,14 +307,16 @@ details.more[open]>summary .c{display:inline}
 .ftb:hover,.ftb[aria-expanded=true]{border-color:var(--teal);color:var(--teal)}
 .ftb:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 /* A bigger target for a finger, without a bigger button. */
-@media(pointer:coarse){.ftb::after{content:"";position:absolute;inset:-12px -8px}}
+@media(pointer:coarse){.ftb::after{content:"";position:absolute;inset:-6px -8px}}
 .ftp{position:fixed;inset:auto;margin:0;max-height:min(60vh,420px);overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;font:400 14px/1.45 var(--font-sans),system-ui,sans-serif;text-align:left;white-space:normal;box-shadow:0 6px 24px rgb(0 0 0/.16)}
 .ftp b{font-weight:600}
+/* Without popover support the box would always show: leave it hidden (the vote and bill pages still give the full title). */
+@supports not selector(:popover-open){.ftp{display:none}}
 /* A feed row is one link stretched over the row; the full-title button sits above it. */
 .item{position:relative}
 .item .stretch{color:inherit;text-decoration:none}
-.item .stretch::after{content:"";position:absolute;inset:0}
+.item .stretch::after{content:"";position:absolute;inset:0;z-index:1}
 .item .stretch:focus-visible{outline:none}
 .item:has(.stretch:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
-.item .ftw{position:relative;z-index:1}
+.item .ftw,.item .fth{position:relative;z-index:2}
 .item .ftw{cursor:pointer}

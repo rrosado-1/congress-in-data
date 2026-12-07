@@ -216,7 +216,9 @@ export function feedFullText(row: FeedRow, full: { voteTitle?: string | null; bi
   const shown = [row.headline, subline(row)];
   // Without the full title, the feed's copy, marked as cut when the feed cut it.
   const kept = row.title && row.title.length >= FEED_TITLE_KEPT ? `${row.title.trimEnd()}…` : row.title;
-  const own = row.kind === "vote" ? (full.voteTitle ?? kept) : null;
+  // Read as the line under the headline does: a Clerk title that's only a number ("H R 4776") is the number.
+  const ownRaw = row.kind === "vote" ? (full.voteTitle ?? kept) : null;
+  const own = ownRaw ? voteTitle({ title: ownRaw, question: row.question, bill_id: row.bill_id, roll_number: row.roll_number ?? 0 }) : null;
   const bill = row.bill_id && !row.bill_name ? (full.billTitle ?? (row.kind === "bill_stage" ? kept : null)) : null;
   return fullTextBeyond(shown, [
     own ? { text: own } : null,

@@ -184,6 +184,12 @@ describe("feedFullText", () => {
     expect(feedFullText(motion, { billTitle: "A joint resolution providing for disapproval." })?.label).toBe("S.J.Res. 210");
   });
 
+  it("reads a Clerk title that's only a number as the number, and offers the bill's title", () => {
+    const r = vote({ chamber: "house", headline: "House passes H.R. 4776, 220–200", title: "H R 4776", bill_id: "119-hr-4776" });
+    expect(feedFullText(r, { billTitle: "To amend the Act." })).toEqual({ text: "To amend the Act.", label: "H.R. 4776" });
+    expect(feedFullText({ ...r, bill_name: "SPEED Act", headline: "House passes SPEED Act, 220–200" }, { billTitle: "SPEED Act" })).toBeNull();
+  });
+
   it("offers a roll call's whole title when the line under the headline cut it", () => {
     const r = vote({ headline: "House agrees to H.Res. 1679, 212–206", title: longRule.slice(0, 200), bill_id: "119-hres-1679" });
     expect(subline(r).endsWith("…")).toBe(true);
