@@ -212,7 +212,7 @@ function Row({ r, showChamber, statsReady, nominations }: { r: MemberListRow; sh
   return (
     <tr>
       <td data-l="" className="l">
-        <div className="mrow">
+        <div className="mcell">
           <MemberPhoto url={r.photo} first={r.initials[0]} last={r.initials[1]} size="sm" />
           <div>
             <Link href={memberHref(r.bioguide_id, nominations)}>{r.name}</Link> <span className="note">{affiliationLabel(r.affiliation)}</span>

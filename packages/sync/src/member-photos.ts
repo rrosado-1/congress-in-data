@@ -146,6 +146,8 @@ export async function readMemberPhotos(api: BillApi, congress: number): Promise<
 
 /**
  * Writes the photos of members already stored, changing only rows whose link or credit differs.
+ * updated_at is left alone: it dates the member load (a stub's stays at the epoch so it doesn't count
+ * as a member refresh, see jobs/votes.ts).
  * Returns the IDs changed; listed members not stored yet are counted by the caller.
  */
 export async function storeMemberPhotos(sql: Sql, photos: readonly MemberPhoto[]): Promise<{ changed: string[]; matched: number }> {
@@ -156,7 +158,7 @@ export async function storeMemberPhotos(sql: Sql, photos: readonly MemberPhoto[]
   const matchedRows = await sql<{ n: number }[]>`select count(*)::int as n from members where bioguide_id = any(${ids})`;
   const rows = await sql<{ bioguide_id: string }[]>`
     update members m
-       set depiction_url = v.url, depiction_credit = v.credit, updated_at = now()
+       set depiction_url = v.url, depiction_credit = v.credit
       from unnest(${ids}::text[], ${urls}::text[], ${credits}::text[]) as v(bioguide_id, url, credit)
      where m.bioguide_id = v.bioguide_id
        and (m.depiction_url is distinct from v.url or m.depiction_credit is distinct from v.credit)

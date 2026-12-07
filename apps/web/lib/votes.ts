@@ -274,11 +274,18 @@ export const MEMBER_VOTES_SHOWN = 50;
 export async function getMember(bioguide: string): Promise<{ member: MemberSummary; votes: MemberVote[] } | null | undefined> {
   const db = getSupabase(["members", "votes"]);
   if (!db) return undefined;
-  const { data: member, error } = await db
-    .from("members")
-    .select("bioguide_id, full_name, first_name, last_name, is_stub, depiction_url, depiction_credit, terms(chamber, state, district, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus)")
-    .eq("bioguide_id", bioguide)
-    .maybeSingle();
+  const read = (photoColumns: string) =>
+    db
+      .from("members")
+      .select(`bioguide_id, full_name, first_name, last_name, is_stub, ${photoColumns}terms(chamber, state, district, party, caucus, start_date, end_date), party_periods(start_date, end_date, party, caucus)`)
+      .eq("bioguide_id", bioguide)
+      .maybeSingle();
+  let { data: member, error } = await read("depiction_url, depiction_credit, ");
+  // The photo credit's column (migration 20261218000000) may not be there yet for a minute after a
+  // deploy: read without it, and the photo is credited to Congress.gov until it is.
+  const missingColumn = (e: typeof error) => e?.code === "42703" || e?.code === "PGRST204";
+  if (missingColumn(error)) ({ data: member, error } = await read("depiction_url, "));
+  if (missingColumn(error)) ({ data: member, error } = await read(""));
   if (error) throw new Error(`member ${bioguide}: ${error.message}`);
   if (!member) return null;
   const { data, error: vError } = await db
