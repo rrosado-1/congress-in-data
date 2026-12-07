@@ -87,7 +87,18 @@ export function FullTitleHover({ children }: { children: ReactNode }) {
  * In a row that is a link as a whole, raise this above the row's link (the feed's rows do): a button
  * can't sit inside a link.
  */
-export function FullTitle({ full, children, className }: { full: FullText | null | undefined; children: ReactNode; className?: string }) {
+export function FullTitle({
+  full,
+  children,
+  className,
+  pressText = false,
+}: {
+  full: FullText | null | undefined;
+  children: ReactNode;
+  className?: string;
+  /** A press on the short title's own text opens the box too: for text that sits above a row's link (the feed's). */
+  pressText?: boolean;
+}) {
   const id = useId();
   const wrap = useRef<HTMLSpanElement>(null);
   const pop = useRef<HTMLSpanElement>(null);
@@ -103,7 +114,7 @@ export function FullTitle({ full, children, className }: { full: FullText | null
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
     // The title has scrolled out of view: close rather than leave the box stuck at an edge.
-    if (r.bottom < 0 || r.top > vh) {
+    if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) {
       setOpen(() => null);
       return;
     }
@@ -164,6 +175,7 @@ export function FullTitle({ full, children, className }: { full: FullText | null
   if (!full) return <>{children}</>;
 
   const pin = () => {
+    if (typeof HTMLElement.prototype.showPopover !== "function") return;
     clear();
     setOpen((o) => (o === "pinned" ? null : "pinned"));
   };
@@ -174,12 +186,16 @@ export function FullTitle({ full, children, className }: { full: FullText | null
       className={className ? `ftw ${className}` : "ftw"}
       onPointerEnter={enter}
       onPointerLeave={leave}
-      onClick={(e) => {
-        // A press on the short title's own text (not a link in it) opens the full text too: in a row that's a link as a
-        // whole, that text sits above the row's link, and a press there should still do something.
-        if ((e.target as Element).closest("a, button, .ftp")) return;
-        pin();
-      }}
+      onClick={
+        pressText
+          ? (e) => {
+              // In a row that's a link as a whole, this text sits above the row's link, so a press there should still do
+              // something. Not a double click or the end of a text selection.
+              if ((e.target as Element).closest("a, button, .ftp") || e.detail > 1 || !window.getSelection()?.isCollapsed) return;
+              pin();
+            }
+          : undefined
+      }
     >
       {children}
       <button

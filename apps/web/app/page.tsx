@@ -146,7 +146,9 @@ function Item({ row, groups, rules, congress, titles }: { row: FeedRow; groups: 
   // button above it (a button can't sit inside a link).
   const sub = (
     <div className="q">
-      <FullTitle full={full}>{subline(row)}</FullTitle>
+      <FullTitle full={full} pressText>
+        {subline(row)}
+      </FullTitle>
     </div>
   );
   return (
@@ -172,7 +174,7 @@ function Item({ row, groups, rules, congress, titles }: { row: FeedRow; groups: 
         )}
       </div>
       <div>
-        <FullTitleScope enabled={full !== null}>
+        <FullTitleScope enabled={full !== null && (row.kind === "vote" || !!row.title)}>
         <div className="ttl">
           {href ? (
             <Link className="stretch" href={href}>
