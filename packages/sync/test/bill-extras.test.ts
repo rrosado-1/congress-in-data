@@ -53,6 +53,18 @@ describe("summaryText", () => {
     expect(summaryText("<p># not a heading</p><p>• not a list</p><p><b>Partly</b> bold</p>")).toBe("# not a heading\n\n• not a list\n\nPartly bold");
   });
 
+  it("reads loose HTML forgivingly: items left open, bold left open, a bare <, comments, numbered lists", () => {
+    expect(summaryText("<ul><li>a<li>b</ul><p>After list</p>")).toBe("• a\n\n• b\n\nAfter list");
+    expect(summaryText("<p><strong>Title</p><p>Body text</p>")).toBe("# Title\n\nBody text");
+    expect(summaryText("<p>if x < 5 then</p><p>keep</p>")).toBe("if x < 5 then\n\nkeep");
+    expect(summaryText("<p>a<!-- <b>hidden</b> -->b</p>")).toBe("ab");
+    expect(summaryText("<ol><li>first</li><li><p>second</p><ul><li>inner</li></ul></li></ol><p>after</p>")).toBe(
+      "• 1. first\n\n• 2. second\n\n• inner\n\nafter",
+    );
+    expect(summaryText("<li>stray item</li><p>then text</p>")).toBe("• stray item\n\nthen text");
+    expect(summaryText("x&ensp;y &Eacute;t&eacute; &unknown; &#0;")).toBe("x y Été &unknown;"); // white space runs become one plain space
+  });
+
   it("leaves no tag or angle-bracket markup behind", () => {
     const out = summaryText('<p onclick="x">a &lt;b&gt; <img src=x onerror=y> c</p>');
     expect(out).toBe("a <b> c");
@@ -114,8 +126,8 @@ describe("parseSubjectsPage and normalizeSubjects", () => {
 });
 
 describe("subjectsLimit", () => {
-  it("reads 400 at most, and leaves 50 of the run's requests", () => {
-    expect(subjectsLimit(700)).toBe(400);
+  it("reads 300 at most, and leaves 50 of the run's requests", () => {
+    expect(subjectsLimit(700)).toBe(300);
     expect(subjectsLimit(300)).toBe(250);
     expect(subjectsLimit(40)).toBe(0);
   });
@@ -129,15 +141,15 @@ const NOW = new Date("2026-12-09T06:00:00Z");
 
 async function seeded(): Promise<PGlite> {
   const db = await migratedDb();
-  for (const [id, fetched, checked] of [
+  for (const [id, updated, checked] of [
     ["119-hr-1", "2026-12-01T00:00:00Z", null],
     ["119-hr-2", "2026-12-08T00:00:00Z", "2026-12-05T00:00:00Z"], // changed since its last read
-    ["119-hr-3", "2026-11-01T00:00:00Z", "2026-11-20T00:00:00Z"], // read over a week ago
+    ["119-hr-3", "2026-11-01T00:00:00Z", "2026-11-20T00:00:00Z"], // read over two weeks ago
     ["119-hr-4", "2026-11-01T00:00:00Z", "2026-12-08T00:00:00Z"], // read yesterday: not due
     ["118-hr-9", "2024-11-01T00:00:00Z", null], // an earlier Congress
   ] as const) {
     const [congress, , number] = id.split("-");
-    await db.query(`insert into bills (id, congress, bill_type, number, fetched_at, subjects_checked_at) values ($1, $2, 'hr', $3, $4, $5)`, [id, Number(congress), Number(number), fetched, checked]);
+    await db.query(`insert into bills (id, congress, bill_type, number, api_update_date, subjects_checked_at) values ($1, $2, 'hr', $3, $4, $5)`, [id, Number(congress), Number(number), updated, checked]);
   }
   return db;
 }
@@ -177,12 +189,29 @@ function fakeApi(answer: (path: string, query: Record<string, string | number>) 
 }
 
 describe("subjects against Postgres", () => {
-  it("picks bills never read, then changed since, then read over a week ago, current Congresses only", async () => {
+  it("picks bills never read, then changed since, then read over two weeks ago, from the Congresses asked", async () => {
     const db = await seeded();
     expect(await dueSubjectBills(pgliteSql(db), NOW, 10, 119)).toEqual(["119-hr-1", "119-hr-2", "119-hr-3"]);
     expect(await dueSubjectBills(pgliteSql(db), NOW, 2, 119)).toEqual(["119-hr-1", "119-hr-2"]);
     expect(await dueSubjectBills(pgliteSql(db), NOW, 0, 119)).toEqual([]);
-    expect(SUBJECT_RECHECK_MS).toBe(7 * 86400_000);
+    // A closed Congress's bills are rechecked only when they change.
+    expect(await dueSubjectBills(pgliteSql(db), NOW, 10, 119, 120)).toEqual(["119-hr-1", "119-hr-2"]);
+    expect(SUBJECT_RECHECK_MS).toBe(14 * 86400_000);
+  });
+
+  it("rechecks at most 60 bills a run, oldest read first", async () => {
+    const db = await migratedDb();
+    for (let n = 1; n <= 70; n++) {
+      await db.query(`insert into bills (id, congress, bill_type, number, api_update_date, subjects_checked_at) values ($1, 119, 'hr', $2, '2026-01-01', $3)`, [
+        `119-hr-${n}`,
+        n,
+        new Date(Date.UTC(2026, 9, 1) + n * 3600_000),
+      ]);
+    }
+    await db.query(`insert into bills (id, congress, bill_type, number) values ('119-hr-999', 119, 'hr', 999)`);
+    const due = await dueSubjectBills(pgliteSql(db), NOW, 300, 119);
+    expect(due).toHaveLength(61);
+    expect(due.slice(0, 3)).toEqual(["119-hr-999", "119-hr-1", "119-hr-2"]);
   });
 
   it("stores each bill's subjects, tags only the ones that changed, and pages past 250", async () => {
@@ -217,25 +246,47 @@ describe("subjects against Postgres", () => {
     ]);
   });
 
-  it("logs a bill that fails and goes on; a clean stop is thrown", async () => {
+  it("logs a bill that fails, lets it wait six hours, and goes on; a 404 is no subjects", async () => {
     const db = await seeded();
-    const api = fakeApi((path) => (path.includes("/1/") ? new CongressGovHttpError(path, 500) : { subjects: { legislativeSubjects: [] }, pagination: { count: 0 } }));
-    const stats = await refreshSubjects(context(db), api, { limit: 10, minCongress: 119 });
+    const api = fakeApi((path) =>
+      path.includes("/1/") ? new CongressGovHttpError(path, 500) : path.includes("/2/") ? new CongressGovHttpError(path, 404) : { subjects: { legislativeSubjects: [] }, pagination: { count: 0 } },
+    );
+    const ctx = context(db);
+    const stats = await refreshSubjects(ctx, api, { limit: 10, minCongress: 119 });
     expect(stats.failed).toEqual(["119-hr-1"]);
     expect(stats.read).toBe(2);
-    expect(await dueSubjectBills(pgliteSql(db), NOW, 10, 119)).toEqual(["119-hr-1"]);
+    expect(stats.stopped).toBeUndefined();
+    expect(ctx.fetchFailures).toEqual([]);
+    const two = await db.query<{ subjects: string[] }>(`select subjects from bills where id = '119-hr-2'`);
+    expect(two.rows[0]!.subjects).toEqual([]);
+    expect(await dueSubjectBills(pgliteSql(db), NOW, 10, 119)).toEqual([]);
+    expect(await dueSubjectBills(pgliteSql(db), new Date(NOW.getTime() + 7 * 3600_000), 10, 119)).toEqual(["119-hr-1"]);
+  });
 
-    const stopping = fakeApi(() => new RunStoppedError("time_limit", "time's up"));
-    await expect(refreshSubjects(context(db), stopping, { limit: 10, minCongress: 119 })).rejects.toBeInstanceOf(RunStoppedError);
+  it("stops the step after 20 failures and makes the run partial; a clean stop comes back with the counts", async () => {
+    const db = await migratedDb();
+    for (let n = 1; n <= 30; n++) await db.query(`insert into bills (id, congress, bill_type, number) values ($1, 119, 'hr', $2)`, [`119-hr-${n}`, n]);
+    const ctx = context(db);
+    const stats = await refreshSubjects(ctx, fakeApi((path) => new CongressGovHttpError(path, 500)), { limit: 30, minCongress: 119 });
+    expect(stats.stopped).toBe("failures");
+    expect(stats.failed.length).toBeGreaterThanOrEqual(20);
+    expect(stats.failed.length).toBeLessThan(30);
+    expect(ctx.fetchFailures).toHaveLength(stats.failed.length);
+
+    const later = new Date(NOW.getTime() + 7 * 3600_000);
+    const stopping = await refreshSubjects({ ...context(db), now: () => later }, fakeApi(() => new RunStoppedError("time_limit", "time's up")), { limit: 30, minCongress: 119 });
+    expect(stopping.stopped).toBeInstanceOf(RunStoppedError);
+    expect(stopping.read).toBe(0);
   });
 
   it("visitors can read the counts and the summaries, and nothing more", async () => {
     const db = await seeded();
     const { rows } = await db.query<{ select: boolean; insert: boolean; exec: boolean }>(`
       select has_table_privilege('anon', 'bill_summaries', 'select') as select,
-             has_table_privilege('anon', 'bill_summaries', 'insert') as insert,
+             has_table_privilege('anon', 'bill_summaries', 'insert, update, delete, truncate, references, trigger') as write,
+             has_column_privilege('anon', 'bills', 'subjects', 'update') as subjects_write,
              has_function_privilege('anon', 'bill_subject_counts(smallint)', 'execute') as exec`);
-    expect(rows[0]).toEqual({ select: true, insert: false, exec: true });
+    expect(rows[0]).toEqual({ select: true, write: false, subjects_write: false, exec: true });
   });
 });
 
@@ -258,7 +309,7 @@ describe("summaries against Postgres", () => {
     const ctx = context(db);
     const stats = await syncSummaries(ctx, api, [119]);
     expect(stats).toEqual({ requests: 2, listed: 252, skipped: 0, written: 251, reread: 0 });
-    expect(api.calls[0]).toBe(`/summaries/119?fromDateTime=2025-01-01T00%3A00%3A00Z&toDateTime=${encodeURIComponent(apiDateTime(NOW))}&limit=250&offset=0`);
+    expect(api.calls[0]).toBe(`/summaries/119?fromDateTime=2025-01-01T00%3A00%3A00Z&toDateTime=${encodeURIComponent(apiDateTime(NOW))}&sort=updateDate%2Basc&limit=250&offset=0`);
     const { rows } = await db.query<{ version_code: string; text: string; action_desc: string }>(`select version_code, text, action_desc from bill_summaries where bill_id = '119-hr-1'`);
     expect(rows[0]).toEqual({ version_code: "07", text: "Reported version.", action_desc: "Reported to House" });
     expect(ctx.changedTags.has("bill:119-hr-1")).toBe(true);

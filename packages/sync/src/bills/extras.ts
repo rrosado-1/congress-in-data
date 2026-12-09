@@ -16,9 +16,17 @@
  * move the bill's updateDate (seen on Dec 9, 2026: HR 65 listed as updated Feb 12, its subjects
  * dated Feb 14), so the bill listing can't say when to read them. Each run reads the subjects of
  * up to SUBJECTS_PER_RUN bills (fewer when the run's request budget is low): bills never read
- * first, then bills changed since their last read, then those last read over SUBJECT_RECHECK_MS
- * ago, oldest first. One request a bill (one more per 250 subjects). The first load of the 119th's
- * 20,386 bills takes about 50 runs (a day); after that a run reads about 60.
+ * first, then bills Congress.gov changed since their last read, then, at most
+ * MAX_RECHECKS_PER_RUN a run, bills of the current Congress last read over SUBJECT_RECHECK_MS ago,
+ * oldest first (spread out this way, rechecks don't all come due on the same day). A closed
+ * Congress's bills are read again only when they change. One request a bill (one more per 250
+ * subjects). The first load of the 119th's 20,386 bills takes about 70 runs (a day and a half);
+ * after that a run reads the bills that changed plus up to 60 rechecks.
+ *
+ * A bill whose subjects fail is stamped (subjects_failed_at) and left for SUBJECT_RETRY_MS, so a
+ * bill that keeps failing can't hold up the others; a 404 means Congress.gov has no subjects for
+ * it, stored as none. After MAX_SUBJECT_FAILURES failures in one run the step stops and the run
+ * ends partial (fetchFailures); the votes and bills stored before it stay.
  *
  * A bill whose subjects or summary changed gets its cache tags (addBillTags), so its page and the
  * bills list refresh.
@@ -27,7 +35,7 @@ import { RunStoppedError } from "../budget.js";
 import { log } from "../log.js";
 import { congressStartYear } from "../normalize.js";
 import type { JobContext } from "../jobs/context.js";
-import type { BillApi } from "./api.js";
+import { CongressGovHttpError, type BillApi } from "./api.js";
 import { addBillTags, checkDeadline, eachLimit } from "./ingest.js";
 import { BILL_TYPES, dayOf, instantOf, type Json } from "./parse.js";
 import { pgTextArray } from "./store.js";
@@ -38,12 +46,16 @@ export const SUMMARY_PAGE_SIZE = 250;
 export const SUMMARY_OVERLAP_MS = 24 * 3600_000;
 /** Pages of one Congress's summaries read at most in a run (about 30 load the 119th whole). */
 export const MAX_SUMMARY_PAGES = 60;
-/** Bills whose subjects a run reads at most. */
-export const SUBJECTS_PER_RUN = 400;
+/** Bills whose subjects a run reads at most. Two runs an hour at 300 plus the bills leave room under the incremental job's hourly share. */
+export const SUBJECTS_PER_RUN = 300;
+/** Of those, bills read again only because their last read is old. */
+export const MAX_RECHECKS_PER_RUN = 60;
 /** Requests left in the run's budget for whatever follows the subjects. */
 export const SUBJECTS_BUDGET_RESERVE = 50;
-/** A bill's subjects are read again this long after the last read. */
-export const SUBJECT_RECHECK_MS = 7 * 24 * 3600_000;
+/** A current-Congress bill's subjects are read again this long after the last read. */
+export const SUBJECT_RECHECK_MS = 14 * 24 * 3600_000;
+/** A bill whose subjects failed is tried again after this long. */
+export const SUBJECT_RETRY_MS = 6 * 3600_000;
 /** A run's subject step stops after this many failed bills. */
 export const MAX_SUBJECT_FAILURES = 20;
 
@@ -79,8 +91,50 @@ const NAMED_ENTITIES: Record<string, string> = {
   frac34: "¾",
   bull: "•",
   middot: "·",
+  ensp: "\u2002",
+  emsp: "\u2003",
+  thinsp: "\u2009",
+  shy: "",
+  zwnj: "",
+  zwj: "",
+  laquo: "«",
+  raquo: "»",
+  times: "×",
+  minus: "−",
+  plusmn: "±",
+  cent: "¢",
+  pound: "£",
+  euro: "€",
+  yen: "¥",
+  frac13: "⅓",
+  dagger: "†",
+  Dagger: "‡",
+  prime: "′",
+  Prime: "″",
+  sbquo: "‚",
+  bdquo: "„",
+  aacute: "á",
+  Aacute: "Á",
   eacute: "é",
+  Eacute: "É",
+  iacute: "í",
+  Iacute: "Í",
+  oacute: "ó",
+  Oacute: "Ó",
+  uacute: "ú",
+  Uacute: "Ú",
+  agrave: "à",
+  egrave: "è",
   ntilde: "ñ",
+  Ntilde: "Ñ",
+  uuml: "ü",
+  Uuml: "Ü",
+  ouml: "ö",
+  Ouml: "Ö",
+  auml: "ä",
+  Auml: "Ä",
+  ccedil: "ç",
+  Ccedil: "Ç",
 };
 
 export function decodeEntities(s: string): string {
@@ -90,7 +144,7 @@ export function decodeEntities(s: string): string {
       if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return " ";
       return String.fromCodePoint(code);
     }
-    return NAMED_ENTITIES[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? whole;
+    return NAMED_ENTITIES[body] ?? whole;
   });
 }
 
@@ -106,22 +160,27 @@ export const HEADING_MARK = "# ";
 /**
  * Congress.gov's summary HTML (seen Dec 9, 2026: p, strong, b, em, i, a, ul, ol, li, br, sup, sub,
  * div, tt, and &nbsp; / &amp;) as plain text: blocks separated by a blank line; a list item starts
- * LIST_MARK, a paragraph that's bold throughout starts HEADING_MARK. Links keep their words, not
- * their addresses; every other tag is dropped. A paragraph whose own text starts with a marker gets
- * a no-break space in it, so it isn't read as one.
+ * LIST_MARK (an ordered list's item then its number, "• 2. "), a paragraph that's bold throughout
+ * starts HEADING_MARK. Links keep their words, not their addresses; every other tag is dropped. A
+ * paragraph whose own text starts with a marker gets a no-break space in it, so it isn't read as
+ * one. Loose HTML is read forgivingly: an <li> left open ends at the next one or at its list's end,
+ * bold left open ends with its block, and a "<" not followed by a letter, "/" or "!" is text.
  */
 export function summaryText(html: string): string {
-  const blocks: { kind: "p" | "li"; parts: { text: string; bold: boolean }[] }[] = [];
+  // fresh: an item just opened, holding nothing but its number, which a <p> inside it goes on.
+  const blocks: { kind: "p" | "li"; parts: { text: string; bold: boolean }[]; fresh?: boolean }[] = [];
   let current: (typeof blocks)[number] | null = null;
   let bold = 0;
-  let listItems = 0;
+  // Open lists, innermost last; inItem: inside one of its items.
+  const lists: { ordered: boolean; n: number; inItem: boolean }[] = [];
+  const inItem = () => lists.length > 0 && lists[lists.length - 1]!.inItem;
   let skipping: string | null = null;
   const flush = () => {
     if (current) blocks.push(current);
     current = null;
   };
-  for (const token of html.split(/(<[^>]*>)/)) {
-    if (token === "") continue;
+  for (const token of html.split(/(<!--[\s\S]*?-->|<\/?[a-zA-Z][^>]*>)/)) {
+    if (token === "" || token.startsWith("<!--")) continue;
     const tag = /^<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)[^>]*?(\/?)\s*>$/.exec(token);
     if (tag) {
       const closing = tag[1] === "/";
@@ -140,15 +199,34 @@ export function summaryText(html: string): string {
         continue;
       }
       if (!BLOCK_TAGS.has(name)) continue;
+      if (current?.fresh && !closing && name !== "li" && name !== "ul" && name !== "ol") continue;
       flush();
-      if (name === "li") listItems = Math.max(0, listItems + (closing ? -1 : selfClosing ? 0 : 1));
-      if (!closing && !selfClosing && name !== "ul" && name !== "ol" && name !== "br" && name !== "hr") {
-        current = { kind: listItems > 0 ? "li" : "p", parts: [] };
+      if (closing) bold = 0;
+      if (name === "ul" || name === "ol") {
+        if (closing) lists.pop();
+        else if (!selfClosing) lists.push({ ordered: name === "ol", n: 0, inItem: false });
+        continue;
+      }
+      if (name === "li") {
+        if (lists.length === 0) lists.push({ ordered: false, n: 0, inItem: false }); // an item outside any list
+        const list = lists[lists.length - 1]!;
+        if (closing || selfClosing) {
+          list.inItem = false;
+          continue;
+        }
+        list.inItem = true;
+        list.n += 1;
+        current = { kind: "li", parts: list.ordered ? [{ text: `${list.n}. `, bold: false }] : [], fresh: true };
+        continue;
+      }
+      if (!closing && !selfClosing && name !== "br" && name !== "hr") {
+        current = { kind: inItem() ? "li" : "p", parts: [] };
       }
       continue;
     }
-    if (skipping || token.startsWith("<")) continue;
-    current ??= { kind: listItems > 0 ? "li" : "p", parts: [] };
+    if (skipping) continue;
+    current ??= { kind: inItem() ? "li" : "p", parts: [] };
+    if (token.trim()) current.fresh = false;
     current.parts.push({ text: decodeEntities(token), bold: bold > 0 });
   }
   flush();
@@ -306,7 +384,9 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
   for (const congress of congresses) {
     const from = await summaryWindowStart(ctx.sql, congress);
     const to = ctx.now();
-    const query = { fromDateTime: apiDateTime(from), toDateTime: apiDateTime(to), limit: SUMMARY_PAGE_SIZE };
+    // Oldest update first: a read cut short at MAX_SUMMARY_PAGES stores the oldest, and the next run's
+    // window starts from the newest of those, so nothing is passed over.
+    const query = { fromDateTime: apiDateTime(from), toDateTime: apiDateTime(to), sort: "updateDate+asc", limit: SUMMARY_PAGE_SIZE };
     let collected: ParsedSummary[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       collected = [];
@@ -353,30 +433,50 @@ export function normalizeSubjects(names: readonly string[]): string[] {
   return [...new Set(names)].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Bills whose subjects are due, in the order they're read (see the file's comment). */
-export async function dueSubjectBills(sql: JobContext["sql"], now: Date, limit: number, minCongress: number): Promise<string[]> {
+/**
+ * Bills whose subjects are due, in the order they're read: never read, then changed on
+ * Congress.gov since their last read (bills.api_update_date), then up to MAX_RECHECKS_PER_RUN bills
+ * of `recheckFrom` and later Congresses last read over SUBJECT_RECHECK_MS ago. A bill whose read
+ * failed less than SUBJECT_RETRY_MS ago waits.
+ */
+export async function dueSubjectBills(sql: JobContext["sql"], now: Date, limit: number, minCongress: number, recheckFrom = minCongress): Promise<string[]> {
   if (limit <= 0) return [];
-  const before = new Date(now.getTime() - SUBJECT_RECHECK_MS);
-  const rows = await sql<{ id: string }[]>`
+  const retryAfter = new Date(now.getTime() - SUBJECT_RETRY_MS);
+  const recheckBefore = new Date(now.getTime() - SUBJECT_RECHECK_MS);
+  const first = await sql<{ id: string }[]>`
     select id from bills
     where congress >= ${minCongress}
-      and (subjects_checked_at is null or subjects_checked_at < fetched_at or subjects_checked_at < ${before})
-    order by (subjects_checked_at is null) desc,
-      (subjects_checked_at < fetched_at) desc nulls last,
-      subjects_checked_at asc nulls first,
-      id
+      and (subjects_failed_at is null or subjects_failed_at < ${retryAfter})
+      and (subjects_checked_at is null or subjects_checked_at < api_update_date)
+    order by (subjects_checked_at is null) desc, subjects_failed_at asc nulls first, id
     limit ${limit}`;
-  return rows.map((r) => r.id);
+  const ids = first.map((r) => r.id);
+  const room = Math.min(limit - ids.length, MAX_RECHECKS_PER_RUN);
+  if (room <= 0) return ids;
+  const again = await sql<{ id: string }[]>`
+    select id from bills
+    where congress >= ${recheckFrom}
+      and (subjects_failed_at is null or subjects_failed_at < ${retryAfter})
+      and subjects_checked_at < ${recheckBefore}
+      and (api_update_date is null or subjects_checked_at >= api_update_date)
+    order by subjects_checked_at, id
+    limit ${room}`;
+  return [...ids, ...again.map((r) => r.id)];
 }
 
 /** Writes a bill's subjects and when they were read; true when the subjects changed. */
 export async function storeSubjects(sql: JobContext["sql"], id: string, subjects: readonly string[], checkedAt: Date): Promise<boolean> {
   const rows = await sql<{ changed: boolean }[]>`
     with old as (select subjects from bills where id = ${id})
-    update bills set subjects = ${pgTextArray(subjects)}::text[], subjects_checked_at = ${checkedAt}
+    update bills set subjects = ${pgTextArray(subjects)}::text[], subjects_checked_at = ${checkedAt}, subjects_failed_at = null
     where id = ${id}
     returning (select old.subjects from old) is distinct from ${pgTextArray(subjects)}::text[] as changed`;
   return rows[0]?.changed ?? false;
+}
+
+/** Marks a failed read, so the bill waits SUBJECT_RETRY_MS (see dueSubjectBills). */
+export async function markSubjectsFailed(sql: JobContext["sql"], id: string, at: Date): Promise<void> {
+  await sql`update bills set subjects_failed_at = ${at} where id = ${id}`;
 }
 
 export interface SubjectStats {
@@ -385,6 +485,8 @@ export interface SubjectStats {
   changed: number;
   requests: number;
   failed: string[];
+  /** Why the step ended early: too many failures, or a clean stop (time, budget), which the caller rethrows. */
+  stopped?: "failures" | RunStoppedError;
 }
 
 /** Reads one bill's subjects, every page. */
@@ -403,29 +505,51 @@ export async function fetchSubjects(api: BillApi, id: string, counter: { request
 
 /**
  * Reads the subjects of up to `limit` due bills (see dueSubjectBills). A bill that fails is
- * logged and left due; the step stops after MAX_SUBJECT_FAILURES of them. A clean stop (time,
- * budget) is thrown.
+ * logged, stamped and goes on waiting; a 404 is stored as no subjects. After MAX_SUBJECT_FAILURES
+ * failures the step stops and they're added to the run's fetchFailures (the run ends partial). A
+ * clean stop (time, budget) ends the step too, returned in `stopped` with what was done so far.
  */
-export async function refreshSubjects(ctx: JobContext, api: BillApi, options: { limit: number; minCongress: number; deadline?: number }): Promise<SubjectStats> {
-  const ids = await dueSubjectBills(ctx.sql, ctx.now(), options.limit, options.minCongress);
+export async function refreshSubjects(
+  ctx: JobContext,
+  api: BillApi,
+  options: { limit: number; minCongress: number; recheckFrom?: number; deadline?: number },
+): Promise<SubjectStats> {
+  const ids = await dueSubjectBills(ctx.sql, ctx.now(), options.limit, options.minCongress, options.recheckFrom);
   const stats: SubjectStats = { due: ids.length, read: 0, changed: 0, requests: 0, failed: [] };
-  await eachLimit(ids, 4, async (id) => {
-    checkDeadline(ctx, options.deadline, "the subject step");
-    const checkedAt = ctx.now();
-    try {
-      const subjects = await fetchSubjects(api, id, stats);
-      stats.read += 1;
-      if (await storeSubjects(ctx.sql, id, subjects, checkedAt)) {
-        stats.changed += 1;
-        addBillTags(ctx, id);
-      }
-    } catch (error) {
-      if (error instanceof RunStoppedError) throw error;
-      stats.failed.push(id);
-      log("warn", "bill subjects failed; going on with the others", { bill: id, error: error instanceof Error ? error.message : String(error) });
-      if (stats.failed.length >= MAX_SUBJECT_FAILURES) throw new Error(`${stats.failed.length} bills' subjects failed in this run (latest ${id}); stopping`);
+  const store = async (id: string, subjects: string[], checkedAt: Date) => {
+    stats.read += 1;
+    if (await storeSubjects(ctx.sql, id, subjects, checkedAt)) {
+      stats.changed += 1;
+      addBillTags(ctx, id);
     }
-  });
+  };
+  try {
+    await eachLimit(ids, 4, async (id) => {
+      if (stats.stopped) return;
+      checkDeadline(ctx, options.deadline, "the subject step");
+      const checkedAt = ctx.now();
+      try {
+        await store(id, await fetchSubjects(api, id, stats), checkedAt);
+      } catch (error) {
+        if (error instanceof RunStoppedError) throw error;
+        if (error instanceof CongressGovHttpError && error.status === 404) {
+          await store(id, [], checkedAt);
+          return;
+        }
+        stats.failed.push(id);
+        await markSubjectsFailed(ctx.sql, id, checkedAt);
+        log("warn", "bill subjects failed; going on with the others", { bill: id, error: error instanceof Error ? error.message : String(error) });
+        if (stats.failed.length >= MAX_SUBJECT_FAILURES && !stats.stopped) {
+          stats.stopped = "failures";
+          log("error", "bill subjects: too many failures; stopping the subject step", { failed: stats.failed.length });
+        }
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof RunStoppedError)) throw error;
+    stats.stopped = error;
+  }
+  if (stats.stopped === "failures") ctx.fetchFailures.push(...stats.failed.map((id) => `subjects of ${id}`));
   return stats;
 }
 

@@ -312,7 +312,10 @@ function SummarySection({ summary }: { summary: BillSummary | null }) {
             <SummaryBlocks blocks={first} />
             {rest.length ? (
               <details className="more">
-                <summary>Read the whole summary</summary>
+                <summary>
+                  <span className="o">Read the whole summary</span>
+                  <span className="c">Show less</span>
+                </summary>
                 <SummaryBlocks blocks={rest} />
               </details>
             ) : null}
@@ -336,11 +339,19 @@ function SummaryBlocks({ blocks }: { blocks: SummaryBlock[] }) {
             {block.text}
           </p>
         ) : block.kind === "list" ? (
-          <ul key={i}>
-            {block.items.map((item, j) => (
-              <li key={j}>{item}</li>
-            ))}
-          </ul>
+          block.ordered ? (
+            <ol key={i}>
+              {block.items.map((item, j) => (
+                <li key={j}>{item}</li>
+              ))}
+            </ol>
+          ) : (
+            <ul key={i}>
+              {block.items.map((item, j) => (
+                <li key={j}>{item}</li>
+              ))}
+            </ul>
+          )
         ) : (
           <p key={i}>{block.text}</p>
         ),
@@ -362,13 +373,17 @@ function TopicsSection({ subjects, congress }: { subjects: string[]; congress: n
       {subjects.length ? (
         <>
           <p className="note">
-            Subject terms the Congressional Research Service assigned. Each opens the bills that share it. <Link href="/bills/topics">All topics</Link>
+            Subject terms the Congressional Research Service assigned. Each opens the bills that share it.{" "}
+            <Link href={congress === latest ? "/bills/topics" : `/bills/topics?congress=${congress}`}>All topics</Link>
           </p>
           <div className="tags topics">{subjects.slice(0, TOPICS_SHOWN).map(chip)}</div>
           {subjects.length > TOPICS_SHOWN ? (
             <details className="more">
               <summary>
-                {subjects.length - TOPICS_SHOWN} more {subjects.length - TOPICS_SHOWN === 1 ? "topic" : "topics"}
+                <span className="o">
+                  Show {subjects.length - TOPICS_SHOWN} more {subjects.length - TOPICS_SHOWN === 1 ? "topic" : "topics"}
+                </span>
+                <span className="c">Show fewer</span>
               </summary>
               <div className="tags topics">{subjects.slice(TOPICS_SHOWN).map(chip)}</div>
             </details>

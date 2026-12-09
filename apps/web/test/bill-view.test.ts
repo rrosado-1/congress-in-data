@@ -539,12 +539,14 @@ describe("CRS summaries and topics", () => {
     expect(summaryBlocks(text)).toEqual([
       { kind: "heading", text: "Laken Riley Act" },
       { kind: "para", text: "This bill requires detention." },
-      { kind: "list", items: ["theft,", "burglary, or"] },
+      { kind: "list", items: ["theft,", "burglary, or"], ordered: false },
       { kind: "para", text: "Also lets states sue." },
       { kind: "para", text: "#\u00a0not a heading" },
       { kind: "para", text: "•\u00a0not a list" },
     ]);
     expect(summaryBlocks(null)).toEqual([]);
+    expect(summaryBlocks("• 1. first\n\n• 2. second")).toEqual([{ kind: "list", items: ["first", "second"], ordered: true }]);
+    expect(summaryBlocks("• 1. first\n\n• then")).toEqual([{ kind: "list", items: ["1. first", "then"], ordered: false }]);
     expect(summaryBlocks("\n\n  \n\n")).toEqual([]);
   });
 

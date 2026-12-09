@@ -352,11 +352,8 @@ details.more[open]>summary .c{display:inline}
 .crs{max-width:68ch}
 .crs p{margin:10px 0 0;line-height:1.55}
 .crs .crsh{font-weight:700}
-.crs ul{margin:8px 0 0;padding-left:22px;line-height:1.55}
+.crs ul,.crs ol{margin:8px 0 0;padding-left:22px;line-height:1.55}
 .crs li+li{margin-top:4px}
-details.more{margin-top:10px}
-details.more>summary{cursor:pointer;color:var(--teal);font-weight:500;width:max-content;max-width:100%}
-details.more>summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .topics a{text-decoration:none;color:var(--ink)}
 .topics span{font-size:14px;padding:4px 11px;white-space:normal}
 .topics a:hover span{border-color:var(--teal);color:var(--teal)}

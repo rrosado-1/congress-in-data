@@ -717,7 +717,10 @@ export function subjectHref(subject: string, congress: number, latest: number): 
  * separated by a blank line, a block starting "# " is a wholly bold paragraph (a heading, usually
  * the bill's short title), and a run of blocks starting "• " is one list.
  */
-export type SummaryBlock = { kind: "heading"; text: string } | { kind: "para"; text: string } | { kind: "list"; items: string[] };
+export type SummaryBlock = { kind: "heading"; text: string } | { kind: "para"; text: string } | { kind: "list"; items: string[]; ordered: boolean };
+
+/** An ordered list's item as stored: "• 2. text". */
+const NUMBERED = /^\d{1,3}\.\s+/;
 
 export function summaryBlocks(text: string | null | undefined): SummaryBlock[] {
   const out: SummaryBlock[] = [];
@@ -729,8 +732,15 @@ export function summaryBlocks(text: string | null | undefined): SummaryBlock[] {
       const item = block.slice(2).trim();
       const last = out[out.length - 1];
       if (last?.kind === "list") last.items.push(item);
-      else out.push({ kind: "list", items: [item] });
+      else out.push({ kind: "list", items: [item], ordered: false });
     } else out.push({ kind: "para", text: block });
+  }
+  // A list whose items all carry their number is drawn numbered, without the stored numbers.
+  for (const b of out) {
+    if (b.kind === "list" && b.items.every((i) => NUMBERED.test(i))) {
+      b.ordered = true;
+      b.items = b.items.map((i) => i.replace(NUMBERED, ""));
+    }
   }
   return out;
 }

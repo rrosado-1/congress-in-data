@@ -15,9 +15,13 @@
 --                      array when Congress.gov lists none yet. A GIN index serves the bills list's
 --                      topic filter (subjects @> '{...}').
 --   bills.subjects_checked_at  when the subjects were last read; the 30-minute sync re-reads a
---                      bill's subjects when it was never read, when the bill changed since, or a
---                      week after the last read (CRS adds subjects without changing the bill's
---                      updateDate, so the bill listing alone can't tell).
+--                      bill's subjects when it was never read, when the bill changed on
+--                      Congress.gov since (api_update_date), or, for the current Congress, two
+--                      weeks after the last read, a few dozen a run (CRS adds subjects without
+--                      changing the bill's updateDate, so the bill listing alone can't tell).
+--   bills.subjects_failed_at  when a read of the subjects last failed (null once one succeeds); the
+--                      bill waits six hours before it's tried again, so a bill that keeps failing
+--                      can't hold up the rest.
 --   bill_subject_counts(congress)  each subject of a Congress's bills with its number of bills,
 --                      for the /bills/topics page.
 --
@@ -44,6 +48,7 @@ create index if not exists bill_summaries_congress_updated on bill_summaries (co
 
 alter table bills add column if not exists subjects text[];
 alter table bills add column if not exists subjects_checked_at timestamptz;
+alter table bills add column if not exists subjects_failed_at timestamptz;
 
 create index if not exists bills_subjects_gin on bills using gin (subjects);
 

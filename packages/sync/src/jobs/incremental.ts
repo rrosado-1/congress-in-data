@@ -78,20 +78,43 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
     errors.push(error);
   }
 
-  // Summaries and subjects, unless the bill step already stopped on the run's budget or time.
+  // Summaries and subjects, unless the bill step already stopped on the run's budget or time. Each
+  // has its own error handling, so one failing doesn't skip the other.
   if (!stopped) {
+    const deadline = ctx.now().getTime() + EXTRAS_STEP_MS;
+    const api = createBillApi(ctx, { deadline });
+    const congresses = billCongresses(ctx.now());
     try {
-      const deadline = ctx.now().getTime() + EXTRAS_STEP_MS;
-      const api = createBillApi(ctx, { deadline });
-      const summaries = await syncSummaries(ctx, api, billCongresses(ctx.now()), { deadline });
-      ctx.summary.bill_summaries = summaries;
-      const subjects = await refreshSubjects(ctx, api, { limit: subjectsLimit(ctx.budget.remaining), minCongress: FIRST_BILL_CONGRESS, deadline });
-      ctx.summary.bill_subjects = { ...subjects, failed: subjects.failed.length, failedIds: subjects.failed.slice(0, 20) };
-      log("info", "incremental: summaries and subjects", { summaries, subjects: ctx.summary.bill_subjects });
+      ctx.summary.bill_summaries = await syncSummaries(ctx, api, congresses, { deadline });
+      log("info", "incremental: summaries", { summaries: ctx.summary.bill_summaries });
     } catch (error) {
       if (error instanceof RunStoppedError) stopped = error;
       else {
-        log("error", "incremental: summaries or subjects failed", { error: error instanceof Error ? error.message : String(error) });
+        log("error", "incremental: summaries failed", { error: error instanceof Error ? error.message : String(error) });
+        ctx.summary.bill_summaries = { error: error instanceof Error ? error.message : String(error) };
+        errors.push(error);
+      }
+    }
+    if (!stopped) {
+      try {
+        const subjects = await refreshSubjects(ctx, api, {
+          limit: subjectsLimit(ctx.budget.remaining),
+          minCongress: FIRST_BILL_CONGRESS,
+          recheckFrom: congresses[congresses.length - 1]!,
+          deadline,
+        });
+        const { stopped: subjectStop, failed, ...counts } = subjects;
+        ctx.summary.bill_subjects = {
+          ...counts,
+          failed: failed.length,
+          failedIds: failed.slice(0, 20),
+          ...(subjectStop ? { stopped: subjectStop === "failures" ? "failures" : subjectStop.reason } : {}),
+        };
+        log("info", "incremental: subjects", { subjects: ctx.summary.bill_subjects });
+        if (subjectStop instanceof RunStoppedError) stopped = subjectStop;
+      } catch (error) {
+        log("error", "incremental: subjects failed", { error: error instanceof Error ? error.message : String(error) });
+        ctx.summary.bill_subjects = { error: error instanceof Error ? error.message : String(error) };
         errors.push(error);
       }
     }

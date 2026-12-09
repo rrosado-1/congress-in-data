@@ -237,7 +237,7 @@ export class FakeDb {
     if (q(/^select distinct c\.vote_id from bill_actions a/)) return [];
     // Summaries and subjects (Dec 9, 2026): none stored, none due.
     if (q(/^select max\(api_update_date\) as newest from bill_summaries where congress = \?$/)) return [{ newest: null }];
-    if (q(/^select id from bills where congress >= \? and \(subjects_checked_at is null/)) return [];
+    if (q(/^select id from bills where congress >= \? and \(subjects_failed_at is null/)) return [];
     throw new Error(`fake db: unexpected query: ${text}`);
   }
 }

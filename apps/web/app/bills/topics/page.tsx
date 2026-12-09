@@ -12,12 +12,13 @@ import { lastSynced } from "@/lib/votes";
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
-  const congress = currentCongress(new Date());
+  const query = await searchParams;
+  const congress = pickCongress(query.congress, new Date());
   return pageMetadata({
     title: "Bills by topic",
     description: `The topics the Congressional Research Service assigns to bills and resolutions of the ${ordinal(congress)} Congress, A to Z, with how many bills carry each.`,
     path: "/bills/topics",
-    query: await searchParams,
+    query,
   });
 }
 

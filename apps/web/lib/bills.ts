@@ -251,7 +251,8 @@ export async function topicCounts(congress: number): Promise<TopicCounts | null>
   // A Congress's subjects number about 1,000 today; Supabase's API caps a response at 1,000 rows,
   // so read in pages.
   const [unread, total] = await Promise.all([
-    db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress).is("subjects_checked_at", null),
+    // A bill whose read failed isn't counted as still to read: it's tried again later, alone.
+    db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress).is("subjects_checked_at", null).is("subjects_failed_at", null),
     db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress),
   ]);
   if (schemaNotReady(unread.error)) return { state: "not_ready" };
