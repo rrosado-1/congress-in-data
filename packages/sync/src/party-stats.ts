@@ -1,6 +1,7 @@
 /**
  * Party statistics (supabase/migrations/20261209000000_party_stats.sql): materialized views of each
- * roll call's party sides, members' unity scores, votes against the party and missed votes, which
+ * roll call's party sides, members' unity scores, votes against the party and missed votes, and
+ * (20261219050000_member_similarity.sql) who each member votes with most and least, which
  * the sync refreshes after any run that changed votes, then revalidates the site's `party-stats` tag.
  *
  * Like the activity feed (feed.ts), a failed refresh never fails the run: the views keep their last
@@ -14,7 +15,7 @@ import { log } from "./log.js";
 export const PARTY_STATS_TAG = "party-stats";
 
 /** The materialized views refresh_party_stats() refreshes, in its order. */
-export const PARTY_STATS_VIEWS = ["vote_party_sides", "member_unity", "party_defections", "member_missed_votes"] as const;
+export const PARTY_STATS_VIEWS = ["vote_party_sides", "member_unity", "party_defections", "member_missed_votes", "member_similarity"] as const;
 
 /**
  * Whether a run's cache tags say stored votes changed. Bills don't feed the statistics. Members

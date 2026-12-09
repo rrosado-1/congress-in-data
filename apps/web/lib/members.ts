@@ -9,6 +9,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { schemaNotReady } from "./bills";
 import { congressSpan, type MemberWithTerms, type MissedRow, type UnityRow } from "./member-stats";
+import type { SimilarityRow } from "./member-similarity";
 import { PARTY_STATS_TAG } from "./party-stats";
 import { getSupabase } from "./supabase";
 import type { VoteRow } from "./votes";
@@ -239,6 +240,40 @@ async function rollOrders(db: Db, ids: string[]): Promise<Map<string, number>> {
     for (const r of (data ?? []) as { vote_id: string; roll_order: number }[]) out.set(r.vote_id, r.roll_order);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Vote similarity.
+// ---------------------------------------------------------------------------
+
+const SIMILARITY_COLUMNS =
+  "congress, chamber, bioguide_id, nomination, list, rank, other_bioguide_id, other_party, other_caucus, shared_votes, agreed_votes, compared";
+
+export type MemberSimilarity = { state: "ok"; rows: SimilarityRow[]; others: Map<string, MemberWithTerms> } | { state: "not_ready" };
+
+/**
+ * A member's rows in member_similarity (every Congress and chamber, with and without nominations:
+ * 20 a Congress and chamber at most) and the members they name, with their terms for the labels.
+ */
+export async function getMemberSimilarity(bioguide: string): Promise<MemberSimilarity | null> {
+  const db = getSupabase([PARTY_STATS_TAG]);
+  const people = getSupabase(["members"]);
+  if (!db || !people) return null;
+  const { data, error } = await db
+    .from("member_similarity")
+    .select(SIMILARITY_COLUMNS)
+    .eq("bioguide_id", bioguide)
+    .order("congress", { ascending: false })
+    .order("chamber")
+    .order("nomination")
+    .order("list")
+    .order("rank")
+    .limit(READ_PAGE_SIZE);
+  if (statsNotReady(error)) return { state: "not_ready" };
+  if (error) throw new Error(`member ${bioguide} vote similarity: ${error.message}`);
+  const rows = (data ?? []) as SimilarityRow[];
+  const others = await membersById(people, [...new Set(rows.map((r) => r.other_bioguide_id))]);
+  return { state: "ok", rows, others: new Map(others.map((m) => [m.bioguide_id, m])) };
 }
 
 async function votesById(ids: string[]): Promise<Map<string, NonNullable<DefectionVote["vote"]>>> {

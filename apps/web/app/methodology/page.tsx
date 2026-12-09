@@ -208,6 +208,54 @@ export default async function MethodologyPage() {
             </dl>
           </section>
 
+          <section className="sec" id="vote-similarity">
+            <h2>Who members vote with</h2>
+            <p className="note">
+              Each member&apos;s page lists the five members they most often voted the same way as, and the five they least often did.
+              It counts the same published roll calls as the party statistics above, and nothing else: no Speaker elections, and no
+              votes held back by the checks.
+            </p>
+            <dl className="defs">
+              <dt id="similarity-pairs">Who is compared</dt>
+              <dd>
+                Members of the same chamber in the same Congress. A senator is never compared with a representative, and a member who
+                served in both chambers during a Congress gets a separate pair of lists for each.
+              </dd>
+              <dt id="similarity-shared">Shared votes</dt>
+              <dd>
+                The roll calls on which both members voted yea or nay. If either of them answered present or didn&apos;t vote, the
+                roll call isn&apos;t counted for that pair at all, as agreement or as disagreement. So missing a vote never makes two
+                members look more or less alike.
+              </dd>
+              <dt id="similarity-agreement">Agreement</dt>
+              <dd>
+                The shared votes on which both voted the same way (both yea or both nay), divided by all their shared votes. Party
+                doesn&apos;t enter into it: two members are compared only on how each of them voted.
+              </dd>
+              <dt id="similarity-minimum">At least 50 shared votes</dt>
+              <dd>
+                A pair is compared only once they have at least 50 shared votes, so a member who served a few weeks, or the first
+                weeks of a new Congress, can&apos;t show a 100% match from a handful of votes. A member with no one to compare with
+                yet gets a note instead of the lists.
+              </dd>
+              <dt id="similarity-order">Order and ties</dt>
+              <dd>
+                The most alike are the five with the highest agreement, and the least alike the five with the lowest among the
+                rest, so nobody appears in both. When two members have the same agreement, the one with more shared votes comes
+                first, then the lower Bioguide ID. A member compared with nine or fewer others has a shorter second list.
+              </dd>
+              <dt id="similarity-parties">Independents and nominations</dt>
+              <dd>
+                Each member is labeled with their party on their latest roll call that Congress. An independent who caucuses with a
+                party is marked I* (as elsewhere on the site), and counted with that party wherever the site groups members. Senate
+                nomination votes are left out unless the{" "}
+                <a href="#nomination-switch">nomination switch</a> on the member&apos;s page counts them, as for party statistics.
+              </dd>
+              <dt>Updates</dt>
+              <dd>The lists are worked out again with the party statistics, after each sync that stores new or changed votes.</dd>
+            </dl>
+          </section>
+
           <section className="sec" id="pass-line">
             <h2>What a vote needed to pass</h2>
             <p className="note">
@@ -420,6 +468,7 @@ export default async function MethodologyPage() {
 const SECTIONS = [
   { id: "basics", label: "Votes, parties and bills" },
   { id: "party-statistics", label: "Party statistics" },
+  { id: "vote-similarity", label: "Who members vote with" },
   { id: "pass-line", label: "What a vote needed to pass" },
   { id: "vote-tags", label: "Vote tags" },
   { id: "committees", label: "Committees" },
