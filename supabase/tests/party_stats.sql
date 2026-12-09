@@ -1,7 +1,7 @@
 -- Asserts the party statistics after migrations (run by CI's migrations job): visitors can read the
 -- views and nothing else, the refresh fills views that were never filled and is concurrent after
 -- that, a small House and Senate give the figures the definitions say, and a synthetic Congress the
--- size of the 119th stays under 4 MB. Case-by-case checks are in packages/sync/test/party-stats-sql.test.ts.
+-- size of the 119th stays under 4 MB (2 MB more for member_similarity). Case-by-case checks are in packages/sync/test/party-stats-sql.test.ts.
 -- Each check raises an exception on failure; everything rolls back at the end.
 \set ON_ERROR_STOP on
 begin;
@@ -14,7 +14,7 @@ declare
   p text;
 begin
   foreach r in array array['anon', 'authenticated'] loop
-    foreach v in array array['vote_party_sides', 'member_unity', 'party_defections', 'member_missed_votes', 'party_vote_summary', 'party_unity_totals'] loop
+    foreach v in array array['vote_party_sides', 'member_unity', 'party_defections', 'member_missed_votes', 'member_similarity', 'party_vote_summary', 'party_unity_totals'] loop
       if not has_table_privilege(r, v, 'select') then raise exception '% cannot read %', r, v; end if;
       foreach p in array array['insert', 'update', 'delete', 'truncate', 'references', 'trigger'] loop
         if has_table_privilege(r, v, p) then raise exception '% has % on %', r, p, v; end if;
@@ -26,6 +26,7 @@ begin
       end if;
     end loop;
     if has_function_privilege(r, 'refresh_party_stats()', 'execute') then raise exception '% can execute refresh_party_stats()', r; end if;
+    if has_function_privilege(r, 'vote_bits(int[], int)', 'execute') then raise exception '% can execute vote_bits()', r; end if;
   end loop;
   if (select not prosecdef from pg_proc where oid = 'refresh_party_stats()'::regprocedure) then
     raise exception 'refresh_party_stats should be security definer';
@@ -33,7 +34,7 @@ begin
   if not exists (select 1 from pg_proc where oid = 'refresh_party_stats()'::regprocedure and 'search_path=public, pg_temp' = any(proconfig)) then
     raise exception 'refresh_party_stats should fix its search_path';
   end if;
-  foreach v in array array['vote_party_sides', 'member_unity', 'party_defections', 'member_missed_votes'] loop
+  foreach v in array array['vote_party_sides', 'member_unity', 'party_defections', 'member_missed_votes', 'member_similarity'] loop
     if not exists (select 1 from pg_indexes where tablename = v and indexdef like 'CREATE UNIQUE INDEX%') then
       raise exception '% needs a unique index for concurrent refreshes', v;
     end if;
@@ -132,6 +133,7 @@ from (values
 ) x (vote_id, who, party, caucus, pos);
 
 -- The first refresh of views that were never filled can't be concurrent; the function does plain ones.
+refresh materialized view member_similarity with no data;
 refresh materialized view party_defections with no data;
 refresh materialized view member_missed_votes with no data;
 refresh materialized view member_unity with no data;
@@ -141,11 +143,11 @@ declare
   got text;
 begin
   select string_agg(view_name || ':' || refreshed_concurrently, ', ') into got from refresh_party_stats();
-  if got is distinct from 'vote_party_sides:false, member_unity:false, party_defections:false, member_missed_votes:false' then
+  if got is distinct from 'vote_party_sides:false, member_unity:false, party_defections:false, member_missed_votes:false, member_similarity:false' then
     raise exception 'first refresh: %', got;
   end if;
   select string_agg(view_name || ':' || refreshed_concurrently, ', ') into got from refresh_party_stats();
-  if got is distinct from 'vote_party_sides:true, member_unity:true, party_defections:true, member_missed_votes:true' then
+  if got is distinct from 'vote_party_sides:true, member_unity:true, party_defections:true, member_missed_votes:true, member_similarity:true' then
     raise exception 'second refresh: %', got;
   end if;
 end $$;
@@ -249,13 +251,20 @@ do $$
 declare
   r record;
   total bigint := 0;
+  similarity bigint := 0;
 begin
   for r in select * from refresh_party_stats() loop
-    total := total + pg_total_relation_size(r.view_name::regclass);
     raise notice '%: % rows (all test rows), % kB with indexes', r.view_name, r.view_rows, pg_total_relation_size(r.view_name::regclass) / 1024;
+    if r.view_name = 'member_similarity' then
+      similarity := pg_total_relation_size(r.view_name::regclass);
+    else
+      total := total + pg_total_relation_size(r.view_name::regclass);
+    end if;
   end loop;
-  raise notice 'synthetic Congress: % kB for the four views', total / 1024;
+  raise notice 'synthetic Congress: % kB for the four party statistics views, % kB for member_similarity', total / 1024, similarity / 1024;
   if total > 4 * 1024 * 1024 then raise exception 'party statistics are % bytes for one synthetic Congress', total; end if;
+  -- 20 rows a member at most (20261219050000_member_similarity.sql): about 1.5 MB for the 119th.
+  if similarity > 2 * 1024 * 1024 then raise exception 'member_similarity is % bytes for one synthetic Congress', similarity; end if;
 end $$;
 
 rollback;

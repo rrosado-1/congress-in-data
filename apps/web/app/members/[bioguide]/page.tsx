@@ -24,7 +24,8 @@ import {
   statsBelongTo,
   type StatBlock,
 } from "@/lib/member-stats";
-import { getMemberBills, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
+import { getMemberBills, getMemberSimilarity, getMemberStats, SPONSORED_SHOWN, type DefectionVote, type MemberBills, type MemberStats } from "@/lib/members";
+import { agreementText, MIN_SHARED_VOTES, similarityBlocks, type SimilarEntry, type SimilarityBlock } from "@/lib/member-similarity";
 import { ResultMark } from "@/components/ResultMark";
 import { groupName, POSITION_LABEL, voteOutcome } from "@/lib/vote-math";
 import { billTitles, type BillTitles, getMember, lastSynced, MEMBER_VOTES_SHOWN } from "@/lib/votes";
@@ -69,10 +70,11 @@ export default async function MemberPage({ params, searchParams }: { params: Par
   if (data === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
   if (data === null) notFound();
   const { member, votes } = data;
-  const [stats, bills, committees] = await Promise.all([
+  const [stats, bills, committees, similarity] = await Promise.all([
     getMemberStats(bioguide, votes.map((v) => v.vote.id), includeNominations),
     getMemberBills(bioguide),
     getMemberCommittees(bioguide, congress),
+    getMemberSimilarity(bioguide),
   ]);
   const voteBills = await billTitles([...votes.map((v) => v.vote.bill_id), ...(stats?.state === "ok" ? stats.latest.map((d) => d.vote?.bill_id) : [])]);
   const headline = memberHeadline(member, now.toISOString().slice(0, 10));
@@ -83,11 +85,17 @@ export default async function MemberPage({ params, searchParams }: { params: Par
 
   const site = siteUrl();
   const statsShown = !!stats && (stats.state === "not_ready" || memberStatBlocks(stats.unity, stats.missed, includeNominations, member).length > 0);
+  const simBlocks =
+    similarity?.state === "ok"
+      ? similarityBlocks({ rows: similarity.rows, missed: stats?.state === "ok" ? stats.missed : [], includeNominations, member, others: similarity.others })
+      : [];
+  const similarityShown = similarity?.state === "not_ready" || simBlocks.length > 0;
   const allVotes = query.votes === "all";
   // Same rule as ShowMoreList: a list only a couple longer than the first ten is shown whole.
   const votesShown = allVotes || votes.length <= SHOWN_FIRST + 2 ? votes : votes.slice(0, SHOWN_FIRST);
   const jump = [
     ...(statsShown ? [{ href: "#unity", label: "Party unity" }] : []),
+    ...(similarityShown ? [{ href: "#similarity", label: "Who they vote with" }] : []),
     ...(committees ? [{ href: "#committees", label: "Committees" }] : []),
     ...(bills ? [{ href: "#bills", label: "Bills" }] : []),
     { href: "#recent-votes", label: "Recent votes" },
@@ -124,6 +132,16 @@ export default async function MemberPage({ params, searchParams }: { params: Par
       <JumpLinks links={jump} />
 
       <Statistics stats={stats} bioguide={bioguide} includeNominations={includeNominations} member={member} congress={shownCongress} voteBills={voteBills} />
+
+      {similarityShown ? (
+        <SimilaritySection
+          notReady={similarity?.state === "not_ready"}
+          blocks={simBlocks}
+          includeNominations={includeNominations}
+          hasNominations={hasNominations}
+          lastName={member.last_name}
+        />
+      ) : null}
 
       <CommitteesSection
         data={committees}
@@ -398,6 +416,94 @@ function LatestAgainst({ latest, nominationsLeftOut, voteBills }: { latest: Defe
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function SimilaritySection({
+  notReady,
+  blocks,
+  includeNominations,
+  hasNominations,
+  lastName,
+}: {
+  notReady: boolean;
+  blocks: SimilarityBlock[];
+  includeNominations: boolean;
+  /** Whether the member has nomination votes, so the switch in the party unity section applies here too. */
+  hasNominations: boolean;
+  lastName: string;
+}) {
+  if (notReady) {
+    return (
+      <section className="sec" id="similarity">
+        <h2>Who they vote with</h2>
+        <p className="note" role="status">
+          These lists appear once the site&apos;s database update is applied and the next sync has run.
+        </p>
+      </section>
+    );
+  }
+  const titled = blocks.length > 1;
+  const starred = blocks.some((b) => [...b.most, ...b.least].some((e) => e.independent));
+  return (
+    <section className="sec" id="similarity">
+      <h2>Who they vote with</h2>
+      <p className="note">
+        How often {lastName} and each member of the same chamber voted the same way, counting only roll calls where both voted yea or nay, among
+        members who shared at least {MIN_SHARED_VOTES} such votes with them
+        {hasNominations ? (includeNominations ? ". Senate nomination votes are counted" : ". Senate nomination votes are left out unless counted with the switch above") : ""}.{" "}
+        <Link href="/methodology#vote-similarity">How it&apos;s worked out</Link>
+      </p>
+      {blocks.map((b) => (
+        <SimilarityBlockView key={`${b.congress}-${b.chamber}`} b={b} titled={titled} includeNominations={includeNominations} />
+      ))}
+      {starred ? <p className="note">* Independent, counted with the party they caucus with.</p> : null}
+    </section>
+  );
+}
+
+function SimilarityBlockView({ b, titled, includeNominations }: { b: SimilarityBlock; titled: boolean; includeNominations: boolean }) {
+  const where = `${ordinal(b.congress)} Congress, ${chamberName(b.chamber)}`;
+  const peers = b.chamber === "senate" ? "senators" : "representatives";
+  const ListHeading = titled ? "h4" : "h3";
+  const list = (entries: SimilarEntry[]) => (
+    <ol className="clist sim">
+      {entries.map((e) => (
+        <li key={e.bioguide_id}>
+          <span>
+            <Link href={memberHref(e.bioguide_id, includeNominations)}>{e.name}</Link> <span className="pp">{e.label}</span>
+            <span className="note" style={{ display: "block" }}>
+              {agreementText(e)}
+            </span>
+          </span>
+          <b>{percent(e.rate)}</b>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <div style={{ marginTop: 18 }}>
+      {titled ? <h3>{where}</h3> : <p className="note">{where}</p>}
+      {b.compared === 0 ? (
+        <p className="note">
+          No other member shares {MIN_SHARED_VOTES} yea-or-nay votes with them yet, so there&apos;s no one to compare them with.
+        </p>
+      ) : (
+        <>
+          <div className="two" style={{ marginTop: 8 }}>
+            <div>
+              <ListHeading className="simh">Most often vote the same way</ListHeading>
+              {list(b.most)}
+            </div>
+            <div>
+              <ListHeading className="simh">Least often vote the same way</ListHeading>
+              {b.least.length > 0 ? list(b.least) : <p className="note">Everyone they can be compared with is in the first list.</p>}
+            </div>
+          </div>
+          <p className="note">Compared with {count(b.compared, `other ${peers.slice(0, -1)}`, `other ${peers}`)}.</p>
+        </>
+      )}
     </div>
   );
 }

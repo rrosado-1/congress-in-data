@@ -171,6 +171,66 @@ describe("random roll calls", () => {
     expect(rows.some((r) => r.caucus === "I")).toBe(false);
   });
 
+  it("ranks each member's most and least alike voters as a pair-by-pair count does", async () => {
+    type Row = { bioguide_id: string; nomination: boolean; list: string; rank: number; other_bioguide_id: string; shared_votes: number; agreed_votes: number; compared: number; other_caucus: string; other_independent: boolean };
+    const { rows } = await db.query<Row>(
+      `select bioguide_id, nomination, list, rank, other_bioguide_id, shared_votes, agreed_votes, compared, other_caucus, other_independent
+       from member_similarity where congress = 997 order by bioguide_id, nomination, list, rank`,
+    );
+    const nominationOf = new Map(votes.map((v) => [v.id, v.nomination]));
+    const byMember = new Map<string, Map<string, Position>>();
+    for (const p of positions) {
+      const m = byMember.get(p.member.id) ?? new Map<string, Position>();
+      m.set(p.vote, p.position);
+      byMember.set(p.member.id, m);
+    }
+    const expected: Row[] = [];
+    for (const nomination of [false, true]) {
+      for (const a of members) {
+        const pairs = members
+          .filter((b) => b.id !== a.id)
+          .map((b) => {
+            let shared = 0;
+            let agreed = 0;
+            for (const [vote, pa] of byMember.get(a.id)!) {
+              if (!nomination && nominationOf.get(vote)) continue;
+              const pb = byMember.get(b.id)!.get(vote);
+              if ((pa !== "yea" && pa !== "nay") || (pb !== "yea" && pb !== "nay")) continue;
+              shared += 1;
+              if (pa === pb) agreed += 1;
+            }
+            return { b, shared, agreed };
+          })
+          .filter((x) => x.shared >= 50);
+        // agreed/shared compared exactly, by cross-multiplying.
+        const byRate = (x: (typeof pairs)[number], y: (typeof pairs)[number]) => y.agreed * x.shared - x.agreed * y.shared;
+        const tie = (x: (typeof pairs)[number], y: (typeof pairs)[number]) => y.shared - x.shared || (x.b.id < y.b.id ? -1 : 1);
+        const most = [...pairs].sort((x, y) => byRate(x, y) || tie(x, y)).slice(0, 5);
+        const least = [...pairs]
+          .sort((x, y) => -byRate(x, y) || tie(x, y))
+          .filter((x) => !most.includes(x))
+          .slice(0, 5);
+        const row = (list: string) => (x: (typeof pairs)[number], i: number): Row => ({
+          bioguide_id: a.id,
+          nomination,
+          list,
+          rank: i + 1,
+          other_bioguide_id: x.b.id,
+          shared_votes: x.shared,
+          agreed_votes: x.agreed,
+          compared: pairs.length,
+          other_caucus: x.b.caucus,
+          other_independent: x.b.party !== x.b.caucus,
+        });
+        expected.push(...least.map(row("least")), ...most.map(row("most")));
+      }
+    }
+    const key = (r: Row) => `${r.bioguide_id}|${r.nomination}|${r.list}|${r.rank}`;
+    expect(rows.map((r) => ({ ...r, rank: Number(r.rank) })).sort((x, y) => key(x).localeCompare(key(y)))).toEqual(expected.sort((x, y) => key(x).localeCompare(key(y))));
+    // 62 members, each compared with the other 61, so both lists are full.
+    expect(rows).toHaveLength(62 * 2 * 10);
+  });
+
   it("counts every member's missed votes over the roll calls that list them", async () => {
     const { rows } = await db.query<{ bioguide_id: string; roll_calls: number; not_voting: number; nomination_not_voting: number; coverage: string }>(
       "select bioguide_id, roll_calls, not_voting, nomination_not_voting, coverage from member_missed_votes where congress = 997",
@@ -232,6 +292,47 @@ describe("what the statistics leave out", () => {
     expect(rows).toEqual([
       { congress: 995, roll_calls: 1, not_voting: 1 },
       { congress: 996, roll_calls: 1, not_voting: 0 },
+    ]);
+  });
+});
+
+describe("vote similarity's minimum", () => {
+  it("compares a pair only from 50 shared yea-or-nay votes, and never across chambers", async () => {
+    // W000001 votes on all 60 roll calls; W000002 on the first 50 (yea or nay), W000003 on 49 of
+    // them plus present on the rest; W000004 sits in the Senate and votes the same way on its own.
+    for (const id of ["W000001", "W000002", "W000003", "W000004"]) {
+      await db.query("insert into members (bioguide_id, first_name, last_name, full_name) values ($1, 'W', 'W', 'W')", [id]);
+    }
+    for (let i = 1; i <= 60; i++) {
+      for (const chamber of ["house", "senate"]) {
+        const id = `${chamber[0]}-994-1-${i}`;
+        await db.query(
+          `insert into votes (id, chamber, congress, session, roll_number, voted_at, official_totals, source_url)
+           values ($1, $2::text::chamber, 994, 1, $3::int, timestamptz '2025-02-01 15:00+00' + $3::int * interval '1 hour', '{}', 'https://example.test')`,
+          [id, chamber, i],
+        );
+      }
+      const pos = i % 2 ? "yea" : "nay";
+      const rows: [string, string, string][] = [
+        [`h-994-1-${i}`, "W000001", pos],
+        [`h-994-1-${i}`, "W000002", i <= 50 ? pos : "not_voting"],
+        [`h-994-1-${i}`, "W000003", i <= 49 ? pos : "present"],
+        [`s-994-1-${i}`, "W000004", pos],
+      ];
+      for (const [vote, member, position] of rows) {
+        await db.query(
+          "insert into member_votes (vote_id, bioguide_id, position, raw_position, party_at_vote, caucus_at_vote, state_at_vote) values ($1, $2, $3::text::vote_position, $3, 'D', 'D', 'XX')",
+          [vote, member, position],
+        );
+      }
+    }
+    await refresh();
+    const { rows } = await db.query<{ bioguide_id: string; other_bioguide_id: string; shared_votes: number; compared: number }>(
+      "select bioguide_id, other_bioguide_id, shared_votes, compared from member_similarity where congress = 994 and not nomination order by 1, 2",
+    );
+    expect(rows).toEqual([
+      { bioguide_id: "W000001", other_bioguide_id: "W000002", shared_votes: 50, compared: 1 },
+      { bioguide_id: "W000002", other_bioguide_id: "W000001", shared_votes: 50, compared: 1 },
     ]);
   });
 });

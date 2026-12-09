@@ -216,6 +216,9 @@ h1.long{font-size:clamp(24px,3.2vw,34px);max-width:46ch}
 .clist{list-style:none;margin:10px 0 0;padding:0}
 .clist li{padding:9px 0;border-bottom:1px solid var(--rule);font-size:15px}
 .clist .pp{color:var(--mut);white-space:nowrap}
+.sim li{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.sim b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.simh{font-size:15px;margin:10px 0 0}
 /* Vote tags: close votes are highlighted on the votes list. */
 .tags .closet{border-color:var(--teal);color:var(--teal);font-weight:600}
 tr.close td{background:color-mix(in srgb,var(--teal) 8%,var(--bg))}
