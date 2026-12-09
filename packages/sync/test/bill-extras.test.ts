@@ -62,6 +62,11 @@ describe("summaryText", () => {
       "• 1. first\n\n• 2. second\n\n• inner\n\nafter",
     );
     expect(summaryText("<li>stray item</li><p>then text</p>")).toBe("• stray item\n\nthen text");
+    expect(summaryText("<p><b>Title<p>Body</p>")).toBe("# Title\n\nBody");
+    expect(summaryText("<strong><p>Title</p></strong><p>Body</p>")).toBe("# Title\n\nBody");
+    expect(summaryText("<p>Intro</p><b><p>T</p></b>")).toBe("Intro\n\n# T");
+    expect(summaryText("<p><b>Title<br>Sub</b></p>")).toBe("# Title\n\n# Sub");
+    expect(summaryText("<ol><li></li><li>real</li></ol>")).toBe("• 2. real");
     expect(summaryText("x&ensp;y &Eacute;t&eacute; &unknown; &#0;")).toBe("x y Été &unknown;"); // white space runs become one plain space
   });
 
@@ -328,6 +333,22 @@ describe("summaries against Postgres", () => {
     expect([...ctx2.changedTags].sort()).toEqual(["bill:119-hr-2", "bills"]);
     const after = await db.query<{ bill_id: string; text: string }>(`select bill_id, text from bill_summaries where bill_id in ('119-hr-1', '119-hr-2') order by bill_id`);
     expect(after.rows.map((r) => r.text)).toEqual(["Reported version.", "Revised."]);
+  });
+
+  it("stores a read cut short only if it came oldest first", async () => {
+    const db = await seeded();
+    let n = 0;
+    // Every page full and a count far past the page cap; updates newest first, against the sort asked for.
+    const api = fakeApi(() => ({
+      summaries: Array.from({ length: 250 }, () => {
+        n += 1;
+        return item({ bill: { congress: 119, number: String(n), type: "HR" }, updateDate: new Date(Date.UTC(2026, 11, 1) - n * 60_000).toISOString() });
+      }),
+      pagination: { count: 100_000 },
+    }));
+    const stats = await syncSummaries(context(db), api, [119]);
+    expect(stats).toMatchObject({ requests: 60, written: 0, unordered: 1 });
+    expect((await db.query(`select count(*)::int as n from bill_summaries`)).rows[0]).toEqual({ n: 0 });
   });
 
   it("reads a listing again from its start when its count changes while it's read", async () => {

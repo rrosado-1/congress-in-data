@@ -20,8 +20,8 @@
  * after the votes, so a busy day of new bills never holds up a roll call.
  *
  * Bill summaries and topic tags (Dec 9, 2026): after the bills, the summaries Congress.gov listed
- * since the last ones stored, then the subjects of up to 400 bills that are due (never read,
- * changed since, or read over a week ago), within what's left of the run's requests and
+ * since the last ones stored, then the subjects of up to 300 bills that are due (never read,
+ * changed since, or, for the current Congress, read over two weeks ago), within what's left of the run's requests and
  * EXTRAS_STEP_MS (see bills/extras.ts).
  */
 import { RunStoppedError } from "../budget.js";
@@ -89,6 +89,7 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
       log("info", "incremental: summaries", { summaries: ctx.summary.bill_summaries });
     } catch (error) {
       if (error instanceof RunStoppedError) stopped = error;
+      else if (notMigrated(error)) ctx.summary.bill_summaries = { skipped: "migration not applied yet" };
       else {
         log("error", "incremental: summaries failed", { error: error instanceof Error ? error.message : String(error) });
         ctx.summary.bill_summaries = { error: error instanceof Error ? error.message : String(error) };
@@ -113,9 +114,12 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
         log("info", "incremental: subjects", { subjects: ctx.summary.bill_subjects });
         if (subjectStop instanceof RunStoppedError) stopped = subjectStop;
       } catch (error) {
-        log("error", "incremental: subjects failed", { error: error instanceof Error ? error.message : String(error) });
-        ctx.summary.bill_subjects = { error: error instanceof Error ? error.message : String(error) };
-        errors.push(error);
+        if (notMigrated(error)) ctx.summary.bill_subjects = { skipped: "migration not applied yet" };
+        else {
+          log("error", "incremental: subjects failed", { error: error instanceof Error ? error.message : String(error) });
+          ctx.summary.bill_subjects = { error: error instanceof Error ? error.message : String(error) };
+          errors.push(error);
+        }
       }
     }
   }
@@ -123,4 +127,13 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
   if (errors.length > 0) throw errors[0];
   if (stopped) throw stopped;
   return {};
+}
+
+/**
+ * A missing table or column (42P01, 42703): a run that starts after a deploy but before the
+ * summaries migration is applied skips the step rather than failing.
+ */
+function notMigrated(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === "42P01" || code === "42703";
 }

@@ -62,7 +62,7 @@ export default function DataPage() {
             <a href="https://api.congress.gov/">Congress.gov API</a>. Congress.gov is the Library of Congress&apos;s legislative
             information site.
             <p className="note">
-              Changed bills, new summaries and topics are read by the incremental sync (each bill&apos;s topics about weekly); the cross-check, committee names and the list of laws by the nightly
+              Changed bills, new summaries and topics are read by the incremental sync (topics are read again when a bill changes, and every two weeks during its Congress); the cross-check, committee names and the list of laws by the nightly
               one. The API needs a key and allows 5,000 requests an hour. No licence is stated for its data; the API links to the
               Library of Congress&apos;s general{" "}
               <a href="https://www.loc.gov/legal/">legal notices</a>.

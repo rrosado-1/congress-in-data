@@ -200,8 +200,11 @@ export function summaryText(html: string): string {
       }
       if (!BLOCK_TAGS.has(name)) continue;
       if (current?.fresh && !closing && name !== "li" && name !== "ul" && name !== "ol") continue;
+      // A block's end, closed or ended by the next one opening, ends bold left open in it; a
+      // <br> or <hr> doesn't (<b>Title<br>Sub</b> stays bold).
+      const open = current !== null;
       flush();
-      if (closing) bold = 0;
+      if (closing || (open && name !== "br" && name !== "hr")) bold = 0;
       if (name === "ul" || name === "ol") {
         if (closing) lists.pop();
         else if (!selfClosing) lists.push({ ordered: name === "ol", n: 0, inItem: false });
@@ -240,6 +243,7 @@ export function summaryText(html: string): string {
       .replace(/\s+/g, " ")
       .trim();
     if (!text) continue;
+    if (block.kind === "li" && /^\d+\.$/.test(text)) continue; // a numbered item with nothing in it
     if (block.kind === "li") {
       out.push(LIST_MARK + text);
       continue;
@@ -361,6 +365,8 @@ export interface SummaryStats {
   written: number;
   /** Listings read again from the start because their count changed while being read. */
   reread: number;
+  /** Listings cut short at MAX_SUMMARY_PAGES that weren't oldest first, so nothing was stored. */
+  unordered?: number;
 }
 
 /** Where a Congress's summaries window starts: SUMMARY_OVERLAP_MS before the newest stored update, or the Congress's first year. */
@@ -388,8 +394,10 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
     // window starts from the newest of those, so nothing is passed over.
     const query = { fromDateTime: apiDateTime(from), toDateTime: apiDateTime(to), sort: "updateDate+asc", limit: SUMMARY_PAGE_SIZE };
     let collected: ParsedSummary[] = [];
+    let complete = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       collected = [];
+      complete = false;
       let firstCount: number | null = null;
       let moved = false;
       for (let page = 0, offset = 0; page < MAX_SUMMARY_PAGES; page++, offset += SUMMARY_PAGE_SIZE) {
@@ -400,12 +408,22 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
         collected.push(...parsed.summaries);
         firstCount ??= parsed.count;
         if (parsed.count !== firstCount) moved = true;
-        if (parsed.summaries.length + parsed.skipped === 0 || offset + SUMMARY_PAGE_SIZE >= parsed.count) break;
+        if (parsed.summaries.length + parsed.skipped === 0 || offset + SUMMARY_PAGE_SIZE >= parsed.count) {
+          complete = true;
+          break;
+        }
       }
       if (!moved) break;
       stats.reread += 1;
     }
     stats.listed += collected.length;
+    // A read cut short is stored only if it really came oldest first; otherwise the window would
+    // move past summaries never read, so nothing is stored and the next run reads it again.
+    if (!complete && !collected.every((s, i) => i === 0 || collected[i - 1]!.apiUpdateDate <= s.apiUpdateDate)) {
+      log("warn", "summaries listing cut short and not in update order; storing none of it", { congress, listed: collected.length });
+      stats.unordered = (stats.unordered ?? 0) + 1;
+      continue;
+    }
     const written = await storeSummaries(ctx.sql, collected, ctx.now());
     stats.written += written.length;
     addBillTags(ctx, ...written);
