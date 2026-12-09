@@ -9,8 +9,8 @@ const BASE = "https://api.congress.gov/v3";
 const apiKey = process.env.CONGRESS_GOV_API_KEY?.trim();
 if (!apiKey) throw new Error("CONGRESS_GOV_API_KEY isn't set");
 const TYPES = ["hr", "s", "hjres", "sjres", "hconres", "sconres", "hres", "sres"];
-const MAX_REQUESTS = 400;
-const SUBJECT_SAMPLE = 160;
+const MAX_REQUESTS = 300;
+const SUBJECT_SAMPLE = 40;
 let requests = 0;
 type Json = Record<string, any>;
 
@@ -46,11 +46,16 @@ async function main(): Promise<void> {
   const perType: Json = {};
   let firstItemKeys = "";
   let firstBillKeys = "";
+  const WINDOW = { fromDateTime: "2025-01-01T00:00:00Z", toDateTime: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
+  const noWindow: Json = {};
+  for (const type of ["hr", "s"]) noWindow[type] = (await get(`/summaries/119/${type}`, { limit: 1 })).pagination?.count;
+  out.noWindowCounts = noWindow;
+  out.allTypesWindowCount = (await get(`/summaries/119`, { limit: 1, ...WINDOW })).pagination?.count;
   for (const type of TYPES) {
     let count = 0;
     let pages = 0;
     for (let offset = 0; ; offset += 250) {
-      const page = await get(`/summaries/119/${type}`, { limit: 250, offset });
+      const page = await get(`/summaries/119/${type}`, { limit: 250, offset, ...WINDOW });
       pages += 1;
       count = page.pagination?.count ?? 0;
       const items: Json[] = page.summaries ?? [];
@@ -97,7 +102,7 @@ async function main(): Promise<void> {
     actionDescs: Object.fromEntries([...summaries.reduce((m, s) => m.set(s.actionDesc, (m.get(s.actionDesc) ?? 0) + 1), new Map<string, number>())].slice(0, 20)),
     htmlTags: Object.fromEntries(tags),
     entities: Object.fromEntries([...entities].sort((a, b) => b[1] - a[1]).slice(0, 25)),
-    examples: [...latest.values()].filter((_, i) => i % 997 === 3).slice(0, 4).map((s) => ({ bill: s.bill, version: s.version, actionDesc: s.actionDesc, text: s.text.slice(0, 700) })),
+    examples: [...latest.values()].filter((s) => s.text.includes("<li>") || s.text.includes("<a ")).slice(0, 2).map((s) => ({ bill: s.bill, text: s.text.slice(0, 2500) })),
     listOrderFirst5: summaries.slice(0, 5).map((s) => `${s.bill} ${s.updateDate}`),
   };
   // B. The updated-summaries listing for the last two days.
@@ -129,6 +134,7 @@ async function main(): Promise<void> {
   let withSubjects = 0;
   const pagination: number[] = [];
   const examples: string[] = [];
+  const perBill: string[] = [];
   for (const b of sample) {
     const page = await get(`/bill/119/${String(b.type).toLowerCase()}/${b.number}/subjects`, { limit: 250 });
     if (!subjectKeys) subjectKeys = `top: ${keysOf(page)}; subjects: ${keysOf(page.subjects)}; item: ${keysOf(page.subjects?.legislativeSubjects?.[0])}`;
@@ -142,6 +148,10 @@ async function main(): Promise<void> {
       names.set(n, (names.get(n) ?? 0) + 1);
       if (s.updateDate && b.updateDate && String(s.updateDate) > String(b.updateDate) + "T23:59:59Z") laterThanBill += 1;
     }
+    const bs = await get(`/bill/119/${String(b.type).toLowerCase()}/${b.number}/summaries`, { limit: 250 });
+    const n = (bs.summaries ?? []).length;
+    const inList = summaries.filter((x) => x.bill === `119-${String(b.type).toLowerCase()}-${b.number}`).length;
+    perBill.push(`${b.type}${b.number}: bill endpoint ${n}, list ${inList}`);
     if (examples.length < 3 && subs.length > 0) examples.push(`${b.type}${b.number} (listing upd ${b.updateDate}): ${subs.slice(0, 8).map((s) => `${s.name} [${s.updateDate}]`).join("; ")}; policyArea ${JSON.stringify(page.subjects?.policyArea)}`);
   }
   const sorted = [...counts].sort((a, b) => a - b);
@@ -164,6 +174,8 @@ async function main(): Promise<void> {
     estimatedRows: Math.round(avg * totalBills),
     top: [...names].sort((a, b) => b[1] - a[1]).slice(0, 15),
     examples,
+    perBill: perBill.filter((l) => !l.endsWith("endpoint 0, list 0")),
+    perBillEmpty: perBill.filter((l) => l.endsWith("endpoint 0, list 0")).length,
   };
   // D. Do summaries land after the bill's own updateDate (would the bill listing miss them)?
   const listedUpd = new Map<string, string>(listed.map((b) => [`119-${String(b.type).toLowerCase()}-${b.number}`, String(b.updateDate)]));
