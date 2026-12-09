@@ -247,7 +247,7 @@ async function rollOrders(db: Db, ids: string[]): Promise<Map<string, number>> {
 // ---------------------------------------------------------------------------
 
 const SIMILARITY_COLUMNS =
-  "congress, chamber, bioguide_id, nomination, list, rank, other_bioguide_id, other_party, other_caucus, other_independent, shared_votes, agreed_votes, compared";
+  "congress, chamber, bioguide_id, nomination, list, rank, other_bioguide_id, other_party, other_caucus, shared_votes, agreed_votes, compared";
 
 export type MemberSimilarity = { state: "ok"; rows: SimilarityRow[]; others: Map<string, MemberWithTerms> } | { state: "not_ready" };
 

@@ -8,7 +8,6 @@ const row = (over: Partial<SimilarityRow> & Pick<SimilarityRow, "other_bioguide_
   nomination: false,
   other_party: "D",
   other_caucus: "D",
-  other_independent: false,
   shared_votes: 400,
   agreed_votes: 390,
   compared: 430,
@@ -62,7 +61,7 @@ describe("similarityBlocks", () => {
     const both = { is_stub: false, terms: [term("house", "CA", "2023-01-03", "2025-06-01"), term("senate", "CA", "2025-06-02", null)] };
     const blocks = similarityBlocks({
       rows: [
-        row({ other_bioguide_id: "S000033", list: "most", rank: 1, chamber: "senate", other_party: "I", other_caucus: "D", other_independent: true }),
+        row({ other_bioguide_id: "S000033", list: "most", rank: 1, chamber: "senate", other_party: "I", other_caucus: "D" }),
         row({ other_bioguide_id: "B000001", list: "most", rank: 1 }),
         row({ other_bioguide_id: "B000001", list: "most", rank: 1, congress: 118 }),
       ],

@@ -240,9 +240,9 @@ export default async function MethodologyPage() {
               </dd>
               <dt id="similarity-order">Order and ties</dt>
               <dd>
-                The most alike are the five with the highest agreement, and the least alike the five with the lowest. When two
-                members have the same agreement, the one with more shared votes comes first. A member compared with ten or fewer
-                others has a shorter second list, since nobody appears in both.
+                The most alike are the five with the highest agreement, and the least alike the five with the lowest among the
+                rest, so nobody appears in both. When two members have the same agreement, the one with more shared votes comes
+                first, then the lower Bioguide ID. A member compared with nine or fewer others has a shorter second list.
               </dd>
               <dt id="similarity-parties">Independents and nominations</dt>
               <dd>

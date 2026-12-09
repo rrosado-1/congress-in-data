@@ -9,8 +9,6 @@ import { memberLabel } from "./vote-math";
 
 /** The fewest shared yea-or-nay votes a pair needs to be compared (the view's own threshold). */
 export const MIN_SHARED_VOTES = 50;
-/** How many members each list holds at most (the view's own limit). */
-export const SIMILAR_SHOWN = 5;
 
 /** A member_similarity row. */
 export interface SimilarityRow {
@@ -24,7 +22,6 @@ export interface SimilarityRow {
   other_bioguide_id: string;
   other_party: string;
   other_caucus: string;
-  other_independent: boolean;
   shared_votes: number;
   agreed_votes: number;
   /** How many members this member was compared with (each sharing at least MIN_SHARED_VOTES). */

@@ -16,14 +16,14 @@
 --     a few weeks, or the start of a new Congress, doesn't produce 100% from a handful of votes.
 --   Most alike. The 5 compared members with the highest agreement; ties go to the pair with more
 --     shared votes, then to the lower Bioguide ID, so the order never changes between refreshes.
---   Least alike. The 5 with the lowest agreement, ties broken the same way, leaving out anyone
---     already in the most-alike list (a member compared with 10 or fewer others gets fewer here).
+--   Least alike. Among the members not in the most-alike list, the 5 with the lowest agreement,
+--     ties broken the same way (a member compared with 9 or fewer others gets fewer than 5 here).
 --   Nominations. nomination = false counts every roll call except nomination votes (the site's
 --     default, as for party statistics); nomination = true counts them too. In a chamber with no
 --     nomination votes (so far, the House) the two are the same.
 --   The other member's party. other_party and other_caucus are from the other member's last roll call
---     in the chamber that Congress; other_independent is true if they were an independent counted
---     with a party on any of them (the site marks them *).
+--     in the chamber that Congress; the site marks an independent counted with a party (party I,
+--     caucus D or R) with *.
 --
 -- How it's worked out. Each member's yeas and nays in a chamber and Congress become two bit strings,
 -- one bit per roll call in vote_party_sides.roll_order; a pair's shared votes and agreements are then
@@ -81,8 +81,7 @@ bits as (
     vote_bits(array_agg(s.roll_order) filter (where mv.position = 'yea'), c.roll_calls) as yea,
     vote_bits(array_agg(s.roll_order) filter (where mv.position = 'nay'), c.roll_calls) as nay,
     (array_agg(mv.party_at_vote order by s.roll_order desc))[1]  as party,
-    (array_agg(mv.caucus_at_vote order by s.roll_order desc))[1] as caucus,
-    bool_or(mv.party_at_vote <> mv.caucus_at_vote)               as independent
+    (array_agg(mv.caucus_at_vote order by s.roll_order desc))[1] as caucus
   from member_votes mv
   join vote_party_sides s on s.vote_id = mv.vote_id
   join chambers c on c.congress = s.congress and c.chamber = s.chamber
@@ -96,7 +95,6 @@ pairs as (
     b.bioguide_id as other_bioguide_id,
     b.party       as other_party,
     b.caucus      as other_caucus,
-    b.independent as other_independent,
     (a.yea | a.nay) & (b.yea | b.nay)   as shared,
     (a.yea & b.yea) | (a.nay & b.nay)   as agreed,
     c.not_nomination
@@ -106,7 +104,7 @@ pairs as (
 ),
 counted as (
   select
-    p.congress, p.chamber, p.bioguide_id, p.other_bioguide_id, p.other_party, p.other_caucus, p.other_independent,
+    p.congress, p.chamber, p.bioguide_id, p.other_bioguide_id, p.other_party, p.other_caucus,
     n.nomination,
     case when n.nomination then bit_count(p.shared) else bit_count(p.shared & p.not_nomination) end::int as shared_votes,
     case when n.nomination then bit_count(p.agreed) else bit_count(p.agreed & p.not_nomination) end::int as agreed_votes
@@ -116,35 +114,35 @@ counted as (
 ranked as (
   select
     c.*,
-    count(*) over w_member::int as compared,
+    count(*) over (partition by c.congress, c.chamber, c.bioguide_id, c.nomination)::int as compared,
     row_number() over (
       partition by c.congress, c.chamber, c.bioguide_id, c.nomination
       order by c.agreed_votes::numeric / c.shared_votes desc, c.shared_votes desc, c.other_bioguide_id
-    ) as most_rank,
-    row_number() over (
-      partition by c.congress, c.chamber, c.bioguide_id, c.nomination
-      order by c.agreed_votes::numeric / c.shared_votes, c.shared_votes desc, c.other_bioguide_id
-    ) as least_rank
+    ) as most_rank
   from counted c
   where c.shared_votes >= 50
-  window w_member as (partition by c.congress, c.chamber, c.bioguide_id, c.nomination)
+),
+least as (
+  -- Ranked among those left once the most-alike 5 are taken, so this list is full whenever
+  -- 10 or more members were compared.
+  select
+    r.*,
+    row_number() over (
+      partition by r.congress, r.chamber, r.bioguide_id, r.nomination
+      order by r.agreed_votes::numeric / r.shared_votes, r.shared_votes desc, r.other_bioguide_id
+    ) as least_rank
+  from ranked r
+  where r.most_rank > 5
 )
-select
-  congress,
-  chamber,
-  bioguide_id,
-  nomination,
-  case when most_rank <= 5 then 'most' else 'least' end as list,
-  (case when most_rank <= 5 then most_rank else least_rank end)::smallint as rank,
-  other_bioguide_id,
-  other_party,
-  other_caucus,
-  other_independent,
-  shared_votes,
-  agreed_votes,
-  compared
+select congress, chamber, bioguide_id, nomination, 'most' as list, most_rank::smallint as rank,
+  other_bioguide_id, other_party, other_caucus, shared_votes, agreed_votes, compared
 from ranked
-where most_rank <= 5 or (least_rank <= 5 and most_rank > 5)
+where most_rank <= 5
+union all
+select congress, chamber, bioguide_id, nomination, 'least' as list, least_rank::smallint as rank,
+  other_bioguide_id, other_party, other_caucus, shared_votes, agreed_votes, compared
+from least
+where least_rank <= 5
 with data;
 
 create unique index if not exists member_similarity_key_idx on member_similarity (bioguide_id, congress, chamber, nomination, list, rank);

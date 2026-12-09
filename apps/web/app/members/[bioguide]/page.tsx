@@ -487,7 +487,7 @@ function SimilarityBlockView({ b, titled, includeNominations }: { b: SimilarityB
       {titled ? <h3>{where}</h3> : <p className="note">{where}</p>}
       {b.compared === 0 ? (
         <p className="note">
-          No other member shares {MIN_SHARED_VOTES} yea-or-nay votes with them yet, so there&apos;s no one to compare them with.
+          No other member shares at least {MIN_SHARED_VOTES} yea-or-nay votes with them, so there&apos;s no one to compare them with.
         </p>
       ) : (
         <>

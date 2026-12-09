@@ -172,9 +172,9 @@ describe("random roll calls", () => {
   });
 
   it("ranks each member's most and least alike voters as a pair-by-pair count does", async () => {
-    type Row = { bioguide_id: string; nomination: boolean; list: string; rank: number; other_bioguide_id: string; shared_votes: number; agreed_votes: number; compared: number; other_caucus: string; other_independent: boolean };
+    type Row = { bioguide_id: string; nomination: boolean; list: string; rank: number; other_bioguide_id: string; shared_votes: number; agreed_votes: number; compared: number; other_caucus: string };
     const { rows } = await db.query<Row>(
-      `select bioguide_id, nomination, list, rank, other_bioguide_id, shared_votes, agreed_votes, compared, other_caucus, other_independent
+      `select bioguide_id, nomination, list, rank, other_bioguide_id, shared_votes, agreed_votes, compared, other_caucus
        from member_similarity where congress = 997 order by bioguide_id, nomination, list, rank`,
     );
     const nominationOf = new Map(votes.map((v) => [v.id, v.nomination]));
@@ -220,7 +220,6 @@ describe("random roll calls", () => {
           agreed_votes: x.agreed,
           compared: pairs.length,
           other_caucus: x.b.caucus,
-          other_independent: x.b.party !== x.b.caucus,
         });
         expected.push(...least.map(row("least")), ...most.map(row("most")));
       }
