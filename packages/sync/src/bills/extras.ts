@@ -168,7 +168,8 @@ export const HEADING_MARK = "# ";
  */
 export function summaryText(html: string): string {
   // fresh: an item just opened, holding nothing but its number, which a <p> inside it goes on.
-  const blocks: { kind: "p" | "li"; parts: { text: string; bold: boolean }[]; fresh?: boolean }[] = [];
+  // number: an ordered item's own number, added as its first part.
+  const blocks: { kind: "p" | "li"; parts: { text: string; bold: boolean }[]; fresh?: boolean; number?: number }[] = [];
   let current: (typeof blocks)[number] | null = null;
   let bold = 0;
   // Open lists, innermost last; inItem: inside one of its items.
@@ -202,7 +203,8 @@ export function summaryText(html: string): string {
       if (current?.fresh && !closing && name !== "li" && name !== "ul" && name !== "ol") continue;
       // A block's end, closed or ended by the next one opening, ends bold left open in it; a
       // <br> or <hr> doesn't (<b>Title<br>Sub</b> stays bold).
-      const open = current !== null;
+      // Only a block with real text in it: white space between tags (pretty-printed HTML) opens none.
+      const open = current !== null && current.parts.some((p) => p.text.trim() !== "");
       flush();
       if (closing || (open && name !== "br" && name !== "hr")) bold = 0;
       if (name === "ul" || name === "ol") {
@@ -219,7 +221,9 @@ export function summaryText(html: string): string {
         }
         list.inItem = true;
         list.n += 1;
-        current = { kind: "li", parts: list.ordered ? [{ text: `${list.n}. `, bold: false }] : [], fresh: true };
+        current = list.ordered
+          ? { kind: "li", parts: [{ text: `${list.n}. `, bold: false }], fresh: true, number: list.n }
+          : { kind: "li", parts: [], fresh: true };
         continue;
       }
       if (!closing && !selfClosing && name !== "br" && name !== "hr") {
@@ -243,7 +247,7 @@ export function summaryText(html: string): string {
       .replace(/\s+/g, " ")
       .trim();
     if (!text) continue;
-    if (block.kind === "li" && /^\d+\.$/.test(text)) continue; // a numbered item with nothing in it
+    if (block.number !== undefined && text === `${block.number}.`) continue; // a numbered item with nothing in it
     if (block.kind === "li") {
       out.push(LIST_MARK + text);
       continue;
@@ -420,8 +424,9 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
     // A read cut short is stored only if it really came oldest first; otherwise the window would
     // move past summaries never read, so nothing is stored and the next run reads it again.
     if (!complete && !collected.every((s, i) => i === 0 || collected[i - 1]!.apiUpdateDate <= s.apiUpdateDate)) {
-      log("warn", "summaries listing cut short and not in update order; storing none of it", { congress, listed: collected.length });
+      log("error", "summaries listing cut short and not in update order; storing none of it", { congress, listed: collected.length });
       stats.unordered = (stats.unordered ?? 0) + 1;
+      ctx.fetchFailures.push(`summaries of the ${congress}th Congress (listing not oldest first)`);
       continue;
     }
     const written = await storeSummaries(ctx.sql, collected, ctx.now());

@@ -67,6 +67,11 @@ describe("summaryText", () => {
     expect(summaryText("<p>Intro</p><b><p>T</p></b>")).toBe("Intro\n\n# T");
     expect(summaryText("<p><b>Title<br>Sub</b></p>")).toBe("# Title\n\n# Sub");
     expect(summaryText("<ol><li></li><li>real</li></ol>")).toBe("• 2. real");
+    expect(summaryText("<ul><li>5.</li></ul>")).toBe("• 5.");
+    // White space between tags (pretty-printed HTML) doesn't end bold that wraps a block.
+    expect(summaryText("<p>Intro</p>\n<strong><p>Title</p></strong>\n<p>Body</p>")).toBe("Intro\n\n# Title\n\nBody");
+    expect(summaryText("<b>\n<p>Title</p></b><p>Body</p>")).toBe("# Title\n\nBody");
+    expect(summaryText("<div>\n  <b><p>Title</p></b>\n  <p>Body</p>\n</div>")).toBe("# Title\n\nBody");
     expect(summaryText("x&ensp;y &Eacute;t&eacute; &unknown; &#0;")).toBe("x y Été &unknown;"); // white space runs become one plain space
   });
 
@@ -346,8 +351,10 @@ describe("summaries against Postgres", () => {
       }),
       pagination: { count: 100_000 },
     }));
-    const stats = await syncSummaries(context(db), api, [119]);
+    const ctx = context(db);
+    const stats = await syncSummaries(ctx, api, [119]);
     expect(stats).toMatchObject({ requests: 60, written: 0, unordered: 1 });
+    expect(ctx.fetchFailures).toHaveLength(1);
     expect((await db.query(`select count(*)::int as n from bill_summaries`)).rows[0]).toEqual({ n: 0 });
   });
 

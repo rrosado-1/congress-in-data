@@ -89,7 +89,7 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
       log("info", "incremental: summaries", { summaries: ctx.summary.bill_summaries });
     } catch (error) {
       if (error instanceof RunStoppedError) stopped = error;
-      else if (notMigrated(error)) ctx.summary.bill_summaries = { skipped: "migration not applied yet" };
+      else if (notMigrated(error)) ctx.summary.bill_summaries = skippedStep("summaries", error);
       else {
         log("error", "incremental: summaries failed", { error: error instanceof Error ? error.message : String(error) });
         ctx.summary.bill_summaries = { error: error instanceof Error ? error.message : String(error) };
@@ -114,7 +114,7 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
         log("info", "incremental: subjects", { subjects: ctx.summary.bill_subjects });
         if (subjectStop instanceof RunStoppedError) stopped = subjectStop;
       } catch (error) {
-        if (notMigrated(error)) ctx.summary.bill_subjects = { skipped: "migration not applied yet" };
+        if (notMigrated(error)) ctx.summary.bill_subjects = skippedStep("subjects", error);
         else {
           log("error", "incremental: subjects failed", { error: error instanceof Error ? error.message : String(error) });
           ctx.summary.bill_subjects = { error: error instanceof Error ? error.message : String(error) };
@@ -136,4 +136,11 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
 function notMigrated(error: unknown): boolean {
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
   return code === "42P01" || code === "42703";
+}
+
+/** Logs a step skipped for a missing table or column, and what the run summary records for it. */
+function skippedStep(step: string, error: unknown): { skipped: string; error: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  log("warn", `incremental: ${step} skipped (missing table or column; is the summaries migration applied?)`, { error: message });
+  return { skipped: "missing table or column", error: message };
 }
