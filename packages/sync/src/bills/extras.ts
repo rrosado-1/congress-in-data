@@ -426,7 +426,7 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
     if (!complete && !collected.every((s, i) => i === 0 || collected[i - 1]!.apiUpdateDate <= s.apiUpdateDate)) {
       log("error", "summaries listing cut short and not in update order; storing none of it", { congress, listed: collected.length });
       stats.unordered = (stats.unordered ?? 0) + 1;
-      ctx.fetchFailures.push(`summaries of the ${congress}th Congress (listing not oldest first)`);
+      ctx.fetchFailures.push(`summaries of Congress ${congress} (listing not oldest first)`);
       continue;
     }
     const written = await storeSummaries(ctx.sql, collected, ctx.now());
