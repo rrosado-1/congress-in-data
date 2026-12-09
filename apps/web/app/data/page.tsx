@@ -56,12 +56,13 @@ export default function DataPage() {
           </dd>
           <dt>Bills, laws and committee names: the Congress.gov API</dt>
           <dd>
-            Bills and resolutions with their actions, cosponsors and committee referrals; the list of laws, to check which bills became law;
+            Bills and resolutions with their actions, cosponsors and committee referrals; the Congressional Research Service&apos;s summaries
+            and subject terms (topics) for them; the list of laws, to check which bills became law;
             committee and subcommittee names; and the House&apos;s roll calls, for the cross-check above. From the{" "}
             <a href="https://api.congress.gov/">Congress.gov API</a>. Congress.gov is the Library of Congress&apos;s legislative
             information site.
             <p className="note">
-              Changed bills are read by the incremental sync; the cross-check, committee names and the list of laws by the nightly
+              Changed bills, new summaries and topics are read by the incremental sync (each bill&apos;s topics about weekly); the cross-check, committee names and the list of laws by the nightly
               one. The API needs a key and allows 5,000 requests an hour. No licence is stated for its data; the API links to the
               Library of Congress&apos;s general{" "}
               <a href="https://www.loc.gov/legal/">legal notices</a>.

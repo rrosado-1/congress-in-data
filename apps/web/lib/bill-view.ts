@@ -633,12 +633,16 @@ export interface BillListState {
   chamber: ChamberFilter;
   /** Congress.gov's policy area, exact; "" for any. */
   policy: string;
+  /** A CRS legislative subject (bills.subjects), exact; "" for any. */
+  subject: string;
   q: string;
   page: number;
 }
 
 /** The longest policy area name accepted from the address. */
 const MAX_POLICY = 80;
+/** The longest subject name accepted from the address (CRS's longest are about 70 characters). */
+const MAX_SUBJECT = 120;
 
 function pickOne<T extends string>(value: unknown, ok: (v: unknown) => v is T, fallback: T | "all"): T | "all" {
   return typeof value === "string" && ok(value) ? value : fallback;
@@ -649,12 +653,14 @@ export function billListState(params: Record<string, string | string[] | undefin
   const one = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : undefined);
   const chamber = one("chamber");
   const policy = (one("policy") ?? "").trim();
+  const subject = (one("subject") ?? "").replace(/\s+/g, " ").trim();
   return {
     congress,
     type: pickOne(one("type"), isBillType, "all"),
     stage: pickOne(one("stage"), isBillStage, "all"),
     chamber: chamber === "house" || chamber === "senate" ? chamber : "all",
     policy: policy.length <= MAX_POLICY ? policy : "",
+    subject: subject.length <= MAX_SUBJECT ? subject : "",
     // A search with nothing searchable left ("*", "%") is no search.
     q: parseBillSearch(one("q")) ? (one("q") ?? "").replace(/\s+/g, " ").trim().slice(0, 100) : "",
     page: Math.max(1, Math.min(1000, Number.parseInt(one("page") ?? "1", 10) || 1)),
@@ -670,6 +676,7 @@ export function billsHref(state: BillListState, change: Partial<BillListState>, 
   if (next.stage !== "all") q.set("stage", next.stage);
   if (next.chamber !== "all") q.set("chamber", next.chamber);
   if (next.policy) q.set("policy", next.policy);
+  if (next.subject) q.set("subject", next.subject);
   if (next.q) q.set("q", next.q);
   if (next.page !== 1) q.set("page", String(next.page));
   const s = q.toString();
@@ -678,8 +685,78 @@ export function billsHref(state: BillListState, change: Partial<BillListState>, 
 
 /** True when the list shows everything for its Congress (no filter, no search). */
 export function isUnfiltered(state: BillListState): boolean {
-  return state.type === "all" && state.stage === "all" && state.chamber === "all" && !state.policy && !state.q;
+  return state.type === "all" && state.stage === "all" && state.chamber === "all" && !state.policy && !state.subject && !state.q;
 }
+
+/** The change that clears every filter and the search, keeping the Congress. */
+export const NO_FILTERS: Partial<BillListState> = { type: "all", stage: "all", chamber: "all", policy: "", subject: "", q: "" };
+
+/**
+ * A one-element Postgres array literal, quoted, for PostgREST's `cs` (contains) filter: supabase-js
+ * joins an array's items with commas unquoted, so a subject with a comma or a quote would split or
+ * break the filter.
+ */
+export function pgArrayOf(value: string): string {
+  return `{"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"}`;
+}
+
+/** The bills list for one subject in a Congress (the current Congress's address leaves it out). */
+export function subjectHref(subject: string, congress: number, latest: number): string {
+  const q = new URLSearchParams();
+  if (congress !== latest) q.set("congress", String(congress));
+  q.set("subject", subject);
+  return `/bills?${q.toString()}`;
+}
+
+// ---------------------------------------------------------------------------
+// CRS summaries.
+// ---------------------------------------------------------------------------
+
+/**
+ * A summary's blocks, from the plain text the sync stores (bill_summaries.text): blocks are
+ * separated by a blank line, a block starting "# " is a wholly bold paragraph (a heading, usually
+ * the bill's short title), and a run of blocks starting "• " is one list.
+ */
+export type SummaryBlock = { kind: "heading"; text: string } | { kind: "para"; text: string } | { kind: "list"; items: string[] };
+
+export function summaryBlocks(text: string | null | undefined): SummaryBlock[] {
+  const out: SummaryBlock[] = [];
+  for (const raw of (text ?? "").split(/\n{2,}/)) {
+    const block = raw.trim();
+    if (!block) continue;
+    if (block.startsWith("# ")) out.push({ kind: "heading", text: block.slice(2).trim() });
+    else if (block.startsWith("• ")) {
+      const item = block.slice(2).trim();
+      const last = out[out.length - 1];
+      if (last?.kind === "list") last.items.push(item);
+      else out.push({ kind: "list", items: [item] });
+    } else out.push({ kind: "para", text: block });
+  }
+  return out;
+}
+
+/** Characters shown before the rest of a long summary is folded away. */
+export const SUMMARY_SHOWN_CHARS = 1500;
+
+/**
+ * Splits a summary's blocks into what shows at first and the rest, folded away: whole blocks
+ * (a list counts as one) until about SUMMARY_SHOWN_CHARS, always at least one, and nothing folded
+ * when the rest would be short.
+ */
+export function splitSummary(blocks: SummaryBlock[], shown = SUMMARY_SHOWN_CHARS): { first: SummaryBlock[]; rest: SummaryBlock[] } {
+  const size = (b: SummaryBlock) => (b.kind === "list" ? b.items.join(" ").length : b.text.length);
+  const total = blocks.reduce((n, b) => n + size(b), 0);
+  if (total <= shown * 1.5) return { first: blocks, rest: [] };
+  let used = 0;
+  let i = 0;
+  while (i < blocks.length && (i === 0 || used + size(blocks[i]!) <= shown)) used += size(blocks[i++]!);
+  // A heading never ends what shows: the block under it shows too.
+  if (blocks[i - 1]?.kind === "heading" && i < blocks.length) i += 1;
+  return { first: blocks.slice(0, i), rest: blocks.slice(i) };
+}
+
+/** The topics shown at first on a bill page; the rest are folded away. */
+export const TOPICS_SHOWN = 12;
 
 /** A long title cut at a word, with an ellipsis, for the list. */
 export function shortTitle(title: string | null | undefined, max = 180): string {
@@ -688,4 +765,19 @@ export function shortTitle(title: string | null | undefined, max = 180): string 
   const cut = t.slice(0, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
+}
+
+/** Topics grouped by first letter, for the topics page: A to Z, then anything else under "#". */
+export function topicGroups<T extends { subject: string }>(topics: T[]): { key: string; letter: string; topics: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const t of topics) {
+    const first = t.subject.trim().charAt(0).toUpperCase();
+    const letter = /^[A-Z]$/.test(first) ? first : "#";
+    const list = groups.get(letter);
+    if (list) list.push(t);
+    else groups.set(letter, [t]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === "#" ? 1 : b === "#" ? -1 : a.localeCompare(b)))
+    .map(([letter, list]) => ({ key: letter === "#" ? "other" : letter.toLowerCase(), letter, topics: list }));
 }

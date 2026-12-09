@@ -30,7 +30,7 @@ export const SITEMAP_URL_LIMIT = 50_000;
 const MAX_READ_PAGES = Math.ceil(SITEMAP_URL_LIMIT / READ_PAGE_SIZE) + 1;
 
 /** The pages with no id in their address. Each is indexable without a query string. */
-export const STATIC_PATHS = ["/", "/votes", "/bills", "/members", "/committees", "/parties", "/methodology", "/data"] as const;
+export const STATIC_PATHS = ["/", "/votes", "/bills", "/bills/topics", "/members", "/committees", "/parties", "/methodology", "/data"] as const;
 
 export type SitemapFile = { kind: "pages" } | { kind: "members" } | { kind: "committees" } | { kind: "votes" | "bills"; congress: number };
 

@@ -14,18 +14,24 @@ import {
   countText,
   groupCommittees,
   isUnfiltered,
+  NO_FILTERS,
   parseBillId,
   parseBillRoute,
   parseBillSearch,
   partyLetter,
   passageFromActions,
   passedIn,
+  pgArrayOf,
   rollCallName,
   shortTitle,
   splitCosponsors,
+  splitSummary,
   stageLabel,
   stageText,
   stageTrack,
+  subjectHref,
+  summaryBlocks,
+  topicGroups,
   type ActionRow,
   type CommitteeActivityRow,
   type CosponsorRow,
@@ -421,7 +427,7 @@ describe("the bills list", () => {
 
   it("reads filters from the address and writes them back, leaving defaults out", () => {
     const s = billListState({ type: "hjres", stage: "became_law", chamber: "senate", q: " border  security ", page: "3", policy: "Health" }, 119);
-    expect(s).toEqual({ congress: 119, type: "hjres", stage: "became_law", chamber: "senate", policy: "Health", q: "border security", page: 3 });
+    expect(s).toEqual({ congress: 119, type: "hjres", stage: "became_law", chamber: "senate", policy: "Health", subject: "", q: "border security", page: 3 });
     expect(billsHref(s, { page: 4 }, 119)).toBe("/bills?type=hjres&stage=became_law&chamber=senate&policy=Health&q=border+security&page=4");
     expect(billsHref(s, { stage: "all" }, 119)).toBe("/bills?type=hjres&chamber=senate&policy=Health&q=border+security");
     expect(billsHref(s, { type: "all", stage: "all", chamber: "all", policy: "", q: "" }, 119)).toBe("/bills");
@@ -433,9 +439,27 @@ describe("the bills list", () => {
     expect(isUnfiltered(s)).toBe(false);
   });
 
+  it("filters by a topic, which Clear removes with the rest", () => {
+    const s = billListState({ subject: "  Higher   education ", stage: "reported" }, 119);
+    expect(s.subject).toBe("Higher education");
+    expect(isUnfiltered(s)).toBe(false);
+    expect(billsHref(s, { page: 2 }, 119)).toBe("/bills?stage=reported&subject=Higher+education&page=2");
+    expect(billsHref(s, { subject: "" }, 119)).toBe("/bills?stage=reported");
+    expect(billsHref(s, NO_FILTERS, 119)).toBe("/bills");
+    expect(billListState({ subject: "x".repeat(121) }, 119).subject).toBe("");
+    expect(subjectHref("Wages & earnings", 119, 119)).toBe("/bills?subject=Wages+%26+earnings");
+    expect(subjectHref("Taxation", 119, 120)).toBe("/bills?congress=119&subject=Taxation");
+  });
+
+  it("quotes a topic for the contains filter, so a comma or quote stays inside it", () => {
+    expect(pgArrayOf("Taxation")).toBe('{"Taxation"}');
+    expect(pgArrayOf("Afghanistan, Iraq")).toBe('{"Afghanistan, Iraq"}');
+    expect(pgArrayOf('Say "no"\\')).toBe('{"Say \\"no\\"\\\\"}');
+  });
+
   it("ignores filters it doesn't know", () => {
     expect(billListState({ type: "bill", stage: "done", chamber: "joint", page: "-2", q: ["x"] }, 119)).toEqual({
-      congress: 119, type: "all", stage: "all", chamber: "all", policy: "", q: "", page: 1,
+      congress: 119, type: "all", stage: "all", chamber: "all", policy: "", subject: "", q: "", page: 1,
     });
     expect(billListState({ page: "99999" }, 119).page).toBe(1000);
   });
@@ -505,5 +529,42 @@ describe("reading a bill's actions", () => {
     const exact: [number, number][] = [];
     expect((await billActions(fakeDb(1000, exact), "119-hr-2")).data).toHaveLength(1000);
     expect(exact).toHaveLength(2);
+  });
+});
+
+describe("CRS summaries and topics", () => {
+  const text = ["# Laken Riley Act", "This bill requires detention.", "• theft,", "• burglary, or", "Also lets states sue.", "#\u00a0not a heading", "•\u00a0not a list"].join("\n\n");
+
+  it("reads the stored text into a heading, paragraphs and one list per run of items", () => {
+    expect(summaryBlocks(text)).toEqual([
+      { kind: "heading", text: "Laken Riley Act" },
+      { kind: "para", text: "This bill requires detention." },
+      { kind: "list", items: ["theft,", "burglary, or"] },
+      { kind: "para", text: "Also lets states sue." },
+      { kind: "para", text: "#\u00a0not a heading" },
+      { kind: "para", text: "•\u00a0not a list" },
+    ]);
+    expect(summaryBlocks(null)).toEqual([]);
+    expect(summaryBlocks("\n\n  \n\n")).toEqual([]);
+  });
+
+  it("folds a long summary's later blocks away, and never ends what shows on a heading", () => {
+    const para = (n: number) => ({ kind: "para" as const, text: "x".repeat(n) });
+    const short = [para(100), para(200)];
+    expect(splitSummary(short)).toEqual({ first: short, rest: [] });
+    const long = [{ kind: "heading" as const, text: "Title" }, para(900), para(500), { kind: "heading" as const, text: "Sec. 2" }, para(1500), para(800)];
+    const { first, rest } = splitSummary(long);
+    expect(first.length + rest.length).toBe(long.length);
+    expect(first.at(-1)).toEqual(para(1500));
+    expect(rest).toEqual([para(800)]);
+    // One huge first block still shows.
+    expect(splitSummary([para(5000), para(5000)]).first).toHaveLength(1);
+    // A heading then a long paragraph: both show.
+    expect(splitSummary([{ kind: "heading", text: "T" }, para(4000), para(3000)]).first).toHaveLength(2);
+  });
+
+  it("groups topics by first letter, A to Z, anything else last", () => {
+    const groups = topicGroups([{ subject: "Abortion" }, { subject: "agriculture" }, { subject: "Zoning" }, { subject: "9/11" }, { subject: "Banking" }]);
+    expect(groups.map((g) => `${g.key}:${g.topics.length}`)).toEqual(["a:2", "b:1", "z:1", "other:1"]);
   });
 });

@@ -2,8 +2,9 @@
  * Reading bills from Congress.gov and storing them: shared by the backfill and the 30-minute sync.
  *
  * A bill costs one request for the item, plus one per page (250) of each list the item says isn't
- * empty: actions (every bill has at least one), cosponsors, committees. Subjects aren't read (see
- * the plan's Choices: CRS subjects skipped for now). About 3 to 4 requests a bill.
+ * empty: actions (every bill has at least one), cosponsors, committees. About 3 to 4 requests a
+ * bill. CRS subjects and summaries are read apart from the bill (bills/extras.ts), since adding
+ * them doesn't change a bill's updateDate.
  *
  * Listings give only the day a bill changed, so a bill can be listed again after it was read (the
  * 30-minute sync's windows overlap by an hour). The item's updateDate is a timestamp: when it's
