@@ -18,11 +18,16 @@ import {
   passageFromActions,
   rollCallName,
   splitCosponsors,
+  splitSummary,
+  subjectHref,
+  summaryBlocks,
+  TOPICS_SHOWN,
+  type SummaryBlock,
   stageText,
   stageTrack,
   type Cosponsor,
 } from "@/lib/bill-view";
-import { getBill, type BillVote } from "@/lib/bills";
+import { getBill, type BillSummary, type BillVote } from "@/lib/bills";
 import { committeeHref } from "@/lib/committee-view";
 import { currentCongress } from "@/lib/congress";
 import { billLabel, chamberName, dayDate, mediumDate, ordinal, voteTitle } from "@/lib/format";
@@ -163,6 +168,9 @@ export default async function BillPage({ params }: { params: Params }) {
         </div>
       </section>
 
+      <SummarySection summary={detail.summary} />
+      {detail.subjects ? <TopicsSection subjects={detail.subjects} congress={b.congress} /> : null}
+
       {ownVotes.length || related.length ? (
         <section className="sec" aria-labelledby="rollcalls">
           <h2 id="rollcalls">Roll calls</h2>
@@ -285,6 +293,106 @@ export default async function BillPage({ params }: { params: Params }) {
         <Stamp what="Bills" at={synced} />
       </p>
     </>
+  );
+}
+
+function SummarySection({ summary }: { summary: BillSummary | null }) {
+  const blocks = summaryBlocks(summary?.text);
+  const { first, rest } = splitSummary(blocks);
+  return (
+    <section className="sec" aria-labelledby="summary">
+      <h2 id="summary">Summary</h2>
+      {summary && blocks.length ? (
+        <>
+          <p className="note">
+            Written by the Congressional Research Service for the version {summary.action_desc ? <>&ldquo;{summary.action_desc}&rdquo; </> : null}
+            of {dayDate(summary.action_date)}, from Congress.gov.
+          </p>
+          <div className="crs">
+            <SummaryBlocks blocks={first} />
+            {rest.length ? (
+              <details className="more">
+                <summary>
+                  <span className="o">Read the whole summary</span>
+                  <span className="c">Show less</span>
+                </summary>
+                <SummaryBlocks blocks={rest} />
+              </details>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <p className="note">
+          No summary yet. The Congressional Research Service writes one for most bills, often weeks after a bill is introduced or changed.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function SummaryBlocks({ blocks }: { blocks: SummaryBlock[] }) {
+  return (
+    <>
+      {blocks.map((block, i) =>
+        block.kind === "heading" ? (
+          <p key={i} className="crsh">
+            {block.text}
+          </p>
+        ) : block.kind === "list" ? (
+          block.ordered ? (
+            <ol key={i}>
+              {block.items.map((item, j) => (
+                <li key={j}>{item}</li>
+              ))}
+            </ol>
+          ) : (
+            <ul key={i}>
+              {block.items.map((item, j) => (
+                <li key={j}>{item}</li>
+              ))}
+            </ul>
+          )
+        ) : (
+          <p key={i}>{block.text}</p>
+        ),
+      )}
+    </>
+  );
+}
+
+function TopicsSection({ subjects, congress }: { subjects: string[]; congress: number }) {
+  const latest = currentCongress();
+  const chip = (s: string) => (
+    <Link key={s} href={subjectHref(s, congress, latest)}>
+      <span>{s}</span>
+    </Link>
+  );
+  return (
+    <section className="sec" aria-labelledby="topics">
+      <h2 id="topics">Topics</h2>
+      {subjects.length ? (
+        <>
+          <p className="note">
+            Subject terms the Congressional Research Service assigned. Each opens the bills that share it.{" "}
+            <Link href={congress === latest ? "/bills/topics" : `/bills/topics?congress=${congress}`}>All topics</Link>
+          </p>
+          <div className="tags topics">{subjects.slice(0, TOPICS_SHOWN).map(chip)}</div>
+          {subjects.length > TOPICS_SHOWN ? (
+            <details className="more">
+              <summary>
+                <span className="o">
+                  Show {subjects.length - TOPICS_SHOWN} more {subjects.length - TOPICS_SHOWN === 1 ? "topic" : "topics"}
+                </span>
+                <span className="c">Show fewer</span>
+              </summary>
+              <div className="tags topics">{subjects.slice(TOPICS_SHOWN).map(chip)}</div>
+            </details>
+          ) : null}
+        </>
+      ) : (
+        <p className="note">The Congressional Research Service hasn&apos;t assigned topics to this bill yet.</p>
+      )}
+    </section>
   );
 }
 

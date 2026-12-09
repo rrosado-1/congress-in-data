@@ -235,16 +235,22 @@ export class FakeDb {
     if (q(/^select vote_id, bill_id, previous_bill_id from reconcile_vote_bills\(\)$/)) return [];
     if (q(/^select count\(\*\) filter \(where v\.bill_link = 'disagree'\)/)) return [{ disagree: 0, disagree_ids: null, unstored_bills: 0 }];
     if (q(/^select distinct c\.vote_id from bill_actions a/)) return [];
+    // Summaries and subjects (Dec 9, 2026): none stored, none due.
+    if (q(/^select max\(api_update_date\) as newest from bill_summaries where congress = \?$/)) return [{ newest: null }];
+    if (q(/^select id from bills where congress >= \? and \(subjects_failed_at is null/)) return [];
     throw new Error(`fake db: unexpected query: ${text}`);
   }
 }
 
 /** Congress.gov's bill listing with nothing in it: the answer to any /bill/{congress}?fromDateTime=... (or /bill?...) not listed. */
 export const EMPTY_BILL_LISTING = JSON.stringify({ bills: [], pagination: { count: 0 } });
+/** Congress.gov's summaries listing with nothing in it: the answer to any /summaries/{congress}?... not listed. */
+export const EMPTY_SUMMARY_LISTING = JSON.stringify({ summaries: [], pagination: { count: 0 } });
 
 /**
  * A fake web: URL -> response. Anything not listed is a 404, except Congress.gov's updated-bills
- * listing (the 30-minute sync's bill step), which answers with no bills. Every request is logged.
+ * listing (the 30-minute sync's bill step), which answers with no bills, and its summaries
+ * listing, which answers with no summaries. Every request is logged.
  */
 export class FakeWeb {
   readonly requested: string[] = [];
@@ -253,7 +259,13 @@ export class FakeWeb {
   readonly fetch = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     this.requested.push(url);
-    const page = this.pages[url] ?? (/^https:\/\/api\.congress\.gov\/v3\/bill(\/\d+)?\?/.test(url) ? EMPTY_BILL_LISTING : undefined);
+    const page =
+      this.pages[url] ??
+      (/^https:\/\/api\.congress\.gov\/v3\/bill(\/\d+)?\?/.test(url)
+        ? EMPTY_BILL_LISTING
+        : /^https:\/\/api\.congress\.gov\/v3\/summaries\/\d+\?/.test(url)
+          ? EMPTY_SUMMARY_LISTING
+          : undefined);
     if (page === undefined) return new Response("Not Found", { status: 404 });
     const { status = 200, body } = typeof page === "string" ? { body: page } : page;
     return new Response(body, { status });

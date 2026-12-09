@@ -11,7 +11,7 @@
  */
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { ActionRow, BillListState, CommitteeActivityRow, CosponsorRow, MemberRecord } from "./bill-view";
-import { parseBillSearch } from "./bill-view";
+import { parseBillSearch, pgArrayOf } from "./bill-view";
 import { COMMITTEES_TAG } from "./committee-view";
 import { getSupabase } from "./supabase";
 import { partyTallies, VOTE_COLUMNS, type VoteRow } from "./votes";
@@ -75,6 +75,7 @@ export async function listBills(s: BillListState): Promise<BillList | null> {
   if (s.stage !== "all") query = query.eq("status_stage", s.stage);
   if (s.chamber !== "all") query = query.eq("origin_chamber", s.chamber);
   if (s.policy) query = query.eq("policy_area", s.policy);
+  if (s.subject) query = query.contains("subjects", pgArrayOf(s.subject));
   if (search?.kind === "number") {
     query = query.eq("number", search.number);
     if (search.type) query = query.eq("bill_type", search.type);
@@ -129,6 +130,18 @@ export interface BillDetail {
   talliesAvailable: boolean;
   /** True when the bill has more than MAX_ACTION_PAGES pages of actions and only those were read. */
   actionsCapped: boolean;
+  /** The newest CRS summary, or null when there's none yet (or before the summaries migration). */
+  summary: BillSummary | null;
+  /** CRS legislative subjects, sorted; null when they haven't been read yet (or before the migration). */
+  subjects: string[] | null;
+}
+
+export interface BillSummary {
+  version_code: string;
+  action_date: string;
+  action_desc: string | null;
+  /** Plain text in blocks (see summaryBlocks in bill-view.ts). */
+  text: string;
 }
 
 /** Rows a page of actions asks for: Supabase's API returns at most 1,000 rows a request (its max rows setting). */
@@ -185,7 +198,7 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
   const cited = [...new Set(actionRows.flatMap((a) => a.vote_ids ?? []))].filter((v) => /^[hs]-\d{1,3}-\d-\d{1,4}$/.test(v));
   const codes = [...new Set(committeeRows.map((c) => c.committee_code.toLowerCase()))];
   const congress = (bill.data as unknown as BillRow).congress;
-  const [votes, names] = await Promise.all([billVotes(id, cited), committeeNamesFor(billTags(id), congress, codes)]);
+  const [votes, names, extras] = await Promise.all([billVotes(id, cited), committeeNamesFor(billTags(id), congress, codes), billExtras(db, id)]);
   const { tallies, available } = await partyTallies(votes.map((v) => v.id));
   return {
     state: "ok",
@@ -198,7 +211,63 @@ export async function getBill(id: string): Promise<BillDetail | { state: "not_re
     votes,
     tallies,
     talliesAvailable: available,
+    ...extras,
   };
+}
+
+/**
+ * A bill's CRS summary and subjects, read apart from the bill so a page still shows the rest
+ * before the summaries migration is applied (a missing table or column reads as none).
+ */
+async function billExtras(db: NonNullable<ReturnType<typeof getSupabase>>, id: string): Promise<Pick<BillDetail, "summary" | "subjects">> {
+  const [summary, subjects] = await Promise.all([
+    db.from("bill_summaries").select("version_code, action_date, action_desc, text").eq("bill_id", id).maybeSingle(),
+    db.from("bills").select("subjects").eq("id", id).maybeSingle(),
+  ]);
+  if (summary.error && !schemaNotReady(summary.error)) throw new Error(`bill ${id} summary: ${summary.error.message}`);
+  if (subjects.error && !schemaNotReady(subjects.error)) throw new Error(`bill ${id} subjects: ${subjects.error.message}`);
+  const list = subjects.error ? null : ((subjects.data as { subjects: string[] | null } | null)?.subjects ?? null);
+  return { summary: summary.error ? null : ((summary.data as BillSummary | null) ?? null), subjects: list };
+}
+
+// ---------------------------------------------------------------------------
+// Topics (CRS legislative subjects) across a Congress.
+// ---------------------------------------------------------------------------
+
+export type TopicCounts =
+  | {
+      state: "ok";
+      topics: { subject: string; bills: number }[];
+      /** Bills of the Congress whose subjects haven't been read yet, and all its bills: the first read takes about a day. */
+      unread: number;
+      total: number;
+    }
+  | { state: "not_ready" };
+
+/** Each subject used in a Congress, with how many bills carry it, A to Z (bill_subject_counts). */
+export async function topicCounts(congress: number): Promise<TopicCounts | null> {
+  const db = getSupabase(["bills"]);
+  if (!db) return null;
+  // A Congress's subjects number about 1,000 today; Supabase's API caps a response at 1,000 rows,
+  // so read in pages.
+  const [unread, total] = await Promise.all([
+    // A bill whose read failed isn't counted as still to read: it's tried again later, alone.
+    db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress).is("subjects_checked_at", null).is("subjects_failed_at", null),
+    db.from("bills").select("id", { count: "exact", head: true }).eq("congress", congress),
+  ]);
+  if (schemaNotReady(unread.error)) return { state: "not_ready" };
+  for (const r of [unread, total]) if (r.error) throw new Error(`topic coverage: ${r.error.message}`);
+  const topics: { subject: string; bills: number }[] = [];
+  for (let page = 0; page < 20; page++) {
+    const from = page * 1000;
+    const { data, error } = await db.rpc("bill_subject_counts", { p_congress: congress }, { get: true }).range(from, from + 999);
+    if (schemaNotReady(error) || error?.code === "PGRST202") return { state: "not_ready" };
+    if (error) throw new Error(`topic counts: ${error.message}`);
+    const rows = (data ?? []) as { subject: string; bills: number }[];
+    topics.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return { state: "ok", topics, unread: unread.count ?? 0, total: total.count ?? 0 };
 }
 
 /** Votes linked to the bill (votes.linked_bill_id) and votes its actions cite, once each, newest first. */

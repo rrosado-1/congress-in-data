@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BillItem } from "@/components/BillItem";
 import { Stamp } from "@/components/Stamp";
-import { BILL_STAGE_KEYS, BILL_STAGES, BILL_TYPE_KEYS, BILL_TYPES, billListState, billsHref, isUnfiltered, type BillListState } from "@/lib/bill-view";
+import { BILL_STAGE_KEYS, BILL_STAGES, BILL_TYPE_KEYS, BILL_TYPES, billListState, billsHref, isUnfiltered, NO_FILTERS, type BillListState } from "@/lib/bill-view";
 import { BILL_PAGE_SIZE, listBills } from "@/lib/bills";
 import { congressChoices, currentCongress, pickCongress } from "@/lib/congress";
 import { listDescription } from "@/lib/page-meta";
@@ -37,6 +37,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
       <h1>Bills and resolutions</h1>
       <p className="lede">
         Every bill and resolution of the {ordinal(s.congress)} Congress from Congress.gov, with the stage each has reached. Newest action first.
+        Or <Link href={s.congress === latest ? "/bills/topics" : `/bills/topics?congress=${s.congress}`}>browse by topic</Link>.
       </p>
 
       {choices.length > 1 ? (
@@ -48,6 +49,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
       <form className="filters" method="get" action="/bills" role="search" aria-label="Find bills">
         {s.congress !== latest ? <input type="hidden" name="congress" value={s.congress} /> : null}
         {s.policy ? <input type="hidden" name="policy" value={s.policy} /> : null}
+        {s.subject ? <input type="hidden" name="subject" value={s.subject} /> : null}
         <label className="q">
           Number or words in the title
           <input className="field" type="search" name="q" defaultValue={s.q} placeholder="H.R. 30, or border security" maxLength={100} />
@@ -86,14 +88,21 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
           <button className="btn" type="submit">
             Show bills
           </button>
-          {!isUnfiltered(s) ? <Link href={billsHref(s, { type: "all", stage: "all", chamber: "all", policy: "", q: "" }, latest)}>Clear</Link> : null}
+          {!isUnfiltered(s) ? <Link href={billsHref(s, NO_FILTERS, latest)}>Clear</Link> : null}
         </div>
       </form>
-      {s.policy ? (
+      {s.policy || s.subject ? (
         <div className="chips" style={{ marginBottom: 18 }}>
-          <Link className="chip" data-on href={href({ policy: "" })} aria-label={`Policy area: ${s.policy}. Remove this filter`}>
-            Policy area: {s.policy} ✕
-          </Link>
+          {s.policy ? (
+            <Link className="chip" data-on href={href({ policy: "" })} aria-label={`Policy area: ${s.policy}. Remove this filter`}>
+              Policy area: {s.policy} ✕
+            </Link>
+          ) : null}
+          {s.subject ? (
+            <Link className="chip" data-on href={href({ subject: "" })} aria-label={`Topic: ${s.subject}. Remove this filter`}>
+              Topic: {s.subject} ✕
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -111,7 +120,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
       ) : list.bills.length === 0 ? (
         <p className="note" role="status">
           No bills match.{" "}
-          {!isUnfiltered(s) ? <Link href={billsHref(s, { type: "all", stage: "all", chamber: "all", policy: "", q: "" }, latest)}>Clear the filters</Link> : null}
+          {!isUnfiltered(s) ? <Link href={billsHref(s, NO_FILTERS, latest)}>Clear the filters</Link> : null}
         </p>
       ) : (
         <>

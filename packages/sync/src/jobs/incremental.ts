@@ -18,15 +18,25 @@
  * actions, cosponsors and committees, within the run's 700 requests and 15 minutes (see
  * bills/incremental.ts); then votes are linked to the bills whose actions cite them. Bills run
  * after the votes, so a busy day of new bills never holds up a roll call.
+ *
+ * Bill summaries and topic tags (Dec 9, 2026): after the bills, the summaries Congress.gov listed
+ * since the last ones stored, then the subjects of up to 300 bills that are due (never read,
+ * changed since, or, for the current Congress, read over two weeks ago), within what's left of the run's requests and
+ * EXTRAS_STEP_MS (see bills/extras.ts).
  */
 import { RunStoppedError } from "../budget.js";
-import { readIncrementalCursor, syncRecentBills } from "../bills/incremental.js";
+import { createBillApi } from "../bills/api.js";
+import { refreshSubjects, subjectsLimit, syncSummaries } from "../bills/extras.js";
+import { billCongresses, FIRST_BILL_CONGRESS, readIncrementalCursor, syncRecentBills } from "../bills/incremental.js";
 import { linkVotesToBills } from "../bills/link.js";
 import { log } from "../log.js";
 import { latestCursor } from "../sync-runs.js";
 import type { JobContext } from "./context.js";
 import { memberIndex, retryNewMembersVotes, syncRecentVotes, type RetryStats } from "./votes.js";
 import { brief } from "../votes/ingest.js";
+
+/** The summary and subject steps' time limit within one 30-minute run. */
+export const EXTRAS_STEP_MS = 8 * 60_000;
 
 export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknown }> {
   const index = await memberIndex(ctx);
@@ -68,7 +78,69 @@ export async function runIncremental(ctx: JobContext): Promise<{ cursor?: unknow
     errors.push(error);
   }
 
+  // Summaries and subjects, unless the bill step already stopped on the run's budget or time. Each
+  // has its own error handling, so one failing doesn't skip the other.
+  if (!stopped) {
+    const deadline = ctx.now().getTime() + EXTRAS_STEP_MS;
+    const api = createBillApi(ctx, { deadline });
+    const congresses = billCongresses(ctx.now());
+    try {
+      ctx.summary.bill_summaries = await syncSummaries(ctx, api, congresses, { deadline });
+      log("info", "incremental: summaries", { summaries: ctx.summary.bill_summaries });
+    } catch (error) {
+      if (error instanceof RunStoppedError) stopped = error;
+      else if (notMigrated(error)) ctx.summary.bill_summaries = skippedStep("summaries", error);
+      else {
+        log("error", "incremental: summaries failed", { error: error instanceof Error ? error.message : String(error) });
+        ctx.summary.bill_summaries = { error: error instanceof Error ? error.message : String(error) };
+        errors.push(error);
+      }
+    }
+    if (!stopped) {
+      try {
+        const subjects = await refreshSubjects(ctx, api, {
+          limit: subjectsLimit(ctx.budget.remaining),
+          minCongress: FIRST_BILL_CONGRESS,
+          recheckFrom: congresses[congresses.length - 1]!,
+          deadline,
+        });
+        const { stopped: subjectStop, failed, ...counts } = subjects;
+        ctx.summary.bill_subjects = {
+          ...counts,
+          failed: failed.length,
+          failedIds: failed.slice(0, 20),
+          ...(subjectStop ? { stopped: subjectStop === "failures" ? "failures" : subjectStop.reason } : {}),
+        };
+        log("info", "incremental: subjects", { subjects: ctx.summary.bill_subjects });
+        if (subjectStop instanceof RunStoppedError) stopped = subjectStop;
+      } catch (error) {
+        if (notMigrated(error)) ctx.summary.bill_subjects = skippedStep("subjects", error);
+        else {
+          log("error", "incremental: subjects failed", { error: error instanceof Error ? error.message : String(error) });
+          ctx.summary.bill_subjects = { error: error instanceof Error ? error.message : String(error) };
+          errors.push(error);
+        }
+      }
+    }
+  }
+
   if (errors.length > 0) throw errors[0];
   if (stopped) throw stopped;
   return {};
+}
+
+/**
+ * A missing table or column (42P01, 42703): a run that starts after a deploy but before the
+ * summaries migration is applied skips the step rather than failing.
+ */
+function notMigrated(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === "42P01" || code === "42703";
+}
+
+/** Logs a step skipped for a missing table or column, and what the run summary records for it. */
+function skippedStep(step: string, error: unknown): { skipped: string; error: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  log("warn", `incremental: ${step} skipped (missing table or column; is the summaries migration applied?)`, { error: message });
+  return { skipped: "missing table or column", error: message };
 }

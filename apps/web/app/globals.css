@@ -348,3 +348,15 @@ details.more[open]>summary .c{display:inline}
 .flabel{font:600 12px var(--font-sans),system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
 .fclear{display:inline-flex;align-items:center;min-height:38px;margin-top:10px;font-weight:600;font-size:14px;color:var(--teal)}
 @media(prefers-reduced-motion:reduce){.fdrawer .fchev{transition:none}}
+/* CRS summaries and topics on a bill page, and the topics page */
+.crs{max-width:68ch}
+.crs p{margin:10px 0 0;line-height:1.55}
+.crs .crsh{font-weight:700}
+.crs ul,.crs ol{margin:8px 0 0;padding-left:22px;line-height:1.55}
+.crs li+li{margin-top:4px}
+.topics a{text-decoration:none;color:var(--ink)}
+.topics span{font-size:14px;padding:4px 11px;white-space:normal}
+.topics a:hover span{border-color:var(--teal);color:var(--teal)}
+.topiclist{list-style:none;margin:8px 0 0;padding:0;columns:3 260px;column-gap:28px}
+.topiclist li{break-inside:avoid;padding:3px 0;font-size:15px}
+.topiclist .note{font-size:13px;margin:0}
