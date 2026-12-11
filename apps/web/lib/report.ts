@@ -20,7 +20,7 @@ export type ParseResult = { ok: true; value: ReportInput } | { ok: false; error:
 
 /** Same limits as the table's check constraints, so a bad request fails here, not in the database. */
 export function parseReport(body: unknown): ParseResult {
-  if (!body || typeof body !== "object") return { ok: false, error: "Send the report as JSON." };
+  if (!body || typeof body !== "object") return { ok: false, error: "That report couldn't be read. Reload the page and try again." };
   const b = body as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const message = str(b.message);

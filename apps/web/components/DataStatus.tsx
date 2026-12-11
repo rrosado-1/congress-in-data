@@ -2,7 +2,7 @@ import { stampTime } from "@/lib/format";
 import { getSupabase, SYNC_STATUS_TAG } from "@/lib/supabase";
 import { readSyncStatus, staleAfterHours, type JobStatus, type RunRow, type SyncJob } from "@/lib/sync-status";
 
-const JOB_TEXT: Record<SyncJob, { name: string; does: string }> = {
+export const JOB_TEXT: Record<SyncJob, { name: string; does: string }> = {
   incremental: { name: "Latest votes and bills", does: "New roll calls and bill changes, checked every 30 minutes" },
   nightly: { name: "Overnight check", does: "Rechecks the past week, members, committees and party statistics" },
   backfill: { name: "Earlier bills", does: "Adds votes and bills from earlier in the Congress, once an hour" },

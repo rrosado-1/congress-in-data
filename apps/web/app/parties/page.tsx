@@ -83,7 +83,7 @@ export default async function PartiesPage({ searchParams }: { searchParams: Sear
       {!data ? (
         <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : data.state === "not_ready" ? (
-        <p className="note">Party statistics aren&apos;t available yet. They appear once they&apos;ve been worked out from the stored votes.</p>
+        <p className="note">Party statistics aren&apos;t available yet. They appear once they&apos;ve been worked out from the votes.</p>
       ) : (
         <>
           <JumpLinks links={CHAMBERS.map((c) => ({ href: `#${c}`, label: chamberName(c) }))} />

@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   try {
     body = JSON.parse(raw);
   } catch {
-    return reply(400, "Send the report as JSON.");
+    return reply(400, "That report couldn't be read. Reload the page and try again.");
   }
   const parsed = parseReport(body);
   if (!parsed.ok) return reply(400, parsed.error);

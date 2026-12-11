@@ -61,7 +61,7 @@ export default function DataPage() {
             committee and subcommittee names; and the House&apos;s roll calls, for the cross-check above. From <a href="https://www.congress.gov/">Congress.gov</a>, the Library of Congress&apos;s legislative information site,
             through its public data service.
             <p className="note">
-              Changed bills, new summaries and topics are checked for every 30 minutes (topics are checked again when a bill changes, and every two weeks during its Congress); the cross-check, committee names and the list of laws each
+              Changed bills, new summaries and topics are looked for every 30 minutes (topics are checked again when a bill changes, and every two weeks during its Congress); the cross-check, committee names and the list of laws each
               night. No licence is stated for this data; Congress.gov&apos;s data service links to the
               Library of Congress&apos;s general{" "}
               <a href="https://www.loc.gov/legal/">legal notices</a>.
@@ -72,7 +72,7 @@ export default function DataPage() {
             Each member&apos;s photo is the one on their Congress.gov profile, shown directly from Congress.gov. Congress.gov gives a credit with each photo, such as &ldquo;Image
             courtesy of the Member&rdquo; or &ldquo;Official U.S. Senate Photo&rdquo;, and the member&apos;s page shows it under
             the photo. Without a photo, the member&apos;s initials stand in.
-            <p className="note">Photos and credits are refreshed each night. We found no stated reuse terms for these photos on Congress.gov beyond the credit it gives with each one.</p>
+            <p className="note">Photo links and credits are refreshed each night. We found no stated reuse terms for these photos on Congress.gov beyond the credit it gives with each one.</p>
           </dd>
           <dt>Members, party history and committee rosters: congress-legislators</dt>
           <dd>
@@ -150,8 +150,8 @@ export default function DataPage() {
         </p>
         <p className="note" style={{ maxWidth: "68ch" }}>
           {open ? "The report form" : "Once the report form opens, it"} stores your message, the email address if you give one,
-          and the page you sent it from. To limit how many reports one visitor can send, it also stores a scrambled code made from your IP
-          address that can&apos;t be turned back into it, never the address itself; that code is deleted once it&apos;s a day old, the next time a report comes in. The form&apos;s bot check is
+          and the page you sent it from. To limit how many reports one visitor can send, it also stores a code made from your IP
+          address with a secret key, instead of the address itself; that code is deleted the next time anyone sends a report after it&apos;s a day old. The form&apos;s bot check is
           Cloudflare Turnstile, which loads only when you open the form.
         </p>
       </section>

@@ -81,3 +81,14 @@ describe("/data", () => {
     expect(ISSUES_URL).toMatch(/^https:\/\/github\.com\/[^/]+\/congress-in-data\/issues$/);
   });
 });
+
+describe("the update status panel", () => {
+  it("labels updates and results in plain words", async () => {
+    const { JOB_TEXT, runText } = await vi.importActual<typeof import("../components/DataStatus")>("../components/DataStatus");
+    const words = JSON.stringify(Object.values(JOB_TEXT));
+    expect(words).not.toMatch(/sync|backfill|incremental|nightly|cron|job/i);
+    expect(runText(null)).toBe("None yet");
+    expect(runText({ status: "running", started_at: "2026-12-02T11:00:00Z", finished_at: null } as never)).toMatch(/^In progress since /);
+    expect(runText({ status: "partial", started_at: "2026-12-02T11:00:00Z", finished_at: "2026-12-02T11:13:00Z" } as never)).toMatch(/^Partly finished, /);
+  });
+});

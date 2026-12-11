@@ -553,7 +553,7 @@ function BillList({
                     ) : (
                       <b>{billLabel(b.billId)}</b>
                     )}
-                    <span className="note">Not loaded yet</span>
+                    <span className="note">Not added yet</span>
                   </div>
                   {activity}
                 </li>

@@ -196,12 +196,12 @@ export default async function BillPage({ params }: { params: Params }) {
       <section className="sec" aria-labelledby="timeline">
         <h2 id="timeline">Actions</h2>
         {timeline.length === 0 ? (
-          <p className="note">No actions are stored for this bill yet.</p>
+          <p className="note">No actions have been added for this bill yet.</p>
         ) : (
           <>
             <p className="note">
               Oldest first. A step recorded by more than one office is shown once.
-              {detail.actionsCapped ? ` Only the first ${actions.length.toLocaleString("en-US")} stored actions are shown.` : null}
+              {detail.actionsCapped ? ` Only the first ${actions.length.toLocaleString("en-US")} actions are shown.` : null}
             </p>
             <ol className="tl">
               {timeline.map((e) => (
@@ -242,7 +242,7 @@ export default async function BillPage({ params }: { params: Params }) {
               </ul>
             </>
           ) : (b.cosponsor_count ?? 0) > 0 ? (
-            <p className="note">Congress.gov lists {b.cosponsor_count}; the list isn&apos;t stored yet.</p>
+            <p className="note">Congress.gov lists {b.cosponsor_count}; the list hasn&apos;t been added here yet.</p>
           ) : (
             <p className="note">None.</p>
           )}

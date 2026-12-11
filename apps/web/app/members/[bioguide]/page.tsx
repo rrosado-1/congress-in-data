@@ -514,7 +514,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
     return (
       <section className="sec" id="bills">
         <h2>Bills</h2>
-        <p className="note">Bills appear once they&apos;ve loaded from Congress.gov.</p>
+        <p className="note">Bills will appear once they&apos;ve been added from Congress.gov.</p>
       </section>
     );
   }
