@@ -91,7 +91,7 @@ export default async function CommitteePage({ params, searchParams }: { params: 
   if (!parsed.canonical) permanentRedirect(committeeHref(code, s, latest));
 
   const [detail, load] = await Promise.all([getCommittee(code, s.congress), billLoad(s.congress)]);
-  if (detail === null) return <p className="note">The database isn&apos;t connected yet.</p>;
+  if (detail === null) return <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>;
   if (detail === "missing") notFound();
   if (detail.state === "not_ready") {
     return (
@@ -101,7 +101,7 @@ export default async function CommitteePage({ params, searchParams }: { params: 
         </div>
         <h1>Committee {code.toUpperCase()}</h1>
         <p className="lede" role="status">
-          Committees appear after the next nightly sync. Meanwhile each bill&apos;s page lists the committees it was referred to.
+          Committees will appear after the next overnight update. Meanwhile each bill&apos;s page lists the committees it was referred to.
         </p>
       </>
     );
@@ -333,10 +333,10 @@ async function Committee({
       <section className="sec" aria-labelledby="h-bills">
         <h2 id="h-bills">Bills</h2>
         {load && load.unfinished ? (
-          <p className="note">The bill load isn&apos;t finished yet, so these counts may be incomplete.</p>
+          <p className="note">The site is still adding this Congress&apos;s bills, so these counts may be incomplete.</p>
         ) : null}
         {!d.counts ? (
-          <p className="note">Bill counts appear once the site&apos;s database update is applied.</p>
+          <p className="note">Bill counts aren&apos;t available yet.</p>
         ) : !own || own.bills === 0 ? (
           <p className="note">
             No {ordinal(s.congress)} Congress bill lists activity by this committee itself{subSum ? "; see its subcommittees" : ""}.
@@ -395,12 +395,12 @@ async function Committee({
 function FunnelSection({ own, unstaged }: { own: BillCounts; unstaged: number | null }) {
   const bills = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"}`;
   if (unstaged === null) {
-    return <p className="note" style={{ marginTop: 22 }}>How far the referred bills got appears once the site&apos;s database update is applied.</p>;
+    return <p className="note" style={{ marginTop: 22 }}>How far the referred bills got isn&apos;t available yet.</p>;
   }
   const f = billFunnel(own, unstaged);
   const why = (
     <>
-      Bills loaded before stages were worked out get theirs after the bill load. <Link href="/methodology#committee-counts">More</Link>
+      The site fills in the missing stages over time. <Link href="/methodology#committee-counts">More</Link>
     </>
   );
   if (f.known === 0) {
@@ -506,7 +506,7 @@ function BillList({
       </div>
       {!bills ? null : bills.state === "not_ready" ? (
         <p className="note" role="status">
-          The bill list appears once the site&apos;s database update is applied.
+          The bill list isn&apos;t available yet.
         </p>
       ) : bills.bills.length === 0 && s.page > 1 && bills.total > 0 ? (
         <p className="note" role="status">
@@ -553,7 +553,7 @@ function BillList({
                     ) : (
                       <b>{billLabel(b.billId)}</b>
                     )}
-                    <span className="note">Not loaded yet</span>
+                    <span className="note">Not added yet</span>
                   </div>
                   {activity}
                 </li>

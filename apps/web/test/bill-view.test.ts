@@ -59,8 +59,8 @@ describe("bill stages", () => {
   it("labels each stage, and says so when a bill has none yet", () => {
     expect(stageLabel("became_law")).toBe("Became law");
     expect(stageLabel("passed_both")).toBe("Passed both chambers");
-    expect(stageLabel(null)).toBe("Status not derived yet");
-    expect(stageLabel("something_new")).toBe("Status not derived yet");
+    expect(stageLabel(null)).toBe("Stage not worked out yet");
+    expect(stageLabel("something_new")).toBe("Stage not worked out yet");
   });
 
   it("names the chamber a bill passed when the status code says", () => {

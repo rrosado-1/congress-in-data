@@ -107,10 +107,10 @@ export default async function BillsPage({ searchParams }: { searchParams: Search
       ) : null}
 
       {!list ? (
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : list.state === "not_ready" || (list.bills.length === 0 && list.congressTotal === 0) ? (
         <p className="note" role="status">
-          Bills for the {ordinal(s.congress)} Congress are still loading from Congress.gov. They&apos;ll appear here as the sync reads them;
+          Bills for the {ordinal(s.congress)} Congress are still being added from Congress.gov. They&apos;ll appear here as they come in;
           meanwhile every roll call is on the <Link href="/votes">votes list</Link>.
         </p>
       ) : list.bills.length === 0 && s.page > 1 ? (

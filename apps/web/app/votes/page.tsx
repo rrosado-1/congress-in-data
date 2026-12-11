@@ -114,9 +114,9 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
       ) : null}
 
       {!list ? (
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : tagDef && !list.tagsAvailable ? (
-        <p className="note">Vote tags appear once the site&apos;s database update is applied.</p>
+        <p className="note">Vote tags aren&apos;t available yet.</p>
       ) : list.votes.length === 0 ? (
         <p className="note">
           {chamber === "all" && nominations === "all" && tag === "any" && page === 1 ? `No votes in the ${ordinal(congress)} Congress yet.` : "No votes match."}
@@ -209,7 +209,7 @@ export default async function VotesPage({ searchParams }: { searchParams: Search
               </tbody>
             </table>
           </div>
-          {!list.talliesAvailable ? <p className="note">Party breakdowns appear once the site&apos;s database update is applied.</p> : null}
+          {!list.talliesAvailable ? <p className="note">Party breakdowns aren&apos;t available yet.</p> : null}
           <nav className="pager" aria-label="Pages">
             {page > 1 ? <Link href={href({ page: page - 1 })}>Newer</Link> : <span />}
             <span className="note">

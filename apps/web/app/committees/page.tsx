@@ -70,7 +70,7 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
     return (
       <>
         {header}
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       </>
     );
   }
@@ -79,7 +79,7 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
       <>
         {header}
         <p className="note" role="status" style={{ marginTop: 18 }}>
-          Committees appear after the next nightly sync. Meanwhile each bill&apos;s page lists the committees it was referred to.
+          Committees will appear after the next overnight update. Meanwhile each bill&apos;s page lists the committees it was referred to.
         </p>
       </>
     );
@@ -114,9 +114,9 @@ export default async function CommitteesPage({ searchParams }: { searchParams: S
         </p>
       )}
       {load && load.unfinished ? (
-        <p className="note">The bill load isn&apos;t finished yet, so the bill counts may be incomplete.</p>
+        <p className="note">The site is still adding this Congress&apos;s bills, so the bill counts may be incomplete.</p>
       ) : null}
-      {!counts ? <p className="note">Bill counts appear once the site&apos;s database update is applied.</p> : null}
+      {!counts ? <p className="note">Bill counts aren&apos;t available yet.</p> : null}
       {list.capped ? <p className="note">Only part of the list could be read; some committees or members may be missing.</p> : null}
 
       <JumpLinks links={COMMITTEE_CHAMBERS.filter((ch) => tree[ch].length > 0).map((ch) => ({ href: `#${ch}`, label: CHAMBER_HEADINGS[ch] }))} />

@@ -85,14 +85,14 @@ export default async function MethodologyPage() {
               </dd>
               <dt id="stages">Bill stages</dt>
               <dd>
-                Each bill&apos;s stage is worked out from its actions on Congress.gov, read oldest first, with the rules of the
-                unitedstates/congress project&apos;s bill_info script: Introduced, Referred to committee, Reported by committee,
+                Each bill&apos;s stage is worked out from its actions on Congress.gov, read oldest first, with the bill-status rules of the
+                open unitedstates/congress project: Introduced, Referred to committee, Reported by committee,
                 Passed one chamber, Passed both chambers, Presented to President, Became law, Vetoed, Veto overridden and Failed
                 passage, plus Agreed to (where a simple or concurrent resolution ends) and Sent to the states (a constitutional
                 amendment, which skips the President). A bill page marks the action that set the stage. Where an action cites a roll
                 call the site holds, the vote&apos;s own result decides whether it passed. A bill Congress.gov lists as a law is
                 &ldquo;Became law&rdquo; whatever its actions say. An action whose wording no rule recognizes leaves the stage where it
-                was, and is counted so the rules can be extended. For a bill that failed, the tracker shows the chambers that had
+                was, and is noted so the rules can be improved. For a bill that failed, the tracker shows the chambers that had
                 passed it first, read from those passages in its actions. Until a bill&apos;s stage is worked out, only Introduced is
                 marked.
               </dd>
@@ -202,7 +202,7 @@ export default async function MethodologyPage() {
               </dd>
               <dt>Updates</dt>
               <dd>
-                Party statistics are worked out again after each sync that stores new or changed votes, and after each nightly sync. If that
+                Party statistics are recalculated whenever new or changed votes come in, and again each night. If a recalculation
                 fails, the previous figures stay up until the next one succeeds.
               </dd>
             </dl>
@@ -242,7 +242,7 @@ export default async function MethodologyPage() {
               <dd>
                 The most alike are the five with the highest agreement, and the least alike the five with the lowest among the
                 rest, so nobody appears in both. When two members have the same agreement, the one with more shared votes comes
-                first, then the lower Bioguide ID. A member compared with nine or fewer others has a shorter second list.
+                first, then the one whose official member ID (Bioguide ID) comes first. A member compared with nine or fewer others has a shorter second list.
               </dd>
               <dt id="similarity-parties">Independents and nominations</dt>
               <dd>
@@ -252,7 +252,7 @@ export default async function MethodologyPage() {
                 <a href="#nomination-switch">nomination switch</a> on the member&apos;s page counts them, as for party statistics.
               </dd>
               <dt>Updates</dt>
-              <dd>The lists are worked out again with the party statistics, after each sync that stores new or changed votes.</dd>
+              <dd>The lists are recalculated with the party statistics, whenever new or changed votes come in.</dd>
             </dl>
           </section>
 
@@ -350,17 +350,17 @@ export default async function MethodologyPage() {
             <dl className="defs">
               <dt>Where it comes from</dt>
               <dd>
-                At each nightly sync the site reads Congress.gov&apos;s list of the Congress&apos;s House, Senate and joint committees and their
+                Each night the site reads Congress.gov&apos;s list of the Congress&apos;s House, Senate and joint committees and their
                 subcommittees, by Congress.gov&apos;s committee code (such as HSJU00 for House Judiciary; codes ending in 00 are full committees).
                 Names are kept for each Congress, so a committee renamed in a later Congress keeps its old name on that Congress&apos;s pages. Where
                 Congress.gov doesn&apos;t list a committee, the name comes from the{" "}
                 <a href="https://github.com/unitedstates/congress-legislators">congress-legislators</a> project, which also supplies each
-                committee&apos;s website and jurisdiction text. Congress.gov publishes no committee membership; the rosters are congress-legislators&apos;
-                files, read in the same sync.
+                committee&apos;s website and jurisdiction text. Congress.gov publishes no committee membership; the rosters come from
+                congress-legislators, read at the same time.
               </dd>
               <dt id="committee-history">Rosters over time</dt>
               <dd>
-                The roster file is a snapshot of today&apos;s committees, with no start or end dates. The site compares each nightly sync&apos;s snapshot with
+                The roster list is a snapshot of today&apos;s committees, with no start or end dates. The site compares each night&apos;s snapshot with
                 the last one and keeps, for each member on each committee, the first and last day it saw them there. So the dates are when the site
                 saw a change, within a day, not when the House or Senate made it, and pages say &ldquo;seen from&rdquo; and &ldquo;until&rdquo;
                 rather than joined and left. Nothing is known from before the first snapshot: a member who left a committee earlier in the Congress
@@ -394,15 +394,15 @@ export default async function MethodologyPage() {
                 <b> Marked up</b>: the committee held a markup. <b>Reported</b>: the committee reported it, or reported it as an original
                 measure. <b>Discharged</b>: the committee was discharged from it. <b>Other activity</b>: activity Congress.gov doesn&apos;t name
                 (&ldquo;Unknown&rdquo;). A bill with several kinds of activity is counted under each, once. How far referred bills got goes
-                by each bill&apos;s stage as the site last derived it from its actions: reported by a committee (any committee) or any later
+                by each bill&apos;s stage as the site last worked it out from its actions: reported by a committee (any committee) or any later
                 stage; passed one or both chambers (for a simple resolution, agreed to; this includes bills sent to the President or vetoed);
-                became law, including over a veto. A bill that failed a vote counts in neither of the last two. Bills stored before stages were
-                derived, or loaded since and not yet reached, have no stage on record: they&apos;re left out of these figures and their shares,
-                and the page says how many there are, until the site&apos;s status upkeep fills their stages in. A full committee&apos;s counts
+                became law, including over a veto. A bill that failed a vote counts in neither of the last two. Bills whose stage the site hasn&apos;t
+                worked out yet have no stage on record: they&apos;re left out of these figures and their shares,
+                and the page says how many there are, until their stages are filled in. A full committee&apos;s counts
                 are for its own code only, so a bill isn&apos;t counted again for activity in its subcommittees; that activity is on each
                 subcommittee&apos;s page. The full committee&apos;s page adds the subcommittees&apos; counts up in one line, where a bill active
-                in more than one subcommittee is counted once for each. Until the bill load of a new Congress has finished, the counts
-                grow as bills are stored.
+                in more than one subcommittee is counted once for each. While the site is still adding a new Congress&apos;s bills, the counts
+                grow as bills come in.
               </dd>
             </dl>
           </section>
@@ -441,8 +441,8 @@ export default async function MethodologyPage() {
               </dd>
               <dt>Updates</dt>
               <dd>
-                The feed is rebuilt after each sync that stores new or changed votes or bills, which is set to run every 30 minutes, and once a
-                night. Until the bill load of a new Congress has finished, bill steps and counts of new bills can be incomplete.
+                The feed is updated whenever new or changed votes or bills come in (the site checks for them every 30 minutes), and again
+                each night. While the site is still adding a new Congress&apos;s bills, bill steps and counts of new bills can be incomplete.
               </dd>
             </dl>
           </section>

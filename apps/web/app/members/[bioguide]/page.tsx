@@ -67,7 +67,7 @@ export default async function MemberPage({ params, searchParams }: { params: Par
   // The address keeps the Congress only when it isn't the current one.
   const shownCongress = congress === latest ? null : congress;
   const [data, synced] = await Promise.all([getMember(bioguide), lastSynced()]);
-  if (data === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
+  if (data === undefined) return <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>;
   if (data === null) notFound();
   const { member, votes } = data;
   const [stats, bills, committees, similarity] = await Promise.all([
@@ -261,7 +261,7 @@ function Statistics({
       <section className="sec" id="unity">
         <h2>Party unity and missed votes</h2>
         <p className="note" role="status">
-          These figures appear once the site&apos;s database update is applied and the next sync has run.
+          These figures aren&apos;t available yet.
         </p>
       </section>
     );
@@ -439,7 +439,7 @@ function SimilaritySection({
       <section className="sec" id="similarity">
         <h2>Who they vote with</h2>
         <p className="note" role="status">
-          These lists appear once the site&apos;s database update is applied and the next sync has run.
+          These lists aren&apos;t available yet.
         </p>
       </section>
     );
@@ -514,7 +514,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
     return (
       <section className="sec" id="bills">
         <h2>Bills</h2>
-        <p className="note">Bills appear once they&apos;ve loaded from Congress.gov.</p>
+        <p className="note">Bills will appear once they&apos;ve been added from Congress.gov.</p>
       </section>
     );
   }
@@ -563,7 +563,7 @@ function BillsSection({ bills }: { bills: MemberBills | null }) {
 
 type Member = NonNullable<Awaited<ReturnType<typeof getMember>>>["member"];
 
-const NOT_READY = "Committees appear after the next nightly sync.";
+const NOT_READY = "Committees will appear after the next overnight update.";
 
 function CommitteesSection({
   data,

@@ -64,12 +64,31 @@ describe("/data", () => {
   it("states licences only where the source states one", () => {
     const html = render();
     expect(html.match(/CC0 1\.0/g)?.length).toBe(2);
-    expect(html).toContain("No licence is stated for its data");
-    expect(html).toContain("We found no stated terms of use for these files.");
-    expect(html).toContain("We found no stated terms for reusing these files on senate.gov.");
+    expect(html).toContain("No licence is stated for this data");
+    expect(html).toContain("We found no stated terms of use for these records.");
+    expect(html).toContain("We found no stated terms for reusing these records on senate.gov.");
+  });
+
+  it("names no hosting service, job or file format, only public sources", () => {
+    for (const reportsOn of [false, true]) {
+      for (const [key, value] of Object.entries(OPEN)) vi.stubEnv(key, reportsOn ? value : "");
+      const html = render();
+      expect(html).not.toMatch(/supabase|vercel|\bsync|backfill|incremental|nightly|database|\bAPI\b|\bXML\b|JSON|README|\bhash\b/i);
+    }
   });
 
   it("uses a plain https link to the public tracker", () => {
     expect(ISSUES_URL).toMatch(/^https:\/\/github\.com\/[^/]+\/congress-in-data\/issues$/);
+  });
+});
+
+describe("the update status panel", () => {
+  it("labels updates and results in plain words", async () => {
+    const { JOB_TEXT, runText } = await vi.importActual<typeof import("../components/DataStatus")>("../components/DataStatus");
+    const words = JSON.stringify(Object.values(JOB_TEXT));
+    expect(words).not.toMatch(/sync|backfill|incremental|nightly|cron|job/i);
+    expect(runText(null)).toBe("None yet");
+    expect(runText({ status: "running", started_at: "2026-12-02T11:00:00Z", finished_at: null } as never)).toMatch(/^In progress since /);
+    expect(runText({ status: "partial", started_at: "2026-12-02T11:00:00Z", finished_at: "2026-12-02T11:13:00Z" } as never)).toMatch(/^Partly finished, /);
   });
 });

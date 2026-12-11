@@ -56,7 +56,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Searc
       ) : null}
 
       {!counts ? (
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : counts.state === "not_ready" ? (
         <p className="note" role="status">
           Topics are still on their way. Meanwhile every bill is on the <Link href="/bills">bills list</Link>.

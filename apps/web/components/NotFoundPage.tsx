@@ -59,8 +59,8 @@ export function NotFoundPage() {
       <p className="lede">
         {route.congress < FIRST_CONGRESS
           ? `The site holds bills from the ${ordinal(FIRST_CONGRESS)} Congress on.`
-          : `Bills of the ${ordinal(route.congress)} Congress are still loading from Congress.gov, or this number hasn't been introduced.`}{" "}
-        <a href={external}>Look for {label} on Congress.gov</a>, or <Link href="/bills">browse the bills loaded so far</Link>.
+          : `Bills of the ${ordinal(route.congress)} Congress are still being added from Congress.gov, or this number hasn't been introduced.`}{" "}
+        <a href={external}>Look for {label} on Congress.gov</a>, or <Link href="/bills">browse the bills added so far</Link>.
       </p>
     </>
   );
