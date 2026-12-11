@@ -151,7 +151,7 @@ export default function DataPage() {
         <p className="note" style={{ maxWidth: "68ch" }}>
           {open ? "The report form" : "Once the report form opens, it"} stores your message, the email address if you give one,
           and the page you sent it from. To limit how many reports one visitor can send, it also stores a code made from your IP
-          address with a secret key, instead of the address itself; that code is deleted the next time anyone sends a report after it&apos;s a day old. The form&apos;s bot check is
+          address with a secret key, instead of the address itself; that code is deleted the next time a report is accepted after it&apos;s a day old. The form&apos;s bot check is
           Cloudflare Turnstile, which loads only when you open the form.
         </p>
       </section>
