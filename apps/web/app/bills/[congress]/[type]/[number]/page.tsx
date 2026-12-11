@@ -61,7 +61,7 @@ export default async function BillPage({ params }: { params: Params }) {
   if (!route) notFound();
   if (!route.canonical) permanentRedirect(`/bills/${route.congress}/${route.type}/${route.number}`);
   const [detail, synced] = await Promise.all([getBill(route.id), lastSynced()]);
-  if (detail === null) return <p className="note">The database isn&apos;t connected yet.</p>;
+  if (detail === null) return <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>;
   if (detail === "missing") notFound();
   const label = billLabel(route.id);
   const external = congressGovBillUrl(route.congress, route.type, route.number);
@@ -70,7 +70,7 @@ export default async function BillPage({ params }: { params: Params }) {
       <>
         <h1>{label}</h1>
         <p className="lede" role="status">
-          Bills are still loading from Congress.gov. Until this one is here, see <a href={external}>{label} on Congress.gov</a>.
+          Bills are still being added from Congress.gov. Until this one is here, see <a href={external}>{label} on Congress.gov</a>.
         </p>
       </>
     );
@@ -162,8 +162,8 @@ export default async function BillPage({ params }: { params: Params }) {
                 Set by the action of {dayDate(setter.date)}: <a href={`#a${setter.seqs[0]}`}>{setter.text.replace(/\.$/, "")}</a>.{" "}
               </>
             ) : null}
-            {b.status_stage ? null : "The stage is derived from the bill's actions once they're stored. "}
-            <Link href="/methodology#stages">How stages are derived</Link>
+            {b.status_stage ? null : "The stage is worked out from the bill's actions once they're in. "}
+            <Link href="/methodology#stages">How stages are worked out</Link>
           </p>
         </div>
       </section>
@@ -189,7 +189,7 @@ export default async function BillPage({ params }: { params: Params }) {
               <VoteTable votes={related} tallies={tallies} showBill />
             </>
           ) : null}
-          {!talliesAvailable ? <p className="note">Party breakdowns appear once the site&apos;s database update is applied.</p> : null}
+          {!talliesAvailable ? <p className="note">Party breakdowns aren&apos;t available yet.</p> : null}
         </section>
       ) : null}
 

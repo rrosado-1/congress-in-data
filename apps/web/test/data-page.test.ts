@@ -64,9 +64,17 @@ describe("/data", () => {
   it("states licences only where the source states one", () => {
     const html = render();
     expect(html.match(/CC0 1\.0/g)?.length).toBe(2);
-    expect(html).toContain("No licence is stated for its data");
-    expect(html).toContain("We found no stated terms of use for these files.");
-    expect(html).toContain("We found no stated terms for reusing these files on senate.gov.");
+    expect(html).toContain("No licence is stated for this data");
+    expect(html).toContain("We found no stated terms of use for these records.");
+    expect(html).toContain("We found no stated terms for reusing these records on senate.gov.");
+  });
+
+  it("names no hosting service, job or file format, only public sources", () => {
+    for (const reportsOn of [false, true]) {
+      for (const [key, value] of Object.entries(OPEN)) vi.stubEnv(key, reportsOn ? value : "");
+      const html = render();
+      expect(html).not.toMatch(/supabase|vercel|\bsync|backfill|incremental|nightly|database|\bAPI\b|\bXML\b|JSON|README|\bhash\b/i);
+    }
   });
 
   it("uses a plain https link to the public tracker", () => {

@@ -80,9 +80,9 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
       </div>
 
       {!page ? (
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : page.state === "not_ready" ? (
-        <p className="note">The activity feed appears once the site&apos;s database update is applied and the next sync has run.</p>
+        <p className="note">The activity feed isn&apos;t available yet.</p>
       ) : (
         <div className="homegrid">
           <section aria-label="Activity">
@@ -119,13 +119,13 @@ function BillLoadNote({ load, congress }: { load: Awaited<ReturnType<typeof bill
   if (load.stored === 0) {
     return (
       <p className="note">
-        The {ordinal(congress)} Congress&apos;s bills are still loading. Roll calls show as they&apos;re published; bills reaching a stage
-        and counts of new bills appear once the bill load has stored them.
+        The {ordinal(congress)} Congress&apos;s bills are still being added. Roll calls show as they&apos;re published; bills reaching a stage
+        and counts of new bills will appear as the bills come in.
       </p>
     );
   }
   if (load.unfinished) {
-    return <p className="note">The bill load isn&apos;t finished yet, so bill steps and counts of new bills may be incomplete.</p>;
+    return <p className="note">The site is still adding this Congress&apos;s bills, so bill steps and counts of new bills may be incomplete.</p>;
   }
   return null;
 }

@@ -87,7 +87,7 @@ export default async function VotePage({ params }: { params: Params }) {
   const { id } = await params;
   if (!VOTE_ID.test(id)) notFound();
   const [detail, synced, link, tagged] = await Promise.all([getVote(id), lastSynced(), getVoteBillLink(id), voteTags([id])]);
-  if (detail === undefined) return <p className="note">The database isn&apos;t connected yet.</p>;
+  if (detail === undefined) return <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>;
   if (detail === null) notFound();
   if (isElection(detail.vote)) return <ElectionPage vote={detail.vote} choices={detail.choices} synced={synced} />;
 

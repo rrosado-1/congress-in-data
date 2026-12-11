@@ -109,7 +109,7 @@ export function isBillStage(value: unknown): value is BillStage {
 
 /** The stage's label, or a plain note for a bill whose status hasn't been derived yet. */
 export function stageLabel(stage: string | null | undefined): string {
-  return isBillStage(stage) ? BILL_STAGES[stage] : "Status not derived yet";
+  return isBillStage(stage) ? BILL_STAGES[stage] : "Stage not worked out yet";
 }
 
 /**

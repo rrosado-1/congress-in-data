@@ -149,7 +149,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Sear
       </p>
 
       {!data ? (
-        <p className="note">The database isn&apos;t connected yet.</p>
+        <p className="note">This information isn&apos;t available right now. Try again in a few minutes.</p>
       ) : all.length === 0 ? (
         <p className="note" role="status">
           No members of the {ordinal(s.congress)} Congress on record yet.
@@ -158,7 +158,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Sear
         <>
           {!statsReady ? (
             <p className="note" role="status">
-              Party unity and missed votes appear once the site&apos;s database update is applied and the next sync has run.
+              Party unity and missed votes aren&apos;t available yet.
             </p>
           ) : null}
           {data.capped ? <p className="note">Only part of the list could be read; some members may be missing.</p> : null}
