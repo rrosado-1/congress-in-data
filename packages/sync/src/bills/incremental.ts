@@ -8,16 +8,19 @@
  *   window's end), saved in sync_runs.cursor.bills, not the run's start time. The filter
  *   takes YYYY-MM-DDTHH:MM:SSZ (checked on a real response: pagination.next keeps it).
  * - Slices, not offsets: a listing's order can differ from one page to the next, so a second page
- *   can repeat bills of the first and miss others. (Inferred from the runs: until Dec 31, 2026 later pages
- *   were read by offset and checked against the page before. From Dec 17 the check failed on
- *   nearly every run, the same way each time, on windows with more than a page of bills, and the
- *   window stayed unfinished for two weeks.) A listing with more bills than its page holds is asked for again with half the
- *   time span, until one page holds the whole slice; the next slice starts where it ended, less a
- *   second. Only a slice of MIN_SLICE_MS that still doesn't fit is read by offset (see readCrowdedSlice).
+ *   can repeat bills of the first and miss others. (Inferred from the runs: until Dec 31, 2026,
+ *   later pages were read by offset and checked against the page before. From Dec 17 the check
+ *   failed on nearly every run, the same way each time, on windows with more than a page of bills,
+ *   and the window stayed unfinished for two weeks.) A listing that counts more bills than a page
+ *   holds is asked for again with half the time span, until one page holds the whole slice; the
+ *   next slice starts where it ended, less a second. Only a slice of MIN_SLICE_MS that still
+ *   doesn't fit is read by offset (see readCrowdedSlice). Congress.gov's count can be higher than
+ *   what it lists (seen on its committee lists), so a short page isn't split if the count fits on
+ *   one: the rest is asked for once, and the slice is split only if there is any.
  * - Congresses: the 119th always (laws and late corrections keep coming after it ends), and the
- *   120th from January 3, 2027, when sessions.ts makes it current. Fixed per window. A Congress
- *   with no bills stored yet is read from its January 3, and a newest Congress that Congress.gov
- *   doesn't list yet (404) counts as having no bills.
+ *   120th from January 3, 2027, when sessions.ts makes it current. Fixed per window. While no bill
+ *   of a later Congress is stored, its listing is read from its January 3, and a 404 means
+ *   Congress.gov doesn't list it yet. Once it has bills, a 404 is an error and keeps the window.
  * - The cursor is saved when the window starts and after every slice, with the time read up to and
  *   the newest update seen so far. A run that stops (its request budget of 700, the hourly quota,
  *   the bill step's 15 minutes) keeps its window, and the next run goes on from the last finished
@@ -37,6 +40,7 @@
  *   is stored, so such a bill is read once more for nothing (see needsFetch).
  */
 import { RunStoppedError } from "../budget.js";
+import { MAX_PAGE_SIZE } from "../congress-gov/client.js";
 import { log } from "../log.js";
 import { planVoteSync } from "../sessions.js";
 import type { JobContext } from "../jobs/context.js";
@@ -84,7 +88,7 @@ export interface RetryBill {
 export interface IncrementalBillCursor {
   /** Newest updateDate processed by a finished window (ISO), or null before the first one. */
   watermark: string | null;
-  /** The window being read; kept until every page of it is done. */
+  /** The window being read; kept until every listing in it is read to the end. */
   window: BillWindow | null;
   /** Bills that failed, read again at the start of the next runs. */
   retry: RetryBill[];
@@ -145,6 +149,12 @@ export function apiDateTime(iso: string): string {
 
 const wholeSecond = (iso: string) => Math.floor(Date.parse(iso) / 1000) * 1000;
 
+/** Whether any bill of a Congress is stored. */
+async function hasBills(ctx: JobContext, congress: number): Promise<boolean> {
+  const [row] = await ctx.sql<{ stored: boolean }[]>`select exists (select 1 from bills where congress = ${congress}) as stored`;
+  return row?.stored ?? false;
+}
+
 /**
  * Where a listing's first slice starts: the window's start, or, for a Congress after the first
  * with no bills stored yet, its January 3 if that's earlier (its first bills may be listed late).
@@ -152,9 +162,8 @@ const wholeSecond = (iso: string) => Math.floor(Date.parse(iso) / 1000) * 1000;
 async function listingStart(ctx: JobContext, congress: number, from: string): Promise<string> {
   if (congress === FIRST_BILL_CONGRESS) return from;
   const began = Date.UTC(congressStartYear(congress), 0, 3);
-  if (began >= Date.parse(from)) return from;
-  const [row] = await ctx.sql<{ stored: boolean }[]>`select exists (select 1 from bills where congress = ${congress}) as stored`;
-  return row?.stored ? from : new Date(began).toISOString();
+  if (began >= Date.parse(from) || (await hasBills(ctx, congress))) return from;
+  return new Date(began).toISOString();
 }
 
 export interface IncrementalBillsOptions {
@@ -165,6 +174,8 @@ export interface IncrementalBillsOptions {
   timeLimitMs?: number;
   /** Failed bills kept for retry (MAX_RETRY_KEPT). */
   maxRetryKept?: number;
+  /** The most bills a listing page holds (MAX_PAGE_SIZE); tests use less. */
+  pageSize?: number;
 }
 
 export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCursor, options: IncrementalBillsOptions): Promise<{ cursor: IncrementalBillCursor; stats: BillStats }> {
@@ -185,6 +196,9 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
   const gaveUp: string[] = [];
   /** Failed bills that didn't fit in the retry list. */
   const listFull: string[] = [];
+  const pageSize = options.pageSize ?? MAX_PAGE_SIZE;
+  /** Listings that counted more bills than Congress.gov would show. */
+  let shortListings = 0;
   const maxKept = options.maxRetryKept ?? MAX_RETRY_KEPT;
   const updateRetry = () => {
     gaveUp.length = 0;
@@ -229,17 +243,27 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       }
       window.newest = newest === null ? null : new Date(newest).toISOString();
     };
-    /** One page of a slice; null when Congress.gov doesn't list this Congress yet. */
+    /** One page of a slice; null when Congress.gov doesn't list this Congress yet (a 404, and none of its bills stored). */
     const list = async (congress: number, start: number, end: number, offset = 0): Promise<BillListPage | null> => {
       checkDeadline(ctx, deadline, "the bill step");
       const query = { fromDateTime: apiDateTime(new Date(start).toISOString()), toDateTime: apiDateTime(new Date(end).toISOString()), offset };
       try {
         return parseBillList(await listPage(api, `/bill/${congress}`, query));
       } catch (error) {
-        const newestCongress = congress !== FIRST_BILL_CONGRESS && congress === window.congresses[window.congresses.length - 1];
-        if (newestCongress && error instanceof CongressGovHttpError && error.status === 404) return null;
+        const notFound = error instanceof CongressGovHttpError && error.status === 404;
+        if (notFound && congress !== FIRST_BILL_CONGRESS && !(await hasBills(ctx, congress))) return null;
         throw error;
       }
+    };
+    /** Whether a slice's first page shows all of its bills (see the note on counts at the top). */
+    const isWhole = async (congress: number, start: number, end: number, page: BillListPage): Promise<boolean> => {
+      const shown = page.bills.length + page.skipped;
+      if (shown >= page.count) return true;
+      if (page.count > pageSize) return false;
+      const rest = await list(congress, start, end, shown);
+      if (rest !== null && rest.bills.length + rest.skipped > 0) return false;
+      shortListings += 1;
+      return true;
     };
     /**
      * A MIN_SLICE_MS slice with more bills than a page: every page by offset, again until as many
@@ -283,7 +307,7 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
           log("info", "incremental: Congress.gov doesn't list this Congress's bills yet", { congress });
           break;
         }
-        const whole = page.bills.length + page.skipped >= page.count;
+        const whole = await isWhole(congress, start, sliceEnd, page);
         const span = sliceEnd - start;
         if (!whole && span > MIN_SLICE_MS) {
           sliceEnd = start + Math.max(MIN_SLICE_MS, Math.floor(span / 2000) * 1000);
@@ -331,6 +355,7 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       window: { from: window.from, to: window.to, congresses: window.congresses },
       ...briefBillStats(stats),
       retry: cursor.retry.length,
+      ...(shortListings > 0 ? { shortListings } : {}),
       ...(gaveUp.length + listFull.length > 0 ? { gaveUp: [...gaveUp, ...listFull] } : {}),
     };
   }

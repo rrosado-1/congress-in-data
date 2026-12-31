@@ -340,6 +340,17 @@ describe("summaries against Postgres", () => {
     expect(after.rows.map((r) => r.text)).toEqual(["Reported version.", "Revised."]);
   });
 
+  it("takes a 404 for a new Congress with no summaries stored as none yet, and any other 404 as an error", async () => {
+    const db = await seeded();
+    const api = fakeApi((path) => (path === "/summaries/120" ? new CongressGovHttpError(path, 404) : { summaries: [item()], pagination: { count: 1 } }));
+    const ctx = context(db);
+    expect(await syncSummaries(ctx, api, [119, 120])).toMatchObject({ listed: 1, written: 1 });
+    expect(ctx.fetchFailures).toEqual([]);
+    await expect(syncSummaries(ctx, fakeApi((path) => new CongressGovHttpError(path, 404)), [119, 120])).rejects.toThrow("HTTP 404");
+    await db.query(`update bill_summaries set congress = 120`);
+    await expect(syncSummaries(ctx, api, [119, 120])).rejects.toThrow("HTTP 404");
+  });
+
   it("stores a read cut short only if it came oldest first", async () => {
     const db = await seeded();
     let n = 0;

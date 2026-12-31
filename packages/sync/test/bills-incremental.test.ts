@@ -141,7 +141,7 @@ describe("syncRecentBills", () => {
 
   it("reads a window with more bills than a page in time slices, never by offset, though the order changes between pages", async () => {
     const run = setup([], { routes: { "/bill/119": timedListing(() => timed(20), unstable) } });
-    const { cursor, stats } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    const { cursor, stats } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 });
     for (let n = 1; n <= 20; n++) expect(run.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
     expect(cursor.window).toBeNull();
     expect(lists(run).every((q) => q.get("offset") === "0")).toBe(true);
@@ -152,7 +152,7 @@ describe("syncRecentBills", () => {
 
   it("covers the window without a gap: each slice starts before the last one's end", async () => {
     const run = setup([], { routes: { "/bill/119": timedListing(() => timed(20), unstable) } });
-    await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 });
     // The slices read are those whose answer fit on the page.
     const read = lists(run)
       .map((q) => ({ from: q.get("fromDateTime")!, to: q.get("toDateTime")! }))
@@ -171,7 +171,7 @@ describe("syncRecentBills", () => {
       },
     });
     const run = setup([], { now: new Date("2026-12-31T19:00:00Z"), routes: { "/bill/119": timedListing(() => timed(20, at), unstable) } });
-    const { cursor } = await syncRecentBills(run.ctx, saved, { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, saved, { save: run.save, pageSize: 8 });
     expect(run.db.bills.size).toBe(20);
     expect(cursor).toEqual(fresh("2026-12-22T07:53:30.000Z"));
     // The next window goes on from there to now.
@@ -187,7 +187,7 @@ describe("syncRecentBills", () => {
       return [...matching.slice(by), ...matching.slice(0, by)].slice(offset, offset + 8);
     };
     const run = setup([], { routes: { "/bill/119": timedListing(() => timed(12, () => "2026-12-02T11:20:00Z"), shuffled) } });
-    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 });
     expect(run.db.bills.size).toBe(12);
     expect(cursor.window).toBeNull();
     expect(run.ctx.fetchFailures).toEqual([]);
@@ -197,7 +197,7 @@ describe("syncRecentBills", () => {
     const entries = [...timed(18, () => "2026-12-02T11:20:00Z"), { entry: listEntry(119, "hr", 19, "2026-12-02"), at: "2026-12-02T11:50:00Z" }];
     // Every page of the crowded second is the same 8 bills.
     const run = setup([], { routes: { "/bill/119": timedListing(() => entries, (matching) => matching.slice(0, 8)) } });
-    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 });
     expect(cursor.window).toBeNull();
     expect(run.db.bills.has("119-hr-19")).toBe(true);
     expect(run.ctx.fetchFailures.length).toBeGreaterThan(0);
@@ -234,7 +234,7 @@ describe("syncRecentBills", () => {
   it("keeps the window when it stops on its budget; the next run goes on from the last finished slice, paying only for unread bills", async () => {
     const route = timedListing(() => timed(20), unstable);
     const first = setup([], { budget: new RequestBudget(30), routes: { "/bill/119": route } });
-    await expect(syncRecentBills(first.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: first.save })).rejects.toBeInstanceOf(RunStoppedError);
+    await expect(syncRecentBills(first.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: first.save, pageSize: 8 })).rejects.toBeInstanceOf(RunStoppedError);
     const kept = first.saved.at(-1)!;
     expect(kept.watermark).toBe("2026-12-02T11:00:00.000Z");
     expect(kept.window).toMatchObject({ from: "2026-12-02T10:00:00.000Z", to: NOW.toISOString(), congressIndex: 0 });
@@ -245,7 +245,7 @@ describe("syncRecentBills", () => {
     expect(first.ctx.fetchFailures).toEqual([]);
 
     const second = setup([], { db: first.db, now: new Date("2026-12-02T12:30:00Z"), routes: { "/bill/119": route } });
-    const { cursor, stats } = await syncRecentBills(second.ctx, kept, { save: second.save });
+    const { cursor, stats } = await syncRecentBills(second.ctx, kept, { save: second.save, pageSize: 8 });
     expect(Date.parse(lists(second)[0]!.get("fromDateTime")!)).toBe(Date.parse(kept.window!.readTo!));
     expect(lists(second)[0]!.get("toDateTime")).toBe("2026-12-02T12:00:00Z");
     // Bills read by the first run are skipped without a request.
@@ -269,7 +269,7 @@ describe("syncRecentBills", () => {
         },
       },
     });
-    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 });
     expect(cursor.window).toBeNull();
     // Bills that left are the next window's; every other one was read.
     for (let n = 1; n <= 20; n++) if (!left.has(String(n))) expect(run.db.bills.has(`119-hr-${n}`), `hr ${n}`).toBe(true);
@@ -291,7 +291,7 @@ describe("syncRecentBills", () => {
       },
     });
     db = run.db;
-    const stop = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save }).catch((e: unknown) => e);
+    const stop = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save, pageSize: 8 }).catch((e: unknown) => e);
     expect(stop).toBeInstanceOf(RunStoppedError);
     expect((stop as RunStoppedError).reason).toBe("time_limit");
     expect(run.db.bills.size).toBeGreaterThan(0);
@@ -318,7 +318,7 @@ describe("syncRecentBills", () => {
     });
     routes["/bill/120"] = timedListing(() => first, unstable);
     const run = setup([], { now: new Date("2027-01-03T18:07:00Z"), routes });
-    const { cursor } = await syncRecentBills(run.ctx, fresh("2027-01-03T17:00:00.000Z"), { save: run.save });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2027-01-03T17:00:00.000Z"), { save: run.save, pageSize: 8 });
     expect([...run.db.bills.values()].filter((b) => b.congress === 120)).toHaveLength(30);
     expect(cursor.window).toBeNull();
   });
@@ -341,6 +341,51 @@ describe("syncRecentBills", () => {
     const day7 = setup([], { db: day3.db, now: new Date("2027-01-07T12:00:00Z"), routes: late });
     await syncRecentBills(day7.ctx, fresh("2027-01-07T11:00:00.000Z"), { save: day7.save });
     expect(lists(day7, "/bill/120")[0]!.get("fromDateTime")).toBe("2027-01-07T10:00:00Z");
+  });
+
+  it("keeps the window when the 120th's listing answers 404 after some of its bills are stored", async () => {
+    const routes: Record<string, unknown> = {};
+    const first = Array.from({ length: 30 }, (_, i) => {
+      const at = new Date(Date.UTC(2027, 0, 3, 17, i)).toISOString();
+      Object.assign(routes, syntheticBill(120, "hr", i + 1, at));
+      return { entry: listEntry(120, "hr", i + 1, "2027-01-03"), at };
+    });
+    const listing = timedListing(() => first, unstable);
+    let db: FakeBillsDb;
+    // 404 for good once the first slice is stored.
+    routes["/bill/120"] = (q: URLSearchParams) => (db.bills.size > 0 ? new Response("Not Found", { status: 404 }) : listing(q));
+    const run = setup([], { now: new Date("2027-01-03T18:07:00Z"), routes });
+    db = run.db;
+    await expect(syncRecentBills(run.ctx, fresh("2027-01-03T17:00:00.000Z"), { save: run.save, pageSize: 8 })).rejects.toThrow("HTTP 404");
+    const kept = run.saved.at(-1)!;
+    expect(kept.window).toMatchObject({ congressIndex: 1 });
+
+    const next = setup([], { db, now: new Date("2027-01-03T18:37:00Z"), routes: { ...routes, "/bill/120": listing } });
+    await syncRecentBills(next.ctx, kept, { save: next.save, pageSize: 8 });
+    expect(db.bills.size).toBe(30);
+  });
+
+  it("takes a short page as whole when the count is higher than what Congress.gov lists", async () => {
+    const counting = (extra: number): Record<string, unknown> => {
+      const listing = timedListing(() => timed(20), undefined);
+      return { "/bill/119": (q: URLSearchParams) => {
+        const page = listing(q) as { bills: unknown[]; pagination: { count: number } };
+        return { ...page, pagination: { count: page.pagination.count + extra } };
+      } };
+    };
+    const run = setup([], { routes: counting(1) });
+    const { cursor } = await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    expect(lists(run).map((q) => q.get("offset"))).toEqual(["0", "20"]);
+    expect(run.db.bills.size).toBe(20);
+    expect(cursor.window).toBeNull();
+    expect(run.ctx.fetchFailures).toEqual([]);
+    expect(run.ctx.summary.bills).toMatchObject({ shortListings: 1 });
+  });
+
+  it("splits a short page after all when asking for the rest shows more bills (pages smaller than 250)", async () => {
+    const run = setup([], { routes: { "/bill/119": timedListing(() => timed(20), unstable) } });
+    await syncRecentBills(run.ctx, fresh("2026-12-02T11:00:00.000Z"), { save: run.save });
+    expect(run.db.bills.size).toBe(20);
   });
 
   it("doesn't take a missing listing of the 119th for an empty one", async () => {

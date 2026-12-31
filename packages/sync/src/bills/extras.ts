@@ -373,11 +373,14 @@ export interface SummaryStats {
   unordered?: number;
 }
 
+/** January 1 of a Congress's first year: where its summaries are read from while none is stored. */
+const congressStart = (congress: number) => new Date(Date.UTC(congressStartYear(congress), 0, 1));
+
 /** Where a Congress's summaries window starts: SUMMARY_OVERLAP_MS before the newest stored update, or the Congress's first year. */
 export async function summaryWindowStart(sql: JobContext["sql"], congress: number): Promise<Date> {
   const [row] = await sql<{ newest: Date | null }[]>`select max(api_update_date) as newest from bill_summaries where congress = ${congress}`;
   if (row?.newest) return new Date(row.newest.getTime() - SUMMARY_OVERLAP_MS);
-  return new Date(Date.UTC(congressStartYear(congress), 0, 1));
+  return congressStart(congress);
 }
 
 /** The API's date-time filter format: YYYY-MM-DDTHH:MM:SSZ. */
@@ -407,7 +410,18 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
       for (let page = 0, offset = 0; page < MAX_SUMMARY_PAGES; page++, offset += SUMMARY_PAGE_SIZE) {
         checkDeadline(ctx, options.deadline, "the summary step");
         stats.requests += 1;
-        const parsed = parseSummariesPage(await api.get(`/summaries/${congress}`, { ...query, offset }), congress);
+        let json: Json;
+        try {
+          json = await api.get(`/summaries/${congress}`, { ...query, offset });
+        } catch (error) {
+          // A later Congress with no summary stored may not be listed yet: no summaries, not a failed run.
+          const notListed = congress !== congresses[0] && from.getTime() === congressStart(congress).getTime();
+          if (!(notListed && error instanceof CongressGovHttpError && error.status === 404)) throw error;
+          log("info", "Congress.gov doesn't list this Congress's summaries yet", { congress });
+          complete = true;
+          break;
+        }
+        const parsed = parseSummariesPage(json, congress);
         stats.skipped += parsed.skipped;
         collected.push(...parsed.summaries);
         firstCount ??= parsed.count;
