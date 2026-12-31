@@ -37,6 +37,7 @@ const healthy = (): HealthFacts => ({
   checkedAt: NOW,
   latest: [run(13, "incremental", "succeeded", 0.5, 0.49), run(11, "nightly", "succeeded", 1.5, 1.49), run(7, "backfill", "partial", 6, 0.5)],
   lastIncrementalSuccess: hoursAgo(0.49),
+  openBillWindowTo: null,
   recentFailures: [],
   stuck: [],
   nightly: { ...run(11, "nightly", "succeeded", 1.5, 1.49), summary: NIGHTLY_OK },
@@ -86,6 +87,7 @@ describe("evaluateHealth", () => {
     expect(results.map((r) => [r.check, r.status])).toEqual([
       ["Latest run of each job", "ok"],
       ["Incremental sync is recent", "ok"],
+      ["Bill updates are finishing", "ok"],
       ["Runs stuck running", "ok"],
       ["Nightly sections", "ok"],
       ["Database size", "ok"],
@@ -131,6 +133,18 @@ describe("evaluateHealth", () => {
     expect(problems(f, { ...OPTIONS, incrementalMaxHours: 3 })).toEqual([]);
     f.lastIncrementalSuccess = null;
     expect(byCheck(evaluateHealth(f, OPTIONS))["Incremental sync is recent"]!.detail).toBe("no incremental run has ever succeeded");
+  });
+
+  it("fails on a bill window still unfinished a day after its end, though the runs end partial", () => {
+    const f = healthy();
+    f.latest[0] = run(13, "incremental", "partial", 0.5, 0.49, "the /bill/119 listing kept moving while it was read; the next run reads it again");
+    f.openBillWindowTo = hoursAgo(3);
+    expect(problems(f)).toEqual([]);
+    f.openBillWindowTo = hoursAgo(25);
+    expect(problems(f)).toEqual(["Bill updates are finishing"]);
+    expect(byCheck(evaluateHealth(f, OPTIONS))["Bill updates are finishing"]!.detail).toBe(
+      "bill updates up to Dec 1, 2026, 11:00 UTC aren't all read yet (25.0 hours ago); the limit is 24 hours",
+    );
   });
 
   it("says the threshold it used when nothing is stuck", () => {

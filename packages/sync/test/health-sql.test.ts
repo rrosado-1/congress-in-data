@@ -35,6 +35,9 @@ beforeAll(async () => {
       [job, status, at(started), finished === null ? null : at(finished), error, summary === null ? null : JSON.stringify(summary)],
     );
   }
+  // An older run finished its bill window; the newest cursor holds one unfinished.
+  await db.query(`update sync_runs set cursor = '{"bills":{"window":null}}' where job = 'incremental' and status = 'partial'`);
+  await db.query(`update sync_runs set cursor = $1 where job = 'incremental' and status = 'failed'`, [JSON.stringify({ bills: { window: { from: at(5), to: at(4) } } })]);
   for (const [id, roll, status, retries] of [
     ["h-119-1-314", 314, "quarantined", 30],
     ["h-119-1-315", 315, "quarantined", 2],
@@ -70,6 +73,7 @@ describe("gatherHealth", () => {
   it("reads each check's facts", async () => {
     const facts = await gatherHealth(pgliteSql(db), NOW);
     expect(facts.checkedAt).toBe("2026-12-02T12:00:00.000Z");
+    expect(facts.openBillWindowTo).toBe(at(4));
     expect(facts.latest.map((r) => [r.job, r.status])).toEqual([
       ["backfill", "running"],
       ["incremental", "running"],

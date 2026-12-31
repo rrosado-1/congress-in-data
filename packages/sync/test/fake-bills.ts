@@ -158,6 +158,9 @@ export class FakeBillsDb {
       });
       return [{ id }];
     }
+    if (q(/^select exists \(select 1 from bills where congress = \?\) as stored$/)) {
+      return [{ stored: [...this.bills.values()].some((b) => b.congress === values[0]) }];
+    }
     const list = /^delete from (bill_actions|bill_cosponsors|bill_committees) where bill_id = \?$/.exec(text);
     if (list) {
       this.table(list[1]!).delete(values[0] as string);
@@ -340,6 +343,21 @@ export function listingRoute(entries: () => Record<string, unknown>[]): (q: URLS
     const limit = Number(q.get("limit") ?? 20);
     return { bills: all.slice(offset, offset + limit), pagination: { count: all.length } };
   };
+}
+
+/** What a listing's fromDateTime and toDateTime select from entries with a known update time (both ends included). */
+export function timedListing(entries: () => { entry: Record<string, unknown>; at: string }[], page: (matching: Record<string, unknown>[], q: URLSearchParams) => Record<string, unknown>[] = pageInOrder): (q: URLSearchParams) => unknown {
+  return (q) => {
+    const from = Date.parse(q.get("fromDateTime")!);
+    const to = Date.parse(q.get("toDateTime")!);
+    const matching = entries().filter((e) => Date.parse(e.at) >= from && Date.parse(e.at) <= to).map((e) => e.entry);
+    return { bills: page(matching, q), pagination: { count: matching.length } };
+  };
+}
+
+export function pageInOrder(matching: Record<string, unknown>[], q: URLSearchParams): Record<string, unknown>[] {
+  const offset = Number(q.get("offset") ?? 0);
+  return matching.slice(offset, offset + Number(q.get("limit") ?? 20));
 }
 
 /** A listing entry; like real listings, both update dates are bare dates by default. */

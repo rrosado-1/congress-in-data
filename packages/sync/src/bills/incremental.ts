@@ -1,26 +1,32 @@
 /**
  * Bills in the 30-minute sync: for each Congress from the 119th to the current one,
- * /bill/{congress}?fromDateTime={watermark - 1h}&toDateTime={now}, every page, then each listed
- * bill that changed (see needsFetch). Bills that failed are retried on later runs.
+ * /bill/{congress}?fromDateTime={watermark - 1h}&toDateTime={now}, read in time slices that each
+ * fit on one page, then each listed bill that changed (see needsFetch). Bills that failed are
+ * retried on later runs.
  *
  * - Watermark: the newest updateDate actually processed (the items' timestamps, never past the
- *   window's end), saved in sync_runs.cursor.bills, not the run's start time. The listing gives
- *   only dates and its order isn't documented, so every page of the window is read. The filter
+ *   window's end), saved in sync_runs.cursor.bills, not the run's start time. The filter
  *   takes YYYY-MM-DDTHH:MM:SSZ (checked on a real response: pagination.next keeps it).
+ * - Slices, not offsets: a listing's order can differ from one page to the next, so a second page
+ *   can repeat bills of the first and miss others. (Inferred from the runs: until Dec 31, 2026,
+ *   later pages were read by offset and checked against the page before. From Dec 17 the check
+ *   failed on nearly every run, the same way each time, on windows with more than a page of bills,
+ *   and the window stayed unfinished for two weeks.) A listing that counts more bills than a page
+ *   holds is asked for again with half the time span, until one page holds the whole slice; the
+ *   next slice starts where it ended, less a second. Only a slice of MIN_SLICE_MS that still
+ *   doesn't fit is read by offset (see readCrowdedSlice). Congress.gov's count can be higher than
+ *   what it lists (seen on its committee lists), so a short page isn't split if the count fits on
+ *   one: the rest is asked for once, and the slice is split only if there is any.
  * - Congresses: the 119th always (laws and late corrections keep coming after it ends), and the
- *   120th from January 3, 2027, when sessions.ts makes it current. Fixed per window.
- * - The cursor is saved when the window starts and after every page, with the listing reached and
+ *   120th from January 3, 2027, when sessions.ts makes it current. Fixed per window. While no bill
+ *   of a later Congress is stored, its listing is read from its January 3, and a 404 means
+ *   Congress.gov doesn't list it yet. Once it has bills, a 404 is an error and keeps the window.
+ * - The cursor is saved when the window starts and after every slice, with the time read up to and
  *   the newest update seen so far. A run that stops (its request budget of 700, the hourly quota,
- *   the bill step's 15 minutes) keeps its window, and the next run reads the listing it stopped in
- *   again from its first page: bills already read since the window's end are skipped without a
- *   request, so only the listing pages are paid twice. It doesn't go on from the saved offset,
- *   because the window's entries move: a bill listed in it that changes again after the window's
- *   end leaves the listing, every later entry moves up one place, and an offset would skip one.
- *   Within a run, each later page of a listing starts one entry early, on the last entry already
- *   read, so a move shows even when an entry leaves and another arrives and the count stays the
- *   same. When that entry isn't the first on the page, the listing is read again from its start,
- *   once a run; a second move in the same run stops it cleanly (time_limit), with the window kept
- *   for the next run. Only a finished window moves the watermark.
+ *   the bill step's 15 minutes) keeps its window, and the next run goes on from the last finished
+ *   slice: bills of the slice it stopped in that were read since the window's end are skipped
+ *   without a request. A bill that changes again after the window's end leaves the listing; it's
+ *   in the next window. Only a finished window moves the watermark.
  * - Because listings give only the day, a bill listed in two overlapping windows is read twice;
  *   the second time its item still has the stored updateDate and only the item is read.
  * - A bill that fails (an HTTP error after the retries, a response that doesn't parse, a row the
@@ -34,12 +40,14 @@
  *   is stored, so such a bill is read once more for nothing (see needsFetch).
  */
 import { RunStoppedError } from "../budget.js";
+import { MAX_PAGE_SIZE } from "../congress-gov/client.js";
 import { log } from "../log.js";
 import { planVoteSync } from "../sessions.js";
 import type { JobContext } from "../jobs/context.js";
-import { createBillApi, type BillApi } from "./api.js";
+import { congressStartYear } from "../normalize.js";
+import { CongressGovHttpError, createBillApi, type BillApi } from "./api.js";
 import { briefBillStats, checkDeadline, emptyBillStats, listPage, processBills, refFromId, type BillStats } from "./ingest.js";
-import { hasTime, instantOf, parseBillList, type ListedBill } from "./parse.js";
+import { hasTime, instantOf, parseBillList, type BillListPage, type ListedBill } from "./parse.js";
 
 /** The first Congress whose bills are stored. */
 export const FIRST_BILL_CONGRESS = 119;
@@ -49,6 +57,12 @@ export const WATERMARK_OVERLAP_MS = 3600_000;
 export const BILL_STEP_MS = 15 * 60_000;
 /** A failed bill is read again on this many runs at most (about 6 hours), then given up. */
 export const MAX_BILL_TRIES = 12;
+/** The shortest time slice of a listing; one that still has more bills than a page is read by offset. */
+export const MIN_SLICE_MS = 2_000;
+/** Each slice after the first starts this long before the last one's end, whether or not the filter includes its ends. */
+const SLICE_OVERLAP_MS = 1_000;
+/** Times a crowded slice is read by offset before what's still unseen is reported and left. */
+const CROWDED_SLICE_READS = 3;
 /** Failed bills kept for retry; one that doesn't fit is given up (and listed as such). */
 export const MAX_RETRY_KEPT = 200;
 
@@ -57,13 +71,11 @@ export interface BillWindow {
   to: string;
   /** The Congresses listed, in order (fixed when the window starts). */
   congresses: number[];
-  /**
-   * Where the reading is: the listing (index into congresses), and the next offset in it within
-   * this run. A resumed window starts that listing again at offset 0 (see nextWindow).
-   */
+  /** The listing being read (index into congresses). */
   congressIndex: number;
-  offset: number;
-  /** The newest update seen on the pages already read (ISO), or null. */
+  /** That listing is read up to here (ISO); null before its first slice. */
+  readTo: string | null;
+  /** The newest update seen in the slices already read (ISO), or null. */
   newest: string | null;
 }
 
@@ -76,16 +88,10 @@ export interface RetryBill {
 export interface IncrementalBillCursor {
   /** Newest updateDate processed by a finished window (ISO), or null before the first one. */
   watermark: string | null;
-  /** The window being read; kept until every page of it is done. */
+  /** The window being read; kept until every listing in it is read to the end. */
   window: BillWindow | null;
   /** Bills that failed, read again at the start of the next runs. */
   retry: RetryBill[];
-}
-
-/** A listing entry's identity (Congress, type, number), to check where a page starts. */
-function listingKey(entry: unknown): string {
-  const e = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
-  return `${String(e.congress)}-${String(e.type ?? "").toLowerCase()}-${String(e.number)}`;
 }
 
 const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
@@ -98,13 +104,14 @@ export function readIncrementalCursor(saved: unknown): IncrementalBillCursor {
   if (w && isIso(w.from) && isIso(w.to)) {
     // A window saved without its position (or with a malformed one) is read from its start.
     const congresses = Array.isArray(w.congresses) && w.congresses.length > 0 && w.congresses.every(isCount) ? w.congresses : [];
-    const placed = congresses.length > 0 && isCount(w.congressIndex) && w.congressIndex <= congresses.length && isCount(w.offset);
+    const placed = congresses.length > 0 && isCount(w.congressIndex) && w.congressIndex <= congresses.length;
     window = {
       from: w.from,
       to: w.to,
       congresses,
       congressIndex: placed ? w.congressIndex! : 0,
-      offset: placed ? w.offset! : 0,
+      // A window saved before Dec 31, 2026 has a page offset instead: its listing is read from the start.
+      readTo: placed && isIso(w.readTo) ? w.readTo : null,
       newest: placed && isIso(w.newest) ? w.newest : null,
     };
   }
@@ -123,16 +130,16 @@ export function billCongresses(now: Date): number[] {
 }
 
 /**
- * The window to read: the unfinished one, else from the watermark (less the overlap) to now. An
- * unfinished window goes on at the listing it stopped in, from that listing's first page.
+ * The window to read: the unfinished one, from where it stopped, else from the watermark (less
+ * the overlap) to now.
  */
 export function nextWindow(cursor: Pick<IncrementalBillCursor, "watermark" | "window">, now: Date): BillWindow {
   if (cursor.window) {
-    if (cursor.window.congresses.length > 0) return { ...cursor.window, congresses: [...cursor.window.congresses], offset: 0 };
-    return { ...cursor.window, congresses: billCongresses(now), congressIndex: 0, offset: 0, newest: null };
+    if (cursor.window.congresses.length > 0) return { ...cursor.window, congresses: [...cursor.window.congresses] };
+    return { ...cursor.window, congresses: billCongresses(now), congressIndex: 0, readTo: null, newest: null };
   }
   const base = cursor.watermark ? Date.parse(cursor.watermark) : now.getTime();
-  return { from: new Date(base - WATERMARK_OVERLAP_MS).toISOString(), to: now.toISOString(), congresses: billCongresses(now), congressIndex: 0, offset: 0, newest: null };
+  return { from: new Date(base - WATERMARK_OVERLAP_MS).toISOString(), to: now.toISOString(), congresses: billCongresses(now), congressIndex: 0, readTo: null, newest: null };
 }
 
 /** Congress.gov's fromDateTime/toDateTime format: YYYY-MM-DDTHH:MM:SSZ, no milliseconds. */
@@ -140,14 +147,35 @@ export function apiDateTime(iso: string): string {
   return new Date(iso).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+const wholeSecond = (iso: string) => Math.floor(Date.parse(iso) / 1000) * 1000;
+
+/** Whether any bill of a Congress is stored. */
+async function hasBills(ctx: JobContext, congress: number): Promise<boolean> {
+  const [row] = await ctx.sql<{ stored: boolean }[]>`select exists (select 1 from bills where congress = ${congress}) as stored`;
+  return row?.stored ?? false;
+}
+
+/**
+ * Where a listing's first slice starts: the window's start, or, for a Congress after the first
+ * with no bills stored yet, its January 3 if that's earlier (its first bills may be listed late).
+ */
+async function listingStart(ctx: JobContext, congress: number, from: string): Promise<string> {
+  if (congress === FIRST_BILL_CONGRESS) return from;
+  const began = Date.UTC(congressStartYear(congress), 0, 3);
+  if (began >= Date.parse(from) || (await hasBills(ctx, congress))) return from;
+  return new Date(began).toISOString();
+}
+
 export interface IncrementalBillsOptions {
-  /** Saves the cursor (this run's sync_runs.cursor) when the window starts and after each page. */
+  /** Saves the cursor (this run's sync_runs.cursor) when the window starts and after each slice. */
   save: (cursor: IncrementalBillCursor) => Promise<void>;
   api?: BillApi;
   /** The bill step's time limit (BILL_STEP_MS). */
   timeLimitMs?: number;
   /** Failed bills kept for retry (MAX_RETRY_KEPT). */
   maxRetryKept?: number;
+  /** The most bills a listing page holds (MAX_PAGE_SIZE); tests use less. */
+  pageSize?: number;
 }
 
 export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCursor, options: IncrementalBillsOptions): Promise<{ cursor: IncrementalBillCursor; stats: BillStats }> {
@@ -168,6 +196,9 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
   const gaveUp: string[] = [];
   /** Failed bills that didn't fit in the retry list. */
   const listFull: string[] = [];
+  const pageSize = options.pageSize ?? MAX_PAGE_SIZE;
+  /** Listings that counted more bills than Congress.gov would show. */
+  let shortListings = 0;
   const maxKept = options.maxRetryKept ?? MAX_RETRY_KEPT;
   const updateRetry = () => {
     gaveUp.length = 0;
@@ -203,31 +234,7 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       await save();
     }
 
-    // The last entry read in the current listing this run, and whether a listing was read again already.
-    let lastKey: string | null = null;
-    let reread = false;
-    while (window.congressIndex < window.congresses.length) {
-      checkDeadline(ctx, deadline, "the bill step");
-      const congress = window.congresses[window.congressIndex]!;
-      // A later page starts on the last entry already read, to see whether the listing moved under us.
-      const overlap = window.offset > 0 && lastKey !== null ? 1 : 0;
-      const json = await listPage(api, `/bill/${congress}`, { fromDateTime: apiDateTime(window.from), toDateTime: apiDateTime(window.to), offset: window.offset - overlap });
-      const entries: unknown[] = Array.isArray(json.bills) ? json.bills : [];
-      if (overlap === 1 && (entries.length === 0 || listingKey(entries[0]) !== lastKey)) {
-        // Entries came or went before this page, so the offsets moved and a bill could be skipped.
-        if (reread) {
-          log("warn", "incremental: a bill listing moved again while it was read; stopping, the window is kept", { congress, offset: window.offset });
-          throw new RunStoppedError("time_limit", `the /bill/${congress} listing kept moving while it was read; the next run reads it again`);
-        }
-        log("info", "incremental: a bill listing moved while it was read; reading it again", { congress, offset: window.offset });
-        reread = true;
-        lastKey = null;
-        window.offset = 0;
-        await save();
-        continue;
-      }
-      const fresh = entries.slice(overlap);
-      const page = parseBillList(overlap === 1 ? { ...json, bills: fresh } : json);
+    const read = async (page: BillListPage) => {
       const updated = await processBills(ctx, api, page.bills, stats, { since, minCongress: FIRST_BILL_CONGRESS, deadline, onResult });
       for (const b of page.bills) {
         // The item's updateDate when we have it; else a listed timestamp (a bare date says too little).
@@ -235,13 +242,90 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
         if (!updated.has(b.id) && hasTime(b.updateDate)) note(b.updateDate);
       }
       window.newest = newest === null ? null : new Date(newest).toISOString();
-      window.offset += fresh.length;
-      if (fresh.length > 0) lastKey = listingKey(fresh[fresh.length - 1]);
-      if (fresh.length === 0 || window.offset >= page.count) {
-        window.congressIndex += 1;
-        window.offset = 0;
-        lastKey = null;
+    };
+    /** One page of a slice; null when Congress.gov doesn't list this Congress yet (a 404, and none of its bills stored). */
+    const list = async (congress: number, start: number, end: number, offset = 0): Promise<BillListPage | null> => {
+      checkDeadline(ctx, deadline, "the bill step");
+      const query = { fromDateTime: apiDateTime(new Date(start).toISOString()), toDateTime: apiDateTime(new Date(end).toISOString()), offset };
+      try {
+        return parseBillList(await listPage(api, `/bill/${congress}`, query));
+      } catch (error) {
+        const notFound = error instanceof CongressGovHttpError && error.status === 404;
+        // A bill waiting for a retry was listed, so its Congress is too.
+        const known = async () => cursor.retry.some((r) => r.id.startsWith(`${congress}-`)) || (await hasBills(ctx, congress));
+        if (notFound && congress !== FIRST_BILL_CONGRESS && !(await known())) return null;
+        throw error;
       }
+    };
+    /** Whether a slice's first page shows all of its bills (see the note on counts at the top). */
+    const isWhole = async (congress: number, start: number, end: number, page: BillListPage): Promise<boolean> => {
+      const shown = page.bills.length + page.skipped;
+      if (shown >= page.count) return true;
+      if (page.count > pageSize) return false;
+      const rest = await list(congress, start, end, shown);
+      if (rest !== null && rest.bills.length + rest.skipped > 0) return false;
+      shortListings += 1;
+      return true;
+    };
+    /**
+     * A MIN_SLICE_MS slice with more bills than a page: every page by offset, again until as many
+     * different bills were seen as the listing counts. What stays unseen is reported and left,
+     * so one such slice can't hold up every later bill.
+     */
+    const readCrowdedSlice = async (congress: number, start: number, end: number): Promise<void> => {
+      const seen = new Set<string>();
+      let count = 0;
+      for (let round = 0; round < CROWDED_SLICE_READS; round++) {
+        let skipped = 0;
+        for (let offset = 0; ; ) {
+          const page = await list(congress, start, end, offset);
+          if (page === null) return;
+          await read({ ...page, bills: page.bills.filter((b) => !seen.has(b.id)) });
+          for (const b of page.bills) seen.add(b.id);
+          count = page.count;
+          skipped += page.skipped;
+          offset += page.bills.length + page.skipped;
+          if (page.bills.length + page.skipped === 0 || offset >= page.count) break;
+        }
+        if (seen.size + skipped >= count) return;
+      }
+      const at = apiDateTime(new Date(start).toISOString());
+      log("warn", "incremental: a crowded moment's bills couldn't all be listed; going on", { congress, at, listed: count, seen: seen.size });
+      ctx.fetchFailures.push(`${count - seen.size} of ${count} bills listed for Congress ${congress} at ${at}`);
+    };
+
+    const end = wholeSecond(window.to);
+    while (window.congressIndex < window.congresses.length) {
+      const congress = window.congresses[window.congressIndex]!;
+      if (window.readTo === null) {
+        window.readTo = await listingStart(ctx, congress, window.from);
+        await save();
+      }
+      let start = Math.min(wholeSecond(window.readTo), end);
+      let sliceEnd = end;
+      for (;;) {
+        const page = await list(congress, start, sliceEnd);
+        if (page === null) {
+          log("info", "incremental: Congress.gov doesn't list this Congress's bills yet", { congress });
+          break;
+        }
+        const whole = await isWhole(congress, start, sliceEnd, page);
+        const span = sliceEnd - start;
+        if (!whole && span > MIN_SLICE_MS) {
+          sliceEnd = start + Math.max(MIN_SLICE_MS, Math.floor(span / 2000) * 1000);
+          continue;
+        }
+        if (whole) await read(page);
+        else await readCrowdedSlice(congress, start, sliceEnd);
+        if (sliceEnd >= end) break;
+        start = sliceEnd - SLICE_OVERLAP_MS;
+        window.readTo = new Date(start).toISOString();
+        await save();
+        // Bills come in bursts: after a slice that fits, try one twice as long.
+        sliceEnd = Math.min(end, start + 2 * span);
+      }
+      window.congressIndex += 1;
+      window.readTo = null;
       await save();
     }
     // Finished: the watermark moves to the newest update seen, never past the window's end or back.
@@ -273,6 +357,7 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
       window: { from: window.from, to: window.to, congresses: window.congresses },
       ...briefBillStats(stats),
       retry: cursor.retry.length,
+      ...(shortListings > 0 ? { shortListings } : {}),
       ...(gaveUp.length + listFull.length > 0 ? { gaveUp: [...gaveUp, ...listFull] } : {}),
     };
   }
