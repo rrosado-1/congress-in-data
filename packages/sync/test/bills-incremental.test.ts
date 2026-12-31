@@ -365,6 +365,26 @@ describe("syncRecentBills", () => {
     expect(db.bills.size).toBe(30);
   });
 
+  it("keeps the window on a 404 after the 120th's first bills were listed but failed", async () => {
+    const first = Array.from({ length: 30 }, (_, i) => ({ entry: listEntry(120, "hr", i + 1, "2027-01-03"), at: new Date(Date.UTC(2027, 0, 3, 17, i)).toISOString() }));
+    const listing = timedListing(() => first, unstable);
+    let asked = false;
+    const routes: Record<string, unknown> = {
+      // Its bills' own pages aren't there yet either (404), so every one read goes to the retry list.
+      "/bill/120": (q: URLSearchParams) => {
+        const page = listing(q) as { bills: unknown[]; pagination: { count: number } };
+        if (asked) return new Response("Not Found", { status: 404 });
+        asked = page.bills.length > 0 && page.bills.length === page.pagination.count;
+        return page;
+      },
+    };
+    const run = setup([], { now: new Date("2027-01-03T18:07:00Z"), routes });
+    await expect(syncRecentBills(run.ctx, fresh("2027-01-03T17:00:00.000Z"), { save: run.save, pageSize: 8 })).rejects.toThrow("HTTP 404");
+    expect(run.db.bills.size).toBe(0);
+    expect(run.saved.at(-1)!.retry.length).toBeGreaterThan(0);
+    expect(run.saved.at(-1)!.window).not.toBeNull();
+  });
+
   it("takes a short page as whole when the count is higher than what Congress.gov lists", async () => {
     const counting = (extra: number): Record<string, unknown> => {
       const listing = timedListing(() => timed(20), undefined);

@@ -415,7 +415,7 @@ export async function syncSummaries(ctx: JobContext, api: BillApi, congresses: r
           json = await api.get(`/summaries/${congress}`, { ...query, offset });
         } catch (error) {
           // A later Congress with no summary stored may not be listed yet: no summaries, not a failed run.
-          const notListed = congress !== congresses[0] && from.getTime() === congressStart(congress).getTime();
+          const notListed = page === 0 && congress !== congresses[0] && from.getTime() === congressStart(congress).getTime();
           if (!(notListed && error instanceof CongressGovHttpError && error.status === 404)) throw error;
           log("info", "Congress.gov doesn't list this Congress's summaries yet", { congress });
           complete = true;

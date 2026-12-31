@@ -251,7 +251,9 @@ export async function syncRecentBills(ctx: JobContext, saved: IncrementalBillCur
         return parseBillList(await listPage(api, `/bill/${congress}`, query));
       } catch (error) {
         const notFound = error instanceof CongressGovHttpError && error.status === 404;
-        if (notFound && congress !== FIRST_BILL_CONGRESS && !(await hasBills(ctx, congress))) return null;
+        // A bill waiting for a retry was listed, so its Congress is too.
+        const known = async () => cursor.retry.some((r) => r.id.startsWith(`${congress}-`)) || (await hasBills(ctx, congress));
+        if (notFound && congress !== FIRST_BILL_CONGRESS && !(await known())) return null;
         throw error;
       }
     };
