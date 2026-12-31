@@ -231,6 +231,7 @@ export class FakeDb {
       const cursor = this.cursors[values[0] as string];
       return cursor === undefined ? [] : [{ cursor }];
     }
+    if (q(/^select exists \(select 1 from bills where congress = \?\) as stored$/)) return [{ stored: false }];
     if (q(/^select id, api_update_date, fetched_at from bills where id = any\(\?::text\[\]\)$/)) return [];
     if (q(/^select vote_id, bill_id, previous_bill_id from reconcile_vote_bills\(\)$/)) return [];
     if (q(/^select count\(\*\) filter \(where v\.bill_link = 'disagree'\)/)) return [{ disagree: 0, disagree_ids: null, unstored_bills: 0 }];

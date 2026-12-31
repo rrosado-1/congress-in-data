@@ -37,6 +37,13 @@ export const DEFAULT_INCREMENTAL_MAX_HOURS = 2;
 export function defaultMaxUnstagedBills(source: NodeJS.ProcessEnv): number {
   return selfHealStageLimit(source.SELF_HEAL_STAGE_LIMIT);
 }
+/**
+ * The 30-minute sync's bill window (sync_runs.cursor.bills.window) counts as stuck this long after
+ * its end. A window left unfinished ends its run 'partial', which "Incremental sync is recent"
+ * accepts, so without this check a window that never finishes goes unnoticed. The busiest days'
+ * windows take a few hours of runs.
+ */
+export const BILL_WINDOW_MAX_HOURS = 24;
 /** Longest error text quoted in the summary. */
 const ERROR_CHARS = 200;
 
@@ -54,6 +61,8 @@ export interface HealthFacts {
   /** Each job's latest run by start time. */
   latest: RunFact[];
   lastIncrementalSuccess: string | null;
+  /** The end of the bill window the newest incremental cursor holds unfinished, or null. */
+  openBillWindowTo: string | null;
   /** Failed runs that started within RECENT_FAILURE_HOURS, newest first (at most 20). */
   recentFailures: RunFact[];
   /** Runs still 'running' stuckAfterMinutes after they started. */
@@ -124,6 +133,10 @@ export async function gatherHealth(sql: Queryable, now: Date, stuckAfterMinutes:
   const [incremental] = await sql<{ at: Date | string | null }[]>`
     select max(finished_at) as at from sync_runs
     where job = 'incremental' and status in ('succeeded', 'partial') and finished_at is not null`;
+  const [billWindow] = await sql<{ to: string | null }[]>`
+    select cursor -> 'bills' -> 'window' ->> 'to' as to from sync_runs
+    where job = 'incremental' and cursor is not null
+    order by started_at desc limit 1`;
   const recentFailures = await sql<RunRow[]>`
     select id, job, status, started_at, finished_at, error from sync_runs
     where status = 'failed' and started_at >= ${hoursBefore(now, RECENT_FAILURE_HOURS)}::timestamptz
@@ -151,6 +164,7 @@ export async function gatherHealth(sql: Queryable, now: Date, stuckAfterMinutes:
     checkedAt: now.toISOString(),
     latest: latest.map(runFact),
     lastIncrementalSuccess: iso(incremental?.at ?? null),
+    openBillWindowTo: iso(billWindow?.to ?? null),
     recentFailures: recentFailures.map(runFact),
     stuck: stuck.map(runFact),
     nightly: nightly ? { ...runFact(nightly), summary: nightly.summary ?? null } : null,
@@ -259,6 +273,17 @@ export function evaluateHealth(facts: HealthFacts, options: HealthOptions): Chec
     detail: inc
       ? `last succeeded ${ago(inc, now)} (${utc(inc)}); the limit is ${options.incrementalMaxHours} hours`
       : "no incremental run has ever succeeded",
+  });
+
+  const open = facts.openBillWindowTo;
+  const billsStuck = open !== null && hoursSince(open, now) > BILL_WINDOW_MAX_HOURS;
+  results.push({
+    check: "Bill updates are finishing",
+    status: billsStuck ? "problem" : "ok",
+    detail:
+      open === null
+        ? "the last bill window was read to its end"
+        : `bill updates up to ${utc(open)} aren't all read yet (${ago(open, now)}); the limit is ${BILL_WINDOW_MAX_HOURS} hours`,
   });
 
   // 3. Runs that never finished.
